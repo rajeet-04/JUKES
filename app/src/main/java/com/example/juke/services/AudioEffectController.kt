@@ -5,6 +5,9 @@ import android.media.audiofx.Equalizer
 import android.util.Log
 import androidx.core.content.edit
 import androidx.media3.common.util.UnstableApi
+import com.example.juke.audio.GainPlanner
+import com.example.juke.audio.LoudnessLevel
+import com.example.juke.audio.LoudnessStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +59,31 @@ class AudioEffectController private constructor(context: Context) {
         MutableStateFlow(prefs.getBoolean("normalization_enabled", false))
     val isNormalizationEnabled: StateFlow<Boolean> = _isNormalizationEnabled.asStateFlow()
 
+    // Normalization settings: level offset from the adaptive target, and whether quiet songs may be raised.
+    private val _loudnessLevel = MutableStateFlow(
+        runCatching { LoudnessLevel.valueOf(prefs.getString("loudness_level", null) ?: "") }
+            .getOrDefault(LoudnessLevel.BALANCED)
+    )
+    val loudnessLevel: StateFlow<LoudnessLevel> = _loudnessLevel.asStateFlow()
+
+    private val _allowLoudnessBoost = MutableStateFlow(prefs.getBoolean("loudness_allow_boost", true))
+    val allowLoudnessBoost: StateFlow<Boolean> = _allowLoudnessBoost.asStateFlow()
+
+    /** The old stable-volume AGC, kept as an opt-in that flattens dynamics on purpose. */
+    private val _isEvenOutEnabled = MutableStateFlow(prefs.getBoolean("even_out_enabled", false))
+    val isEvenOutEnabled: StateFlow<Boolean> = _isEvenOutEnabled.asStateFlow()
+
+    private val loudnessStore = LoudnessStore(context)
+
+    /** Adaptive target (library median) plus the level offset, in LUFS. */
+    private val _targetLufs = MutableStateFlow(GainPlanner.DEFAULT_TARGET_LUFS)
+    val targetLufs: StateFlow<Float> = _targetLufs.asStateFlow()
+
+    private val _measuredTrackCount = MutableStateFlow(0)
+    val measuredTrackCount: StateFlow<Int> = _measuredTrackCount.asStateFlow()
+
+    private fun currentTarget() = loudnessStore.libraryTargetLufs + _loudnessLevel.value.offsetDb
+
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val pendingWrites = mutableListOf<android.content.SharedPreferences.Editor.() -> Unit>()
     private val flush = Runnable {
@@ -74,7 +102,10 @@ class AudioEffectController private constructor(context: Context) {
     private fun applyBoost() {
         val level = _boosterLevel.value
         val bass = _bassLevel.value
-        boostProcessor.configure(_isBoosterEnabled.value, level * 0.14f, bass * 0.12f, _isNormalizationEnabled.value)
+        boostProcessor.configure(
+            _isBoosterEnabled.value, level * 0.14f, bass * 0.12f,
+            normalize = _isNormalizationEnabled.value, evenOut = _isEvenOutEnabled.value
+        )
     }
 
     private fun loadEqualizerBands(): List<Int> {
@@ -171,15 +202,55 @@ class AudioEffectController private constructor(context: Context) {
         applyBoost()
     }
 
-    /** Stable volume: AGC inside the audio sink (see BoostAudioProcessor). */
+    /** Volume normalization: one static gain per track from its measured loudness. */
     fun setNormalizationEnabled(enabled: Boolean) {
         _isNormalizationEnabled.value = enabled
         prefs.edit { putBoolean("normalization_enabled", enabled) }
         applyBoost()
     }
 
+    fun setLoudnessLevel(level: LoudnessLevel) {
+        _loudnessLevel.value = level
+        prefs.edit { putString("loudness_level", level.name) }
+        _targetLufs.value = currentTarget()
+        boostProcessor.refreshTrackGain()
+    }
+
+    fun setAllowLoudnessBoost(allow: Boolean) {
+        _allowLoudnessBoost.value = allow
+        prefs.edit { putBoolean("loudness_allow_boost", allow) }
+        boostProcessor.refreshTrackGain()
+    }
+
+    /** Night mode: the old AGC that evens out loud and quiet parts inside a song. */
+    fun setEvenOutEnabled(enabled: Boolean) {
+        _isEvenOutEnabled.value = enabled
+        prefs.edit { putBoolean("even_out_enabled", enabled) }
+        applyBoost()
+    }
+
     init {
         loadPreferences()
+        boostProcessor.gainProvider = { id ->
+            val e = loudnessStore[id]
+            val target = currentTarget()
+            GainPlanner.gainDb(e?.lufs, e?.peakDb, target, _allowLoudnessBoost.value).also {
+                Log.d(tag, "Normalize $id: lufs=${e?.lufs} peak=${e?.peakDb} target=$target gain=$it dB")
+            }
+        }
+        boostProcessor.onMeasured = { id, r ->
+            Log.d(tag, "Measured $id: ${r.integratedLufs} LUFS, peak ${r.peakDb} dBFS over ${r.measuredSeconds}s")
+            loudnessStore.record(id, r)
+        }
+        var loaded = false
+        loudnessStore.onChanged = {
+            _targetLufs.value = currentTarget()
+            _measuredTrackCount.value = loudnessStore.measuredCount
+            // The first load can land just after playback started: pick up that track's gain once.
+            // Later measurements only nudge the target for the next track, never mid-song.
+            if (!loaded) { loaded = true; boostProcessor.refreshTrackGain() }
+        }
+        loudnessStore.load()
         applyBoost()
     }
 
@@ -188,6 +259,7 @@ class AudioEffectController private constructor(context: Context) {
         _isEqualizerEnabled.value = prefs.getBoolean("equalizer_enabled", false)
         _isBoosterEnabled.value = prefs.getBoolean("booster_enabled", false)
         _isNormalizationEnabled.value = prefs.getBoolean("normalization_enabled", false)
+        _isEvenOutEnabled.value = prefs.getBoolean("even_out_enabled", false)
         
         // Load booster level
         _boosterLevel.value = prefs.getInt("booster_level", 0)

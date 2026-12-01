@@ -8,6 +8,11 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.AudioProcessor.StreamMetadata
+import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import com.example.juke.audio.LoudnessResult
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,7 +42,7 @@ class BoostAudioProcessorTest {
 
     private fun stablePeak(amp: Int): Int {
         val p = BoostAudioProcessor()
-        p.configure(false, 0f, 0f, stable = true)
+        p.configure(false, 0f, 0f, evenOut = true)
         p.configure(AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
         p.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
         val n = 44100 * 6
@@ -56,5 +61,63 @@ class BoostAudioProcessorTest {
     fun stableVolumeMovesQuietUpAndLoudDown() {
         assertTrue(stablePeak(1500) > 1500 * 2)
         assertTrue(stablePeak(30000) < 30000)
+    }
+
+    private fun trackMeta(id: String, seconds: Long): StreamMetadata {
+        val tl = SinglePeriodTimeline(
+            seconds * 1_000_000, true, false, false, null, MediaItem.Builder().setMediaId(id).build()
+        )
+        return StreamMetadata.Builder().setTimeline(tl).setPeriodUid(tl.getUidOfPeriod(0)).build()
+    }
+
+    private fun pcm(vararg parts: Pair<Int, Int>): ByteBuffer {
+        val n = parts.sumOf { it.second }
+        val buf = ByteBuffer.allocateDirect(n * 2).order(ByteOrder.nativeOrder())
+        var i = 0
+        for ((amp, len) in parts) repeat(len) { buf.putShort((sin(2 * PI * 440.0 * i++ / 44100) * amp).toInt().toShort()) }
+        buf.flip()
+        return buf
+    }
+
+    @Test
+    fun normalizationIsOneStaticGainThatKeepsDynamics() {
+        val p = BoostAudioProcessor()
+        p.gainProvider = { id -> if (id == "a") -6.0206f else 0f }
+        p.configure(false, 0f, 0f, normalize = true)
+        p.configure(AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
+        p.flush(trackMeta("a", 200))
+        // quiet then loud: both must come out at exactly half amplitude, from the first sample on
+        p.queueInput(pcm(2000 to 44100, 16000 to 44100))
+        val out = p.output
+        var maxQuiet = 0; var maxLoud = 0; var i = 0
+        while (out.remaining() >= 2) {
+            val v = abs(out.short.toInt())
+            if (i < 44100) maxQuiet = maxOf(maxQuiet, v) else maxLoud = maxOf(maxLoud, v)
+            i++
+        }
+        assertTrue("quiet $maxQuiet", abs(maxQuiet - 1000) <= 3)
+        assertTrue("loud $maxLoud", abs(maxLoud - 8000) <= 3)
+    }
+
+    @Test
+    fun fullPlayIsMeasuredWhenTheNextTrackStarts() {
+        val p = BoostAudioProcessor()
+        val measured = mutableListOf<Pair<String, LoudnessResult>>()
+        p.gainProvider = { 0f }
+        p.onMeasured = { id, r -> measured += id to r }
+        p.configure(false, 0f, 0f, normalize = true)
+        p.configure(AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
+        p.flush(trackMeta("a", 40))
+        repeat(40) { p.queueInput(pcm(8000 to 44100)); p.output }
+        p.flush(trackMeta("b", 40))
+        assertEquals(measured.map { it.first + ":" + it.second }.toString(), 1, measured.size)
+        assertEquals("a", measured[0].first)
+        // mono 440 Hz sine at 8000/32768 = -12.25 dBFS: -3 dB for one channel, ~-0.7 dB K-weighting at 440 Hz
+        assertEquals(-15.9f, measured[0].second.integratedLufs, 0.2f)
+
+        // b is skipped after 10 s: no measurement
+        repeat(10) { p.queueInput(pcm(8000 to 44100)); p.output }
+        p.flush(trackMeta("c", 40))
+        assertEquals(measured.map { it.first + ":" + it.second }.toString(), 1, measured.size)
     }
 }

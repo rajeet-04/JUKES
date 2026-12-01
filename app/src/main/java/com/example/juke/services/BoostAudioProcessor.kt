@@ -1,9 +1,12 @@
 package com.example.juke.services
 
 import androidx.media3.common.C
+import androidx.media3.common.Timeline
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.example.juke.audio.LoudnessMeter
+import com.example.juke.audio.LoudnessResult
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
@@ -21,8 +24,12 @@ import kotlin.math.withSign
  * but the vendor audio stack ignores them, which is why the boost was inaudible.
  *
  * gain: linear PCM gain with a soft knee (no harsh clipping). bass: low-shelf biquad at 120 Hz.
- * stable: slow AGC steering the loudness (RMS) toward a fixed target so quiet and loud tracks
- * play at a similar level; gain is capped and frozen on near-silence so noise isn't pumped up.
+ * normalize: one static gain per track from its measured loudness ([gainProvider]), switched exactly
+ * at the track boundary (Media3 flushes the processors with the new period) and never moved
+ * mid-song, so the song's own loud and quiet parts are left alone. While it is on, the track is also
+ * measured (BS.1770) and the result handed to [onMeasured] after a (nearly) full play.
+ * evenOut: the old slow AGC ("night mode"): steers short-term RMS toward a fixed level, which
+ * flattens dynamics on purpose; gain is capped and frozen on near-silence.
  */
 @UnstableApi
 class BoostAudioProcessor : BaseAudioProcessor() {
@@ -30,18 +37,9 @@ class BoostAudioProcessor : BaseAudioProcessor() {
     @Volatile private var gainDb = 0f
     @Volatile private var bassDb = 0f
     @Volatile private var stable = false
+    @Volatile private var normalize = false
     private var rmsPow = 0f
     @Volatile private var agcGain = 1f
-
-    /** Where the stable-volume gain currently sits; remembered per track so the next play starts there. */
-    val currentAgcGain: Float get() = agcGain
-
-    /** Start the AGC at a previously learned gain (RMS is set to match so it doesn't snap away). */
-    fun seedAgc(gain: Float) {
-        val g = gain.coerceIn(0.25f, 4f)
-        agcGain = g
-        rmsPow = (TARGET_RMS / g).let { it * it }
-    }
 
     // Per-channel biquad state: x1, x2, y1, y2
     private var state = FloatArray(0)
@@ -51,11 +49,98 @@ class BoostAudioProcessor : BaseAudioProcessor() {
     private var passThrough = ByteArray(0)
     private var frame = FloatArray(2)
 
-    fun configure(enabled: Boolean, gainDb: Float, bassDb: Float, stable: Boolean = false) {
-        this.stable = stable
+    fun configure(enabled: Boolean, gainDb: Float, bassDb: Float, normalize: Boolean = false, evenOut: Boolean = false) {
+        this.stable = evenOut
         this.gainDb = if (enabled) gainDb else 0f
         this.bassDb = if (enabled) bassDb else 0f
+        if (normalize != this.normalize) {
+            this.normalize = normalize
+            refreshTrackGain()
+        }
     }
+
+    // ---- Per-track normalization ----
+
+    /** Static normalization gain (dB) for a media id; called on the audio thread, must not block. */
+    @Volatile var gainProvider: ((String) -> Float)? = null
+    /** A finished measurement; called on the audio thread, hand off before doing any I/O. */
+    @Volatile var onMeasured: ((String, LoudnessResult) -> Unit)? = null
+
+    private val trackLock = Any()
+    private var trackId: String? = null
+    private var trackDurationSec = 0f
+    private var meter: LoudnessMeter? = null
+    @Volatile private var trackGainTarget = 1f
+    private var trackGain = 1f
+
+    /** Applied normalization gain for the current track, in dB (for display). */
+    val currentTrackGainDb: Float get() = (20.0 * kotlin.math.log10(trackGainTarget.toDouble())).toFloat()
+
+    /** Re-read the current track's gain (level or target changed) and glide to it over ~300 ms. */
+    fun refreshTrackGain() {
+        val id = synchronized(trackLock) { trackId }
+        trackGainTarget = targetFor(id)
+    }
+
+    /** Playback ended with no next track: keep the measurement of the one that just finished. */
+    fun finishTrack() = synchronized(trackLock) {
+        finishMeasurement()
+        trackId = null
+    }
+
+    private fun targetFor(id: String?): Float {
+        if (!normalize || id == null) return 1f
+        val db = gainProvider?.invoke(id) ?: 0f
+        return 10.0.pow(db / 20.0).toFloat()
+    }
+
+    private fun finishMeasurement() {
+        val m = meter ?: return
+        meter = null
+        val id = trackId ?: return
+        val secs = m.measuredSeconds
+        // Only (nearly) whole plays: a skipped or seeked-through track would give a partial number.
+        val enough = if (trackDurationSec > 0f) secs >= 0.8f * trackDurationSec else secs >= 60f
+        if (secs < 30f || !enough) return
+        m.result()?.let { r -> onMeasured?.invoke(id, r) }
+    }
+
+    override fun onFlush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) {
+        var id: String? = null
+        var durationSec = 0f
+        val uid = streamMetadata.periodUid
+        if (uid != null && !streamMetadata.timeline.isEmpty) {
+            val tl = streamMetadata.timeline
+            val idx = tl.getIndexOfPeriod(uid)
+            if (idx != C.INDEX_UNSET) {
+                val w = tl.getWindow(tl.getPeriod(idx, Timeline.Period()).windowIndex, Timeline.Window())
+                id = w.mediaItem.mediaId
+                if (w.durationMs != C.TIME_UNSET) durationSec = w.durationMs / 1000f
+            }
+        }
+        synchronized(trackLock) {
+            if (id == null || id == trackId) {
+                // Seek or reconfigure within the same track: keep measuring; the duration check drops
+                // measurements that skipped too much.
+                if (meter != null && meterChannels != inputAudioFormat.channelCount) meter = null
+                return
+            }
+            finishMeasurement()
+            trackId = id
+            trackDurationSec = durationSec
+            meter = null
+            // New track: start right at its own gain, no glide from the previous one.
+            trackGainTarget = targetFor(id)
+            trackGain = trackGainTarget
+        }
+    }
+
+    override fun onReset() = synchronized(trackLock) {
+        finishMeasurement()
+        trackId = null
+    }
+
+    private var meterChannels = 0
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
@@ -91,7 +176,8 @@ class BoostAudioProcessor : BaseAudioProcessor() {
         val g = gainDb
         val bass = bassDb
         val agc = stable
-        if (g < 0.05f && bass < 0.05f && !agc) {
+        val norm = normalize
+        if (g < 0.05f && bass < 0.05f && !agc && !norm) {
             // Copy first: the reused output buffer can be the buffer we were handed, and put(self) throws.
             // The scratch array is reused so idle pass-through doesn't allocate on every buffer.
             if (passThrough.size < size) passThrough = ByteArray(size)
@@ -110,10 +196,19 @@ class BoostAudioProcessor : BaseAudioProcessor() {
         val rmsK = 1f - exp(-1f / (0.4f * sampleRate))
         val downK = 1f - exp(-1f / (0.06f * sampleRate))
         val upK = 1f - exp(-1f / (1.5f * sampleRate))
+        val glideK = 1f - exp(-1f / (0.1f * sampleRate))
+        val softClip = g >= 0.05f || bass >= 0.05f || agc
+        synchronized(trackLock) {
+        val m = if (norm && trackId != null) {
+            meter ?: LoudnessMeter(sampleRate, channels).also { meter = it; meterChannels = channels }
+        } else null
+        val target = trackGainTarget
         while (inputBuffer.remaining() >= 2 * channels) {
             var energy = 0f
+            for (ch in 0 until channels) frame[ch] = inputBuffer.short / 32768f
+            m?.add(frame)
             for (ch in 0 until channels) {
-                var x = inputBuffer.short / 32768f
+                var x = frame[ch]
                 if (bass >= 0.05f) {
                     val i = ch * 4
                     val y = b0 * x + b1 * state[i] + b2 * state[i + 1] - a1 * state[i + 2] - a2 * state[i + 3]
@@ -125,6 +220,10 @@ class BoostAudioProcessor : BaseAudioProcessor() {
                 energy += x * x
             }
             var gain = lin
+            if (norm) {
+                trackGain += glideK * (target - trackGain)
+                gain *= trackGain
+            }
             if (agc) {
                 rmsPow += rmsK * (energy / channels - rmsPow)
                 val rms = sqrt(rmsPow)
@@ -135,10 +234,13 @@ class BoostAudioProcessor : BaseAudioProcessor() {
             }
             for (ch in 0 until channels) {
                 var x = frame[ch] * gain
-                val ax = abs(x)
-                if (ax > 0.8f) x = (0.8f + 0.2f * tanh((ax - 0.8f) / 0.2f)).withSign(x)
+                if (softClip) {
+                    val ax = abs(x)
+                    if (ax > 0.8f) x = (0.8f + 0.2f * tanh((ax - 0.8f) / 0.2f)).withSign(x)
+                }
                 out.putShort((x * 32767f).toInt().coerceIn(-32768, 32767).toShort())
             }
+        }
         }
         out.flip()
     }
