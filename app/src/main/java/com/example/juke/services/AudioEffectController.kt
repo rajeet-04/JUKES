@@ -87,14 +87,18 @@ class AudioEffectController private constructor(context: Context) {
 
     private fun currentTarget() = loudnessStore.libraryTargetLufs + _loudnessLevel.value.offsetDb
 
-    /** Measured on this device first; YouTube's figure (cut-only, no peak) until then. */
-    // A streamed song's URI names its video id; once cached it points at a local file. So a hint
+    /**
+     * Measured on this device first; then the server's figure: its own measurement (with a peak, so
+     * it may boost) or YouTube's (no peak: cut only).
+     */
+    // A streamed song's URI names its video id; once cached it points at a local file. So a figure
     // found through the video id is also kept under the media id, for the cached plays after it.
+    // The video id's figure goes first: it is the newest, and may be a measurement replacing YouTube's.
     private fun loudnessOf(ref: com.example.juke.audio.TrackRef) = loudnessStore[ref.mediaId]
-        ?: loudnessStore.hint(ref.mediaId)
         ?: (ref.uri?.let(com.example.juke.network.JukesApi::videoIdOf) ?: ref.mediaId.takeIf { VIDEO_ID.matches(it) })
             ?.let(loudnessStore::hint)
-            ?.also { loudnessStore.recordHint(ref.mediaId, it.lufs, ref.albumKey) }
+            ?.also { loudnessStore.recordHint(ref.mediaId, it.lufs, it.peakDb, ref.albumKey) }
+        ?: loudnessStore.hint(ref.mediaId)
 
     /**
      * The album [ref] belongs to, when it is being played from the album's own page. A list from an
@@ -319,7 +323,7 @@ class AudioEffectController private constructor(context: Context) {
                     "target=$target offset=$offset gain=$it dB")
             }
         }
-        com.example.juke.network.JukesApi.onLoudness = { videoId, lufs -> loudnessStore.recordHint(videoId, lufs) }
+        com.example.juke.network.JukesApi.onLoudness = { videoId, lufs, peak -> loudnessStore.recordHint(videoId, lufs, peak) }
         boostProcessor.onMeasured = { ref, r ->
             Log.d(tag, "Measured ${ref.mediaId}: ${r.integratedLufs} LUFS, peak ${r.peakDb} dBFS over ${r.measuredSeconds}s")
             loudnessStore.record(ref.mediaId, r, ref.albumKey)

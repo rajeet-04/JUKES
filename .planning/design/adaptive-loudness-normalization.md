@@ -222,7 +222,7 @@ meter.reset(); meter.snapshot(): LoudnessResult?
 
 All per-device. Load: one Room read per track transition, one write per finished track, ~10 KB
 transient memory. Library of 10k tracks = 10k rows × ~60 B ≈ 0.6 MB. No backend load in phase 1
-(phase 1b adds one JSON field). Phase 3 server ebur128: ~0.3 s CPU per newly cached file on the VM.
+(phase 1b adds one JSON field). Phase 3 server ebur128: ~2.3 CPU-s per cached file on the VM (see §12).
 
 Monitoring (PostHog, counts only, no audio data): share of plays by loudness source
 (measured / youtube / none), average |gain|, how often the limiter engages, and how often the
@@ -308,5 +308,21 @@ Test with `:app:testDebugUnitTest` (Android-only change).
 - **2, output offset:** +1 dB target on the phone speaker, read at song start only.
 - **2, per-song offset:** "Song Volume" in the player menu (−6..+6 dB, 0.5 dB steps), stored as
   `o:<mediaId>`; positive offsets stop at the peak ceiling when the peak is known.
-- **3, not built:** server-side ebur128 is unnecessary given how close YouTube's figure is, and the app
-  has no audio crossfade, so there is nothing to apply per-source gain to.
+- **3, server measurement (built 2026-12-01):** YouTube's figure is close but has no peak, so it can
+  never boost. The backend (`flask-server/jukes/loudness.py`) now runs `ffmpeg -af ebur128=peak=true`
+  once per cached file and keeps `(lufs, true peak)` per video in `jukes_loudness` (kept after eviction).
+  Warmup/prepare/job responses carry `loudness_lufs`, `loudness_peak` and `loudness_source`
+  (`measured` | `youtube`), so every client gets the same figures. The app stores the peak with the hint
+  (`yt:<id>` = `lufs|peak|album`), so a quiet song can be boosted on its first play; a figure found by
+  video id is copied under the media id and replaces an older peak-less copy there.
+  - **CPU budget:** the VM is a Standard_B2als_v2 (2 vCPU, 30% baseline; above it spends credits). One
+    pass is ~2.3 CPU-s for a 5-min song (true peak doubles the cost of sample peak). The worker runs one
+    song at a time, ffmpeg `-threads 1` at nice 19, rests 4x the CPU it used (20% of one core =
+    10% of the VM; `JUKES_LOUDNESS_DUTY`), and waits while the 1-min load is above 1.0. Measured: the
+    whole VM at 11% while it runs. The 7,491 songs cached at deploy take about a day.
+  - **Order:** newest unmeasured first, re-picked before every song, so a fresh download is measured
+    within ~15 s. Its very first play still gets YouTube's figure (the file is measured after it
+    completes); the device then measures it itself on a full play.
+  - **Gaps:** a media-id copy made from YouTube's figure while streaming stays peak-less until the device
+    measures the song. Songs downloaded without ever being streamed (recommendation downloads) have no
+    link from media id to video id, so they get no server figure.

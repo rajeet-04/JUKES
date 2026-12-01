@@ -64,11 +64,15 @@ object JukesApi {
      */
     @Volatile var progressiveEnabled = true
 
-    /** Receives YouTube's loudness per video id (LUFS) as the server reports it; set by the audio effects. */
-    @Volatile var onLoudness: ((videoId: String, lufs: Float) -> Unit)? = null
+    /**
+     * Receives a video's loudness as the server reports it; set by the audio effects. [peak] (dBTP) is
+     * there only when the server measured the file itself; YouTube's figure comes without one.
+     */
+    @Volatile var onLoudness: ((videoId: String, lufs: Float, peak: Float?) -> Unit)? = null
 
-    private fun noteLoudness(videoId: String, lufs: Float?) {
-        if (lufs != null && lufs.isFinite() && videoId.isNotBlank()) onLoudness?.invoke(videoId, lufs)
+    private fun noteLoudness(videoId: String, lufs: Float?, peak: Float?) {
+        if (lufs != null && lufs.isFinite() && videoId.isNotBlank())
+            onLoudness?.invoke(videoId, lufs, peak?.takeIf { it.isFinite() })
     }
 
     @Serializable
@@ -88,8 +92,10 @@ object JukesApi {
         @SerialName("length_relaxed") val lengthRelaxed: Boolean = false,
         /** Right song and length, but the singer is credited instead of the composer (or vice versa): skip our artist check. */
         @SerialName("artist_relaxed") val artistRelaxed: Boolean = false,
-        /** YouTube's own loudness for this video (LUFS), when the server saw it. */
+        /** The song's loudness (LUFS): the server's own measurement, or YouTube's figure. */
         @SerialName("loudness_lufs") val loudnessLufs: Float? = null,
+        /** True peak (dBTP); only with the server's own measurement. */
+        @SerialName("loudness_peak") val loudnessPeak: Float? = null,
     )
 
     @Serializable
@@ -101,6 +107,7 @@ object JukesApi {
         val streamable: Boolean = false,
         @SerialName("stream_url") val streamUrl: String? = null,
         @SerialName("loudness_lufs") val loudnessLufs: Float? = null,
+        @SerialName("loudness_peak") val loudnessPeak: Float? = null,
     )
 
     @Serializable
@@ -300,7 +307,7 @@ object JukesApi {
                     throw e
                 }
                 wlog("prepare '$title' -> ${prepared.status} pool=${prepared.pool} video=${prepared.videoId} after ${elapsed()}ms")
-                noteLoudness(prepared.videoId, prepared.loudnessLufs)
+                noteLoudness(prepared.videoId, prepared.loudnessLufs, prepared.loudnessPeak)
                 reportPrepare(title, artist, prepared, elapsed())
                 // The server picks the best match; the app makes the final call.
                 // An id we sent was already validated by the radio/Spotify match; only title searches need our check.
@@ -330,7 +337,7 @@ object JukesApi {
                     val asked = System.currentTimeMillis()
                     val job = try {
                         call<Job>(client, HttpMethod.Get, "/v1/jobs/${prepared.jobId}?wait=$LONG_POLL_SEC" + (if (progressive) "&$opt" else ""))
-                            .also { noteLoudness(prepared.videoId, it.loudnessLufs) }
+                            .also { noteLoudness(prepared.videoId, it.loudnessLufs, it.loudnessPeak) }
                     } catch (e: JukesException) {
                         when {
                             // The job aged out; that is not "audio deleted". Prepare again (idempotent).
@@ -604,7 +611,7 @@ object JukesApi {
             try {
                 val r = call<Prepared>(ApiClient.httpClient, HttpMethod.Post, "/v1/warmup$query", body)
                 wlog("warm sent ($key) src=$source resolveOnly=$resolveOnly -> ${r.status} video=${r.videoId} ${(System.nanoTime() - t0) / 1_000_000}ms")
-                noteLoudness(r.videoId, r.loudnessLufs)
+                noteLoudness(r.videoId, r.loudnessLufs, r.loudnessPeak)
             } catch (e: JukesException) {
                 wlog("warm failed ($key) src=$source http=${e.http} code=${e.code}")
                 if (e.http == 429) {

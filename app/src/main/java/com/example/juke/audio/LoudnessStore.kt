@@ -12,14 +12,15 @@ import java.util.concurrent.Executors
  * Everything is loaded into memory once on a background thread; the audio thread only ever reads
  * the map. A track played before the load finishes gets 0 dB (left alone), same as an unmeasured one.
  *
- * Values are only written from full on-device plays of the exact file that was heard; nothing here is
- * ever sent anywhere else.
+ * Measured values are only written from full on-device plays of the exact file that was heard; hints
+ * come from the server (its own measurement of the file, or YouTube's figure). Nothing here is ever
+ * sent anywhere else.
  */
 class LoudnessStore(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("track_loudness", Context.MODE_PRIVATE)
     private val map = ConcurrentHashMap<String, Loudness>()
-    private val hints = ConcurrentHashMap<String, Float>()
+    private val hints = ConcurrentHashMap<String, Loudness>()
     private val offsets = ConcurrentHashMap<String, Float>()
     /** Album key -> media ids of its songs with a measurement or a hint. */
     private val albums = ConcurrentHashMap<String, MutableSet<String>>()
@@ -44,7 +45,7 @@ class LoudnessStore(private val context: Context) {
                 val s = value as? String
                 val e = parse(s) ?: continue
                 when {
-                    key.startsWith(HINT) -> { val id = key.removePrefix(HINT); hints[id] = e.lufs; addToAlbum(id, albumOf(s)) }
+                    key.startsWith(HINT) -> { val id = key.removePrefix(HINT); hints[id] = e; addToAlbum(id, albumOf(s)) }
                     key.startsWith(OFFSET) -> offsets[key.removePrefix(OFFSET)] = e.lufs
                     else -> { map[key] = e; addToAlbum(key, albumOf(s)) }
                 }
@@ -57,10 +58,10 @@ class LoudnessStore(private val context: Context) {
     operator fun get(mediaId: String): Loudness? = map[mediaId]
 
     /**
-     * YouTube's loudness by video id (or by media id, once copied there), used until the song has
-     * been measured on this device.
+     * The server's loudness by video id (or by media id, once copied there), used until the song has
+     * been measured on this device. Its peak is null for YouTube's figure.
      */
-    fun hint(videoId: String): Loudness? = hints[videoId]?.let { Loudness(it, null) }
+    fun hint(videoId: String): Loudness? = hints[videoId]
 
     /** The user's own +/- dB for one song, on top of normalization. */
     fun offset(mediaId: String): Float = offsets[mediaId] ?: 0f
@@ -71,11 +72,12 @@ class LoudnessStore(private val context: Context) {
         io.execute { prefs.edit { if (v == 0f) remove(OFFSET + mediaId) else putString(OFFSET + mediaId, "$v|") } }
     }
 
-    fun recordHint(id: String, lufs: Float, albumKey: String? = null) {
-        if (lufs !in -70f..5f || hints[id] == lufs) return
-        hints[id] = lufs
+    fun recordHint(id: String, lufs: Float, peakDb: Float? = null, albumKey: String? = null) {
+        val e = Loudness(lufs, peakDb)
+        if (lufs !in -70f..5f || hints[id] == e) return
+        hints[id] = e
         addToAlbum(id, albumKey)
-        io.execute { prefs.edit { putString(HINT + id, "$lufs||${albumKey.orEmpty()}") } }
+        io.execute { prefs.edit { putString(HINT + id, "$lufs|${peakDb ?: ""}|${albumKey.orEmpty()}") } }
     }
 
     fun record(mediaId: String, result: LoudnessResult, albumKey: String? = null) {

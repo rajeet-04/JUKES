@@ -68,6 +68,21 @@ class JukesApiTest {
         assertNull(JukesApi.preparing.value)
     }
 
+    @Test
+    fun loudness_isReportedWithThePeakOnlyWhenTheServerMeasuredIt() = runTest {
+        val seen = mutableListOf<Triple<String, Float, Float?>>()
+        JukesApi.onLoudness = { id, lufs, peak -> seen += Triple(id, lufs, peak) }
+        try {
+            play(client(prepared("queued"),
+                job("ready", ""","audio_url":"$base/v1/audio/fsiPzT50ZiM","loudness_lufs":-7.5,"loudness_source":"youtube"""")))
+            play(client(prepared("queued"),
+                job("ready", ""","audio_url":"$base/v1/audio/fsiPzT50ZiM","loudness_lufs":-11.2,"loudness_peak":-0.4,"loudness_source":"measured"""")))
+        } finally {
+            JukesApi.onLoudness = null
+        }
+        assertEquals(listOf(Triple("fsiPzT50ZiM", -7.5f, null), Triple("fsiPzT50ZiM", -11.2f, -0.4f)), seen)
+    }
+
     private val streamUrl = "$base/v1/streams/s1/index.m3u8?video_id=fsiPzT50ZiM"
     private val streaming = job("downloading", ""","streamable":true,"stream_url":"$streamUrl","stream_id":"s1"""")
 
