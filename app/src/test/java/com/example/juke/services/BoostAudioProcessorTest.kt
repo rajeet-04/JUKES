@@ -82,7 +82,7 @@ class BoostAudioProcessorTest {
     @Test
     fun normalizationIsOneStaticGainThatKeepsDynamics() {
         val p = BoostAudioProcessor()
-        p.gainProvider = { id -> if (id == "a") -6.0206f else 0f }
+        p.gainProvider = { ref -> if (ref.mediaId == "a") -6.0206f else 0f }
         p.configure(false, 0f, 0f, normalize = true)
         p.configure(AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
         p.flush(trackMeta("a", 200))
@@ -119,5 +119,16 @@ class BoostAudioProcessorTest {
         repeat(10) { p.queueInput(pcm(8000 to 44100)); p.output }
         p.flush(trackMeta("c", 40))
         assertEquals(measured.map { it.first + ":" + it.second }.toString(), 1, measured.size)
+    }
+
+    @Test
+    fun albumRunNeedsThreeInARowOfTheSameAlbum() {
+        val albums = listOf("x", "a", "a", "a", "b", "b", null)
+        fun run(i: Int) = BoostAudioProcessor.albumRun(i, albums.size) { albums[it] }
+        assertEquals(1..3, run(2))
+        assertEquals(1..3, run(1))
+        assertEquals(null, run(4)) // only two of b
+        assertEquals(null, run(6)) // no album
+        assertEquals(null, run(0))
     }
 }

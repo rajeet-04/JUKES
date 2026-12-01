@@ -57,4 +57,50 @@ class GainPlannerTest {
         assertEquals(-10f, GainPlanner.libraryTarget(List(30) { -6f }), 0.001f)
         assertEquals(-18f, GainPlanner.libraryTarget(List(30) { -25f }), 0.001f)
     }
+
+    @Test
+    fun `album loudness is the energy mean`() {
+        assertEquals(-22.6f, GainPlanner.albumLufs(listOf(-20f, -30f))!!, 0.05f)
+        assertEquals(null, GainPlanner.albumLufs(emptyList()))
+    }
+
+    @Test
+    fun `album gain is shared so a quiet song stays quieter than its neighbours`() {
+        val album = listOf(Loudness(-10f, -1f), Loudness(-20f, -12f), Loudness(-10f, -1.5f))
+        val loud = GainPlanner.plan(album[0], album, -14f, allowBoost = true)
+        val quiet = GainPlanner.plan(album[1], album, -14f, allowBoost = true)
+        assertEquals(loud, quiet, 0.001f)
+        // album energy mean -11.55 LUFS -> -2.45 dB for every song
+        assertEquals(-2.45f, quiet, 0.01f)
+        // track mode would have boosted the quiet song instead
+        assertEquals(6f, GainPlanner.plan(album[1], null, -14f, allowBoost = true), 0.001f)
+    }
+
+    @Test
+    fun `album with too few known songs falls back to the song itself`() {
+        val album = listOf(Loudness(-10f, -1f), null, null)
+        assertEquals(-4f, GainPlanner.plan(album[0], album, -14f, allowBoost = true), 0.001f)
+    }
+
+    @Test
+    fun `album with an unknown peak never boosts`() {
+        val album = listOf(Loudness(-20f, -10f), Loudness(-20f, null), Loudness(-20f, -10f))
+        assertEquals(0f, GainPlanner.plan(album[0], album, -14f, allowBoost = true), 0.001f)
+    }
+
+    @Test
+    fun `user offset adds on top and a positive one stops at the peak ceiling`() {
+        val song = Loudness(-10f, -3f)
+        assertEquals(-2f, GainPlanner.plan(song, null, -14f, true, userOffsetDb = 2f), 0.001f)
+        assertEquals(-7f, GainPlanner.plan(song, null, -14f, true, userOffsetDb = -3f), 0.001f)
+        // wants -4 + 6 = +2, but the peak -3 dBFS allows only +2 -> exactly +2
+        assertEquals(2f, GainPlanner.plan(song, null, -14f, true, userOffsetDb = 6f), 0.001f)
+        assertEquals(2f, GainPlanner.plan(song, null, -14f, true, userOffsetDb = 9f), 0.001f)
+    }
+
+    @Test
+    fun `YouTube figure without peak only turns down`() {
+        assertEquals(-5.8f, GainPlanner.plan(Loudness(-8.2f, null), null, -14f, true), 0.001f)
+        assertEquals(0f, GainPlanner.plan(Loudness(-20f, null), null, -14f, true), 0.001f)
+    }
 }

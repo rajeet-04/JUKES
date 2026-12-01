@@ -7,6 +7,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.example.juke.audio.LoudnessMeter
 import com.example.juke.audio.LoudnessResult
+import com.example.juke.audio.TrackRef
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
@@ -61,13 +62,14 @@ class BoostAudioProcessor : BaseAudioProcessor() {
 
     // ---- Per-track normalization ----
 
-    /** Static normalization gain (dB) for a media id; called on the audio thread, must not block. */
-    @Volatile var gainProvider: ((String) -> Float)? = null
+    /** Static normalization gain (dB) for a track; called on the audio thread, must not block. */
+    @Volatile var gainProvider: ((TrackRef) -> Float)? = null
     /** A finished measurement; called on the audio thread, hand off before doing any I/O. */
     @Volatile var onMeasured: ((String, LoudnessResult) -> Unit)? = null
 
     private val trackLock = Any()
     private var trackId: String? = null
+    private var trackRef: TrackRef? = null
     private var trackDurationSec = 0f
     private var meter: LoudnessMeter? = null
     @Volatile private var trackGainTarget = 1f
@@ -78,19 +80,19 @@ class BoostAudioProcessor : BaseAudioProcessor() {
 
     /** Re-read the current track's gain (level or target changed) and glide to it over ~300 ms. */
     fun refreshTrackGain() {
-        val id = synchronized(trackLock) { trackId }
-        trackGainTarget = targetFor(id)
+        trackGainTarget = targetFor(synchronized(trackLock) { trackRef })
     }
 
     /** Playback ended with no next track: keep the measurement of the one that just finished. */
     fun finishTrack() = synchronized(trackLock) {
         finishMeasurement()
         trackId = null
+        trackRef = null
     }
 
-    private fun targetFor(id: String?): Float {
-        if (!normalize || id == null) return 1f
-        val db = gainProvider?.invoke(id) ?: 0f
+    private fun targetFor(ref: TrackRef?): Float {
+        if (!normalize || ref == null) return 1f
+        val db = gainProvider?.invoke(ref) ?: 0f
         return 10.0.pow(db / 20.0).toFloat()
     }
 
@@ -106,19 +108,21 @@ class BoostAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) {
-        var id: String? = null
+        var ref: TrackRef? = null
         var durationSec = 0f
         val uid = streamMetadata.periodUid
         if (uid != null && !streamMetadata.timeline.isEmpty) {
             val tl = streamMetadata.timeline
             val idx = tl.getIndexOfPeriod(uid)
             if (idx != C.INDEX_UNSET) {
-                val w = tl.getWindow(tl.getPeriod(idx, Timeline.Period()).windowIndex, Timeline.Window())
-                id = w.mediaItem.mediaId
+                val windowIndex = tl.getPeriod(idx, Timeline.Period()).windowIndex
+                val w = tl.getWindow(windowIndex, Timeline.Window())
+                ref = trackRefAt(tl, windowIndex)
                 if (w.durationMs != C.TIME_UNSET) durationSec = w.durationMs / 1000f
             }
         }
         synchronized(trackLock) {
+            val id = ref?.mediaId
             if (id == null || id == trackId) {
                 // Seek or reconfigure within the same track: keep measuring; the duration check drops
                 // measurements that skipped too much.
@@ -127,10 +131,11 @@ class BoostAudioProcessor : BaseAudioProcessor() {
             }
             finishMeasurement()
             trackId = id
+            trackRef = ref
             trackDurationSec = durationSec
             meter = null
             // New track: start right at its own gain, no glide from the previous one.
-            trackGainTarget = targetFor(id)
+            trackGainTarget = targetFor(ref)
             trackGain = trackGainTarget
         }
     }
@@ -138,6 +143,7 @@ class BoostAudioProcessor : BaseAudioProcessor() {
     override fun onReset() = synchronized(trackLock) {
         finishMeasurement()
         trackId = null
+        trackRef = null
     }
 
     private var meterChannels = 0
@@ -245,7 +251,30 @@ class BoostAudioProcessor : BaseAudioProcessor() {
         out.flip()
     }
 
-    private companion object {
-        const val TARGET_RMS = 0.158f // -16 dBFS
+    companion object {
+        private const val TARGET_RMS = 0.158f // -16 dBFS
+        /** MediaMetadata extra naming the album a queued song came from (Spotify album id). */
+        const val EXTRA_ALBUM_KEY = "juke_album_key"
+        private const val MIN_ALBUM_RUN = 3
+
+        /** The song at [windowIndex] and, when 3+ queue neighbours share its album, that run. */
+        fun trackRefAt(tl: Timeline, windowIndex: Int): TrackRef {
+            val window = Timeline.Window()
+            fun item(i: Int) = tl.getWindow(i, window).mediaItem
+            fun plain(i: Int) = item(i).let { TrackRef(it.mediaId, it.localConfiguration?.uri?.toString()) }
+            val run = albumRun(windowIndex, tl.windowCount) { item(it).mediaMetadata.extras?.getString(EXTRA_ALBUM_KEY) }
+            val self = plain(windowIndex)
+            return if (run == null) self else self.copy(albumRun = run.map(::plain))
+        }
+
+        /** Indices of the contiguous same-album run around [index], if it is at least 3 long. */
+        fun albumRun(index: Int, count: Int, albumOf: (Int) -> String?): IntRange? {
+            val album = albumOf(index) ?: return null
+            var first = index
+            while (first > 0 && albumOf(first - 1) == album) first--
+            var last = index
+            while (last < count - 1 && albumOf(last + 1) == album) last++
+            return (first..last).takeIf { last - first + 1 >= MIN_ALBUM_RUN }
+        }
     }
 }

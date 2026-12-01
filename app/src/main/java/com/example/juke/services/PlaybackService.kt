@@ -586,6 +586,8 @@ class PlaybackService : MediaLibraryService() {
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
+            // Lets normalization treat an album played in order as one (album gain).
+            .setExtras(track.albumSpotifyId?.let { android.os.Bundle().apply { putString(BoostAudioProcessor.EXTRA_ALBUM_KEY, it) } })
 
         applyArtwork(metadataBuilder, track.thumbnailUri)
 
@@ -729,6 +731,10 @@ class PlaybackService : MediaLibraryService() {
 
     private val playerListener = object : Player.Listener {
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = preloadArtwork()
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            audioEffectController.shuffleEnabled = shuffleModeEnabled
+        }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
@@ -1095,6 +1101,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         player.addListener(playerListener)
+        audioEffectController.shuffleEnabled = player.shuffleModeEnabled
 
         val sessionActivityPendingIntent = packageManager
             ?.getLaunchIntentForPackage(packageName)
@@ -1945,6 +1952,8 @@ class PlaybackManager private constructor(private val context: Context) {
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
+            // Lets normalization treat an album played in order as one (album gain).
+            .setExtras(track.albumSpotifyId?.let { android.os.Bundle().apply { putString(BoostAudioProcessor.EXTRA_ALBUM_KEY, it) } })
 
         PlaybackService.applyArtwork(metadataBuilder, track.thumbnailUri)
 

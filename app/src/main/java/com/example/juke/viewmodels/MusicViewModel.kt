@@ -2086,6 +2086,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleEvenOut(enabled: Boolean) =
         playbackManager.audioEffectController.setEvenOutEnabled(enabled)
 
+    val loudnessMode = playbackManager.audioEffectController.loudnessMode
+
+    fun setLoudnessMode(mode: com.example.juke.audio.LoudnessMode) =
+        playbackManager.audioEffectController.setLoudnessMode(mode)
+
+    fun songOffsetDb(mediaId: String): Float = playbackManager.audioEffectController.songOffsetDb(mediaId)
+
+    fun setSongOffsetDb(mediaId: String, db: Float) =
+        playbackManager.audioEffectController.setSongOffsetDb(mediaId, db)
+
     // Recommendation Settings
     private val settingsPrefs = getApplication<Application>().getSharedPreferences(
         "music_settings_prefs",

@@ -292,3 +292,21 @@ Test with `:app:testDebugUnitTest` (Android-only change).
 - **Night mode:** the old AGC lives on as "Even Out Quiet Parts" (`even_out_enabled`), off by
   default; it also disables offload like the other effects.
 - YouTube `loudnessDb` hint (phase 1b) is not done: new songs play unchanged on their first full play.
+
+## 12. Phases 1b, 2 and 3 as built
+
+- **1b, YouTube figure:** the sidecar sends `X-Loudness-Lufs` from `perceptual_loudness_db`
+  (absolute LUFS; fallback `-14 + loudness_db`), Flask keeps it per video in memory and returns
+  `loudness_lufs` on warmup/prepare/job responses. On one song YouTube said −8.19 and the on-device
+  meter −8.41, so the earlier "±1–2 dB, relative to −14" assumption was too pessimistic. The app stores
+  it under `yt:<videoId>` and uses it until the song is measured; it has no peak, so it only ever
+  turns down. Songs already cached on the server before the deploy have no figure until re-downloaded.
+- **2, album mode:** queue items carry `juke_album_key` (Spotify album id) in their metadata extras.
+  When 3+ neighbours in queue order share it, the processor passes the run; album gain = target −
+  energy-mean loudness of the run (needs ≥2 songs and ≥half known), boosted only if every peak is
+  known. Auto = album when shuffle is off; Track / Album force it.
+- **2, output offset:** +1 dB target on the phone speaker, read at song start only.
+- **2, per-song offset:** "Song Volume" in the player menu (−6..+6 dB, 0.5 dB steps), stored as
+  `o:<mediaId>`; positive offsets stop at the peak ceiling when the peak is known.
+- **3, not built:** server-side ebur128 is unnecessary given how close YouTube's figure is, and the app
+  has no audio crossfade, so there is nothing to apply per-source gain to.

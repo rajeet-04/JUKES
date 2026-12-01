@@ -21,6 +21,8 @@ class AudioEffectController private constructor(context: Context) {
 
     companion object {
         @Volatile private var instance: AudioEffectController? = null
+        private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        private const val SPEAKER_OFFSET_DB = 1f
 
         /** One controller per process: the service owns the audio session, the UI drives the same object. */
         fun get(context: Context): AudioEffectController =
@@ -83,6 +85,58 @@ class AudioEffectController private constructor(context: Context) {
     val measuredTrackCount: StateFlow<Int> = _measuredTrackCount.asStateFlow()
 
     private fun currentTarget() = loudnessStore.libraryTargetLufs + _loudnessLevel.value.offsetDb
+
+    /** Measured on this device first; YouTube's figure (cut-only, no peak) until then. */
+    private fun loudnessOf(ref: com.example.juke.audio.TrackRef) = loudnessStore[ref.mediaId]
+        ?: (ref.uri?.let(com.example.juke.network.JukesApi::videoIdOf) ?: ref.mediaId.takeIf { VIDEO_ID.matches(it) })
+            ?.let(loudnessStore::hint)
+
+    private val _loudnessMode = MutableStateFlow(
+        runCatching { com.example.juke.audio.LoudnessMode.valueOf(prefs.getString("loudness_mode", null) ?: "") }
+            .getOrDefault(com.example.juke.audio.LoudnessMode.AUTO)
+    )
+    val loudnessMode: StateFlow<com.example.juke.audio.LoudnessMode> = _loudnessMode.asStateFlow()
+
+    /** Player shuffle state; Auto mode uses album gain only for albums played in order. */
+    @Volatile var shuffleEnabled = false
+
+    private fun useAlbumMode() = when (_loudnessMode.value) {
+        com.example.juke.audio.LoudnessMode.ALBUM -> true
+        com.example.juke.audio.LoudnessMode.TRACK -> false
+        com.example.juke.audio.LoudnessMode.AUTO -> !shuffleEnabled
+    }
+
+    fun setLoudnessMode(mode: com.example.juke.audio.LoudnessMode) {
+        _loudnessMode.value = mode
+        prefs.edit { putString("loudness_mode", mode.name) }
+        boostProcessor.refreshTrackGain()
+    }
+
+    /** The user's +/- dB for one song; applied right away (they asked for it). */
+    fun songOffsetDb(mediaId: String): Float = loudnessStore.offset(mediaId)
+
+    fun setSongOffsetDb(mediaId: String, db: Float) {
+        loudnessStore.setOffset(mediaId, db)
+        boostProcessor.refreshTrackGain()
+    }
+
+    /**
+     * Phone speaker vs. anything plugged in or paired. Small speakers lose quiet detail first, so the
+     * target sits 1 dB higher there. Read when a song starts, never applied mid-song.
+     */
+    @Volatile private var speakerOutput = false
+    private val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+    private fun updateOutput() {
+        val external = setOf(
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER, android.media.AudioDeviceInfo.TYPE_HEARING_AID,
+            android.media.AudioDeviceInfo.TYPE_LINE_ANALOG, android.media.AudioDeviceInfo.TYPE_HDMI,
+        )
+        speakerOutput = audioManager?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            ?.none { it.type in external } ?: false
+    }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val pendingWrites = mutableListOf<android.content.SharedPreferences.Editor.() -> Unit>()
@@ -231,13 +285,17 @@ class AudioEffectController private constructor(context: Context) {
 
     init {
         loadPreferences()
-        boostProcessor.gainProvider = { id ->
-            val e = loudnessStore[id]
-            val target = currentTarget()
-            GainPlanner.gainDb(e?.lufs, e?.peakDb, target, _allowLoudnessBoost.value).also {
-                Log.d(tag, "Normalize $id: lufs=${e?.lufs} peak=${e?.peakDb} target=$target gain=$it dB")
+        boostProcessor.gainProvider = { ref ->
+            val album = ref.albumRun?.takeIf { useAlbumMode() }?.map(::loudnessOf)
+            val self = loudnessOf(ref)
+            val target = currentTarget() + if (speakerOutput) SPEAKER_OFFSET_DB else 0f
+            val offset = loudnessStore.offset(ref.mediaId)
+            GainPlanner.plan(self, album, target, _allowLoudnessBoost.value, offset).also {
+                Log.d(tag, "Normalize ${ref.mediaId}: lufs=${self?.lufs} peak=${self?.peakDb} album=${album?.size} " +
+                    "target=$target offset=$offset gain=$it dB")
             }
         }
+        com.example.juke.network.JukesApi.onLoudness = { videoId, lufs -> loudnessStore.recordHint(videoId, lufs) }
         boostProcessor.onMeasured = { id, r ->
             Log.d(tag, "Measured $id: ${r.integratedLufs} LUFS, peak ${r.peakDb} dBFS over ${r.measuredSeconds}s")
             loudnessStore.record(id, r)
@@ -251,6 +309,11 @@ class AudioEffectController private constructor(context: Context) {
             if (!loaded) { loaded = true; boostProcessor.refreshTrackGain() }
         }
         loudnessStore.load()
+        updateOutput()
+        audioManager?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) = updateOutput()
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) = updateOutput()
+        }, handler)
         applyBoost()
     }
 

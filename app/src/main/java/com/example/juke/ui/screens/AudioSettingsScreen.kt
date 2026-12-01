@@ -89,6 +89,7 @@ fun AudioSettingsScreen(
     val loudnessTarget by musicViewModel.loudnessTargetLufs.collectAsStateWithLifecycle()
     val measuredTracks by musicViewModel.measuredTrackCount.collectAsStateWithLifecycle()
     val isEvenOutEnabled by musicViewModel.isEvenOutEnabled.collectAsStateWithLifecycle()
+    val loudnessMode by musicViewModel.loudnessMode.collectAsStateWithLifecycle()
     val isStreamMode by musicViewModel.isStreamMode.collectAsStateWithLifecycle()
     val isSkipSilenceEnabled by musicViewModel.isSkipSilenceEnabled.collectAsStateWithLifecycle()
     val isMiniPlayerLyricsEnabled by musicViewModel.isMiniPlayerLyricsEnabled.collectAsStateWithLifecycle()
@@ -211,6 +212,29 @@ fun AudioSettingsScreen(
                                             )
                                         }
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        com.example.juke.audio.LoudnessMode.entries.forEach { mode ->
+                                            com.example.juke.ui.components.GlassFilterChip(
+                                                selected = loudnessMode == mode,
+                                                onClick = {
+                                                    haptic.click()
+                                                    musicViewModel.setLoudnessMode(mode)
+                                                },
+                                                label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        when (loudnessMode) {
+                                            com.example.juke.audio.LoudnessMode.AUTO -> "Albums played in order keep their quiet and loud songs; shuffle evens every song"
+                                            com.example.juke.audio.LoudnessMode.TRACK -> "Every song at the same level"
+                                            com.example.juke.audio.LoudnessMode.ALBUM -> "Songs from one album in a row share one level"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
                                     Row(
                                         Modifier.fillMaxWidth().heightIn(min = 40.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -230,7 +254,7 @@ fun AudioSettingsScreen(
                                     }
                                     Text(
                                         if (measuredTracks < com.example.juke.audio.GainPlanner.MIN_SAMPLES_FOR_MEDIAN)
-                                            "Target %.1f LUFS. Learning your library: %d of %d songs measured. New songs play unchanged on their first full play."
+                                            "Target %.1f LUFS. Learning your library: %d of %d songs measured. Until a song is measured, YouTube's loudness turns down loud ones."
                                                 .format(loudnessTarget, measuredTracks, com.example.juke.audio.GainPlanner.MIN_SAMPLES_FOR_MEDIAN)
                                         else "Target %.1f LUFS, learned from %d songs you played".format(loudnessTarget, measuredTracks),
                                         style = MaterialTheme.typography.bodySmall,
