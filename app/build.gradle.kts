@@ -119,7 +119,12 @@ android {
                 "/*.proto",
                 // Six identical copies of the Apache-2.0 text; one copy
                 // (META-INF/org/jetbrains/...) stays in the APK.
-                "META-INF/androidx/**/LICENSE.txt"
+                "META-INF/androidx/**/LICENSE.txt",
+                // OkHttp 4.x reads the public suffix list only to check cookie domains (when a
+                // CookieJar is set) and in HttpUrl.topPrivateDomain(); the app does neither. If that
+                // changes, OkHttp throws IllegalStateException, so drop this exclude first.
+                "okhttp3/internal/publicsuffix/publicsuffixes.gz",
+                "okhttp3/internal/publicsuffix/NOTICE"
             )
         }
         jniLibs {
