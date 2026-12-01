@@ -53,7 +53,10 @@ class LoudnessStore(private val context: Context) {
 
     operator fun get(mediaId: String): Loudness? = map[mediaId]
 
-    /** YouTube's loudness for a video id, used until the song has been measured on this device. */
+    /**
+     * YouTube's loudness by video id (or by media id, once copied there), used until the song has
+     * been measured on this device.
+     */
     fun hint(videoId: String): Loudness? = hints[videoId]?.let { Loudness(it, null) }
 
     /** The user's own +/- dB for one song, on top of normalization. */

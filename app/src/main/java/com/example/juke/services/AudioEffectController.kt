@@ -87,9 +87,13 @@ class AudioEffectController private constructor(context: Context) {
     private fun currentTarget() = loudnessStore.libraryTargetLufs + _loudnessLevel.value.offsetDb
 
     /** Measured on this device first; YouTube's figure (cut-only, no peak) until then. */
+    // A streamed song's URI names its video id; once cached it points at a local file. So a hint
+    // found through the video id is also kept under the media id, for the cached plays after it.
     private fun loudnessOf(ref: com.example.juke.audio.TrackRef) = loudnessStore[ref.mediaId]
+        ?: loudnessStore.hint(ref.mediaId)
         ?: (ref.uri?.let(com.example.juke.network.JukesApi::videoIdOf) ?: ref.mediaId.takeIf { VIDEO_ID.matches(it) })
             ?.let(loudnessStore::hint)
+            ?.also { loudnessStore.recordHint(ref.mediaId, it.lufs) }
 
     private val _loudnessMode = MutableStateFlow(
         runCatching { com.example.juke.audio.LoudnessMode.valueOf(prefs.getString("loudness_mode", null) ?: "") }
