@@ -104,7 +104,7 @@ class BoostAudioProcessorTest {
         val p = BoostAudioProcessor()
         val measured = mutableListOf<Pair<String, LoudnessResult>>()
         p.gainProvider = { 0f }
-        p.onMeasured = { id, r -> measured += id to r }
+        p.onMeasured = { ref, r -> measured += ref.mediaId to r }
         p.configure(false, 0f, 0f, normalize = true)
         p.configure(AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
         p.flush(trackMeta("a", 40))

@@ -21,6 +21,8 @@ class LoudnessStore(private val context: Context) {
     private val map = ConcurrentHashMap<String, Loudness>()
     private val hints = ConcurrentHashMap<String, Float>()
     private val offsets = ConcurrentHashMap<String, Float>()
+    /** Album key -> media ids of its songs with a measurement or a hint. */
+    private val albums = ConcurrentHashMap<String, MutableSet<String>>()
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "loudness-store").apply { isDaemon = true } }
 
     /** Adaptive target before the user's level offset: median of the measured library. */
@@ -39,11 +41,12 @@ class LoudnessStore(private val context: Context) {
             // Gains the old stable-volume AGC remembered per track; meaningless for static normalization.
             context.deleteSharedPreferences("agc_gains")
             for ((key, value) in prefs.all) {
-                val e = parse(value as? String) ?: continue
+                val s = value as? String
+                val e = parse(s) ?: continue
                 when {
-                    key.startsWith(HINT) -> hints[key.removePrefix(HINT)] = e.lufs
+                    key.startsWith(HINT) -> { val id = key.removePrefix(HINT); hints[id] = e.lufs; addToAlbum(id, albumOf(s)) }
                     key.startsWith(OFFSET) -> offsets[key.removePrefix(OFFSET)] = e.lufs
-                    else -> map[key] = e
+                    else -> { map[key] = e; addToAlbum(key, albumOf(s)) }
                 }
             }
             libraryTargetLufs = GainPlanner.libraryTarget(map.values.map { it.lufs })
@@ -68,21 +71,34 @@ class LoudnessStore(private val context: Context) {
         io.execute { prefs.edit { if (v == 0f) remove(OFFSET + mediaId) else putString(OFFSET + mediaId, "$v|") } }
     }
 
-    fun recordHint(videoId: String, lufs: Float) {
-        if (lufs !in -70f..5f || hints[videoId] == lufs) return
-        hints[videoId] = lufs
-        io.execute { prefs.edit { putString(HINT + videoId, "$lufs|") } }
+    fun recordHint(id: String, lufs: Float, albumKey: String? = null) {
+        if (lufs !in -70f..5f || hints[id] == lufs) return
+        hints[id] = lufs
+        addToAlbum(id, albumKey)
+        io.execute { prefs.edit { putString(HINT + id, "$lufs||${albumKey.orEmpty()}") } }
     }
 
-    fun record(mediaId: String, result: LoudnessResult) {
+    fun record(mediaId: String, result: LoudnessResult, albumKey: String? = null) {
         io.execute {
             val e = Loudness(result.integratedLufs, result.peakDb)
             map[mediaId] = e
-            prefs.edit { putString(mediaId, "${e.lufs}|${e.peakDb}") }
+            addToAlbum(mediaId, albumKey)
+            prefs.edit { putString(mediaId, "${e.lufs}|${e.peakDb}|${albumKey.orEmpty()}") }
             libraryTargetLufs = GainPlanner.libraryTarget(map.values.map { it.lufs })
             onChanged?.invoke()
         }
     }
+
+    /** Known loudness of every song of [albumKey], measured or YouTube's, by media id. */
+    fun albumSongs(albumKey: String): Map<String, Loudness> =
+        albums[albumKey].orEmpty().mapNotNull { id -> (map[id] ?: hint(id))?.let { id to it } }.toMap()
+
+    private fun addToAlbum(id: String, albumKey: String?) {
+        if (!albumKey.isNullOrEmpty()) albums.getOrPut(albumKey) { ConcurrentHashMap.newKeySet() }.add(id)
+    }
+
+    /** Stored as "lufs|peak|album"; the album part is missing in values saved before it existed. */
+    private fun albumOf(s: String?): String? = s?.split('|')?.getOrNull(2)?.takeIf { it.isNotEmpty() }
 
     private fun parse(s: String?): Loudness? {
         val parts = s?.split('|') ?: return null

@@ -103,4 +103,22 @@ class GainPlannerTest {
         assertEquals(-5.8f, GainPlanner.plan(Loudness(-8.2f, null), null, -14f, true), 0.001f)
         assertEquals(0f, GainPlanner.plan(Loudness(-20f, null), null, -14f, true), 0.001f)
     }
+
+    @Test
+    fun `album played from its page counts the album's size, not only the known songs`() {
+        val known = listOf(Loudness(-10f, -1f), Loudness(-12f, -2f))
+        val album = GainPlanner.albumList(known, size = 6)!!
+        assertEquals(6, album.size)
+        assertEquals(2, album.count { it != null })
+        // 2 of 6 known is less than half: the song keeps its own gain
+        assertEquals(-4f, GainPlanner.plan(known[0], album, -14f, true), 0.001f)
+        // 3 of 4 known: album gain
+        val more = GainPlanner.albumList(known + Loudness(-20f, -10f), size = 4)!!
+        assertEquals(GainPlanner.plan(known[1], more, -14f, true), GainPlanner.plan(known[0], more, -14f, true), 0.001f)
+    }
+
+    @Test
+    fun `too short to be an album`() {
+        assertEquals(null, GainPlanner.albumList(listOf(Loudness(-10f, -1f)), size = 2))
+    }
 }

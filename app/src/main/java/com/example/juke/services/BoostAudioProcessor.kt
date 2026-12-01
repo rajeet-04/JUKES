@@ -65,7 +65,7 @@ class BoostAudioProcessor : BaseAudioProcessor() {
     /** Static normalization gain (dB) for a track; called on the audio thread, must not block. */
     @Volatile var gainProvider: ((TrackRef) -> Float)? = null
     /** A finished measurement; called on the audio thread, hand off before doing any I/O. */
-    @Volatile var onMeasured: ((String, LoudnessResult) -> Unit)? = null
+    @Volatile var onMeasured: ((TrackRef, LoudnessResult) -> Unit)? = null
 
     private val trackLock = Any()
     private var trackId: String? = null
@@ -104,7 +104,7 @@ class BoostAudioProcessor : BaseAudioProcessor() {
         // Only (nearly) whole plays: a skipped or seeked-through track would give a partial number.
         val enough = if (trackDurationSec > 0f) secs >= 0.8f * trackDurationSec else secs >= 60f
         if (secs < 30f || !enough) return
-        m.result()?.let { r -> onMeasured?.invoke(id, r) }
+        m.result()?.let { r -> onMeasured?.invoke(trackRef ?: TrackRef(id, null), r) }
     }
 
     override fun onFlush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) {
@@ -255,14 +255,14 @@ class BoostAudioProcessor : BaseAudioProcessor() {
         private const val TARGET_RMS = 0.158f // -16 dBFS
         /** MediaMetadata extra naming the album a queued song came from (Spotify album id). */
         const val EXTRA_ALBUM_KEY = "juke_album_key"
-        private const val MIN_ALBUM_RUN = 3
 
         /** The song at [windowIndex] and, when 3+ queue neighbours share its album, that run. */
         fun trackRefAt(tl: Timeline, windowIndex: Int): TrackRef {
             val window = Timeline.Window()
             fun item(i: Int) = tl.getWindow(i, window).mediaItem
-            fun plain(i: Int) = item(i).let { TrackRef(it.mediaId, it.localConfiguration?.uri?.toString()) }
-            val run = albumRun(windowIndex, tl.windowCount) { item(it).mediaMetadata.extras?.getString(EXTRA_ALBUM_KEY) }
+            fun album(i: Int) = item(i).mediaMetadata.extras?.getString(EXTRA_ALBUM_KEY)
+            fun plain(i: Int) = item(i).let { TrackRef(it.mediaId, it.localConfiguration?.uri?.toString(), albumKey = album(i)) }
+            val run = albumRun(windowIndex, tl.windowCount, ::album)
             val self = plain(windowIndex)
             return if (run == null) self else self.copy(albumRun = run.map(::plain))
         }
@@ -274,7 +274,7 @@ class BoostAudioProcessor : BaseAudioProcessor() {
             while (first > 0 && albumOf(first - 1) == album) first--
             var last = index
             while (last < count - 1 && albumOf(last + 1) == album) last++
-            return (first..last).takeIf { last - first + 1 >= MIN_ALBUM_RUN }
+            return (first..last).takeIf { last - first + 1 >= com.example.juke.audio.GainPlanner.MIN_ALBUM_SIZE }
         }
     }
 }

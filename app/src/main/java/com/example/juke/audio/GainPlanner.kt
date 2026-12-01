@@ -19,6 +19,8 @@ object GainPlanner {
     const val MAX_TARGET_LUFS = -10f
     /** Measurements needed before the library median replaces the default target. */
     const val MIN_SAMPLES_FOR_MEDIAN = 20
+    /** Fewest songs that count as an album (in the queue or played from the album page). */
+    const val MIN_ALBUM_SIZE = 3
 
     fun gainDb(lufs: Float?, peakDb: Float?, targetLufs: Float, allowBoost: Boolean): Float {
         if (lufs == null || lufs.isNaN()) return 0f
@@ -63,6 +65,16 @@ object GainPlanner {
         return g.coerceIn(-20f, 12f)
     }
 
+    /**
+     * The album for [plan] when the album is played from its own page: the songs of it with a known
+     * loudness, padded with unknowns up to the album's [size]. Null when it is too short to count as one.
+     */
+    fun albumList(known: Collection<Loudness>, size: Int): List<Loudness?>? {
+        val n = maxOf(size, known.size)
+        if (n < MIN_ALBUM_SIZE) return null
+        return known.toList() + List(n - known.size) { null }
+    }
+
     /** Library target: median of the measured tracks, clamped; default until enough samples. */
     fun libraryTarget(measured: Collection<Float>): Float {
         if (measured.size < MIN_SAMPLES_FOR_MEDIAN) return DEFAULT_TARGET_LUFS
@@ -86,4 +98,10 @@ enum class LoudnessMode { AUTO, TRACK, ALBUM }
  * The song the audio pipeline is about to play. [albumRun] lists it and its neighbours in the queue
  * that belong to the same album (3 or more in a row), in queue order; null otherwise.
  */
-data class TrackRef(val mediaId: String, val uri: String?, val albumRun: List<TrackRef>? = null)
+data class TrackRef(
+    val mediaId: String,
+    val uri: String?,
+    val albumRun: List<TrackRef>? = null,
+    /** The song's album (Spotify album id), when known. */
+    val albumKey: String? = null,
+)

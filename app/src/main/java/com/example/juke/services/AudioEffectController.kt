@@ -22,6 +22,7 @@ class AudioEffectController private constructor(context: Context) {
     companion object {
         @Volatile private var instance: AudioEffectController? = null
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        private val UUID_HEX = Regex("[0-9a-f]{32}|[0-9a-f-]{36}")
         private const val SPEAKER_OFFSET_DB = 1f
 
         /** One controller per process: the service owns the audio session, the UI drives the same object. */
@@ -93,7 +94,26 @@ class AudioEffectController private constructor(context: Context) {
         ?: loudnessStore.hint(ref.mediaId)
         ?: (ref.uri?.let(com.example.juke.network.JukesApi::videoIdOf) ?: ref.mediaId.takeIf { VIDEO_ID.matches(it) })
             ?.let(loudnessStore::hint)
-            ?.also { loudnessStore.recordHint(ref.mediaId, it.lufs) }
+            ?.also { loudnessStore.recordHint(ref.mediaId, it.lufs, ref.albumKey) }
+
+    /**
+     * The album [ref] belongs to, when it is being played from the album's own page. A list from an
+     * album page starts with its first song alone and fills in the rest once that one plays, so the
+     * queue can't tell the first song is part of an album; the play context can. Every song of that
+     * play gets the same album: the album's songs this phone knows, plus the queue's run around it.
+     */
+    private fun albumOf(ref: com.example.juke.audio.TrackRef): List<com.example.juke.audio.Loudness?>? {
+        val key = ref.albumKey
+        val ctx = com.example.juke.viewmodels.PlayContext.latest
+        if (key == null || ctx == null || ctx.kind != com.example.juke.viewmodels.PlayContext.Kind.ALBUM || ctx.id != key) {
+            return ref.albumRun?.map(::loudnessOf)
+        }
+        val known = HashMap(loudnessStore.albumSongs(key))
+        (ref.albumRun ?: listOf(ref)).forEach { r -> loudnessOf(r)?.let { known[r.mediaId] = it } }
+        // The context holds each song's Spotify id, plus a uuid for the downloaded ones.
+        val size = ctx.keys.count { !UUID_HEX.matches(it) }
+        return com.example.juke.audio.GainPlanner.albumList(known.values, size)
+    }
 
     private val _loudnessMode = MutableStateFlow(
         runCatching { com.example.juke.audio.LoudnessMode.valueOf(prefs.getString("loudness_mode", null) ?: "") }
@@ -290,7 +310,7 @@ class AudioEffectController private constructor(context: Context) {
     init {
         loadPreferences()
         boostProcessor.gainProvider = { ref ->
-            val album = ref.albumRun?.takeIf { useAlbumMode() }?.map(::loudnessOf)
+            val album = if (useAlbumMode()) albumOf(ref) else null
             val self = loudnessOf(ref)
             val target = currentTarget() + if (speakerOutput) SPEAKER_OFFSET_DB else 0f
             val offset = loudnessStore.offset(ref.mediaId)
@@ -300,9 +320,9 @@ class AudioEffectController private constructor(context: Context) {
             }
         }
         com.example.juke.network.JukesApi.onLoudness = { videoId, lufs -> loudnessStore.recordHint(videoId, lufs) }
-        boostProcessor.onMeasured = { id, r ->
-            Log.d(tag, "Measured $id: ${r.integratedLufs} LUFS, peak ${r.peakDb} dBFS over ${r.measuredSeconds}s")
-            loudnessStore.record(id, r)
+        boostProcessor.onMeasured = { ref, r ->
+            Log.d(tag, "Measured ${ref.mediaId}: ${r.integratedLufs} LUFS, peak ${r.peakDb} dBFS over ${r.measuredSeconds}s")
+            loudnessStore.record(ref.mediaId, r, ref.albumKey)
         }
         var loaded = false
         loudnessStore.onChanged = {
