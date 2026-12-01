@@ -22,7 +22,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 35
-        versionName = "3.2.4"
+        versionName = "3.2.4-internal"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -92,8 +92,11 @@ android {
             // AGP 9.3+ DSL: R8 code + resource optimization with the optimize defaults.
             optimization {
                 enable = true
+                // PostHog's rules keep its whole Session Replay and Surveys packages, which the app
+                // never uses; posthog-rules.pro is the same file without those two keeps.
+                keepRules { ignoreFrom("com.posthog:posthog-android") }
             }
-            proguardFiles("proguard-rules.pro")
+            proguardFiles("proguard-rules.pro", "posthog-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
