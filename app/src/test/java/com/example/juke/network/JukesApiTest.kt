@@ -83,6 +83,37 @@ class JukesApiTest {
         assertEquals(listOf(Triple("fsiPzT50ZiM", -7.5f, null), Triple("fsiPzT50ZiM", -11.2f, -0.4f)), seen)
     }
 
+    @Test
+    fun refreshLoudness_asksInChunksOf100AndReportsWhatTheServerMeasured() = runTest {
+        val seen = mutableListOf<Triple<String, Float, Float?>>()
+        JukesApi.onLoudness = { id, lufs, peak -> seen += Triple(id, lufs, peak) }
+        val ids = (0 until 150).map { "v%010d".format(it) } + "not a video id"
+        try {
+            val found = JukesApi.refreshLoudness(ids, client(
+                json(HttpStatusCode.OK, """{"loudness":{"v0000000001":{"lufs":-12.5,"peak":-3.1}}}"""),
+                json(HttpStatusCode.OK, """{"loudness":{}}""")))
+            assertEquals(1, found)
+        } finally {
+            JukesApi.onLoudness = null
+        }
+        assertEquals(listOf(Triple("v0000000001", -12.5f, -3.1f)), seen)
+        assertEquals(listOf(100, 50), requests.map { it.url.parameters["ids"]!!.split(",").size })
+        assertTrue(requests.all { it.url.encodedPath == "/v1/loudness" })
+    }
+
+    @Test
+    fun audioSource_namesTheBackendVideoOrNoneForOtherSources() {
+        val seen = mutableListOf<Pair<String, String?>>()
+        JukesApi.onAudioSource = { media, video -> seen += media to video }
+        try {
+            JukesApi.noteAudioSource("m1", "$base/v1/audio/fsiPzT50ZiM")
+            JukesApi.noteAudioSource("m2", "https://other.example/file.mp3")
+        } finally {
+            JukesApi.onAudioSource = null
+        }
+        assertEquals(listOf("m1" to "fsiPzT50ZiM", "m2" to null), seen)
+    }
+
     private val streamUrl = "$base/v1/streams/s1/index.m3u8?video_id=fsiPzT50ZiM"
     private val streaming = job("downloading", ""","streamable":true,"stream_url":"$streamUrl","stream_id":"s1"""")
 

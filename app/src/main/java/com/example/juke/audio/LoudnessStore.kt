@@ -22,6 +22,8 @@ class LoudnessStore(private val context: Context) {
     private val map = ConcurrentHashMap<String, Loudness>()
     private val hints = ConcurrentHashMap<String, Loudness>()
     private val offsets = ConcurrentHashMap<String, Float>()
+    /** Media id -> the backend video its saved file was downloaded from. */
+    private val links = ConcurrentHashMap<String, String>()
     /** Album key -> media ids of its songs with a measurement or a hint. */
     private val albums = ConcurrentHashMap<String, MutableSet<String>>()
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "loudness-store").apply { isDaemon = true } }
@@ -43,6 +45,7 @@ class LoudnessStore(private val context: Context) {
             context.deleteSharedPreferences("agc_gains")
             for ((key, value) in prefs.all) {
                 val s = value as? String
+                if (key.startsWith(LINK)) { if (s != null) links[key.removePrefix(LINK)] = s; continue }
                 val e = parse(s) ?: continue
                 when {
                     key.startsWith(HINT) -> { val id = key.removePrefix(HINT); hints[id] = e; addToAlbum(id, albumOf(s)) }
@@ -62,6 +65,24 @@ class LoudnessStore(private val context: Context) {
      * been measured on this device. Its peak is null for YouTube's figure.
      */
     fun hint(videoId: String): Loudness? = hints[videoId]
+
+    /** The backend video a saved file of [mediaId] came from, if it came from the backend. */
+    fun videoOf(mediaId: String): String? = links[mediaId]
+
+    /**
+     * Remember which backend video [mediaId]'s saved file came from; null (another source supplied
+     * the file) forgets it, since the server's figure would then describe a different file.
+     */
+    fun link(mediaId: String, videoId: String?) {
+        if (links[mediaId] == videoId) return
+        if (videoId == null) links.remove(mediaId) else links[mediaId] = videoId
+        io.execute { prefs.edit { if (videoId == null) remove(LINK + mediaId) else putString(LINK + mediaId, videoId) } }
+    }
+
+    /** Videos of saved songs that are not measured on this device and have no server figure with a peak. */
+    fun videosNeedingServerFigure(): List<String> =
+        links.entries.filter { (mediaId, videoId) -> map[mediaId] == null && hints[videoId]?.peakDb == null }
+            .map { it.value }.distinct()
 
     /** The user's own +/- dB for one song, on top of normalization. */
     fun offset(mediaId: String): Float = offsets[mediaId] ?: 0f
@@ -114,5 +135,7 @@ class LoudnessStore(private val context: Context) {
         const val HINT = "yt:"
         /** Key prefix for per-song user offsets (dB stored in the lufs slot). */
         const val OFFSET = "o:"
+        /** Key prefix for media id -> backend video id of its saved file. */
+        const val LINK = "v:"
     }
 }

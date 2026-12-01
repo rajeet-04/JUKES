@@ -323,6 +323,14 @@ Test with `:app:testDebugUnitTest` (Android-only change).
   - **Order:** newest unmeasured first, re-picked before every song, so a fresh download is measured
     within ~15 s. Its very first play still gets YouTube's figure (the file is measured after it
     completes); the device then measures it itself on a full play.
-  - **Gaps:** a media-id copy made from YouTube's figure while streaming stays peak-less until the device
-    measures the song. Songs downloaded without ever being streamed (recommendation downloads) have no
-    link from media id to video id, so they get no server figure.
+  - **Saved files:** every download path (`streamTrackInstant`, `resolveStreamToLocalFile`,
+    `smartDownloadAndIndex`) records which backend video the file came from (`v:<mediaId>` = video id;
+    removed when another source supplied it). `tracks.yt_video_id` is not used: it comes from a separate
+    matcher and can name a different upload. Lookup order: on-device measurement, then the figure of the
+    linked/streamed video (copied under the media id), then the media id's own copy.
+  - **Refresh:** `GET /v1/loudness?ids=` (100 per call) returns measurements only. The app asks it for
+    saved songs with no figure with a peak, at startup and when such a song plays, at most every
+    10 minutes (500 ids max), so songs saved before the server measured them catch up.
+  - **Remaining gap:** files saved before this change have no link; they rely on on-device measurement.
+    A backend redeploy clears the in-memory YouTube figures, so until the backfill finishes some cached
+    songs have no figure at all.

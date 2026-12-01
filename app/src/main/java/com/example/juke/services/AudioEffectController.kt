@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import com.example.juke.audio.GainPlanner
 import com.example.juke.audio.LoudnessLevel
 import com.example.juke.audio.LoudnessStore
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,7 @@ class AudioEffectController private constructor(context: Context) {
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
         private val UUID_HEX = Regex("[0-9a-f]{32}|[0-9a-f-]{36}")
         private const val SPEAKER_OFFSET_DB = 1f
+        private const val SERVER_REFRESH_MS = 10 * 60_000L
 
         /** One controller per process: the service owns the audio session, the UI drives the same object. */
         fun get(context: Context): AudioEffectController =
@@ -94,9 +96,9 @@ class AudioEffectController private constructor(context: Context) {
     // A streamed song's URI names its video id; once cached it points at a local file. So a figure
     // found through the video id is also kept under the media id, for the cached plays after it.
     // The video id's figure goes first: it is the newest, and may be a measurement replacing YouTube's.
+    // A saved file is found through the video it was downloaded from (recorded at download time).
     private fun loudnessOf(ref: com.example.juke.audio.TrackRef) = loudnessStore[ref.mediaId]
-        ?: (ref.uri?.let(com.example.juke.network.JukesApi::videoIdOf) ?: ref.mediaId.takeIf { VIDEO_ID.matches(it) })
-            ?.let(loudnessStore::hint)
+        ?: videoOf(ref)?.let(loudnessStore::hint)
             ?.also { loudnessStore.recordHint(ref.mediaId, it.lufs, it.peakDb, ref.albumKey) }
         ?: loudnessStore.hint(ref.mediaId)
 
@@ -311,11 +313,38 @@ class AudioEffectController private constructor(context: Context) {
         applyBoost()
     }
 
+    private fun videoOf(ref: com.example.juke.audio.TrackRef): String? =
+        ref.uri?.let(com.example.juke.network.JukesApi::videoIdOf)
+            ?: ref.mediaId.takeIf { VIDEO_ID.matches(it) }
+            ?: loudnessStore.videoOf(ref.mediaId)
+
+    private val serverRefreshScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    @Volatile private var lastServerRefreshMs = 0L
+
+    /**
+     * Fetch the server's measurements of saved songs that have no figure with a peak yet (saved before
+     * the server measured them). Runs at startup and when such a song plays, at most every 10 minutes.
+     */
+    private fun refreshFromServer() {
+        val now = System.currentTimeMillis()
+        if (now - lastServerRefreshMs < SERVER_REFRESH_MS) return
+        lastServerRefreshMs = now
+        serverRefreshScope.launch {
+            val ids = loudnessStore.videosNeedingServerFigure()
+            if (ids.isEmpty()) return@launch
+            val found = com.example.juke.network.JukesApi.refreshLoudness(ids.take(500))
+            Log.d(tag, "Server loudness: $found of ${ids.size} saved songs")
+        }
+    }
+
     init {
         loadPreferences()
         boostProcessor.gainProvider = { ref ->
             val album = if (useAlbumMode()) albumOf(ref) else null
             val self = loudnessOf(ref)
+            // A saved song still without a peak: the server may have measured it since; ask (for next time).
+            if (self?.peakDb == null && loudnessStore.videoOf(ref.mediaId) != null) refreshFromServer()
             val target = currentTarget() + if (speakerOutput) SPEAKER_OFFSET_DB else 0f
             val offset = loudnessStore.offset(ref.mediaId)
             GainPlanner.plan(self, album, target, _allowLoudnessBoost.value, offset).also {
@@ -324,6 +353,7 @@ class AudioEffectController private constructor(context: Context) {
             }
         }
         com.example.juke.network.JukesApi.onLoudness = { videoId, lufs, peak -> loudnessStore.recordHint(videoId, lufs, peak) }
+        com.example.juke.network.JukesApi.onAudioSource = { mediaId, videoId -> loudnessStore.link(mediaId, videoId) }
         boostProcessor.onMeasured = { ref, r ->
             Log.d(tag, "Measured ${ref.mediaId}: ${r.integratedLufs} LUFS, peak ${r.peakDb} dBFS over ${r.measuredSeconds}s")
             loudnessStore.record(ref.mediaId, r, ref.albumKey)
@@ -334,7 +364,7 @@ class AudioEffectController private constructor(context: Context) {
             _measuredTrackCount.value = loudnessStore.measuredCount
             // The first load can land just after playback started: pick up that track's gain once.
             // Later measurements only nudge the target for the next track, never mid-song.
-            if (!loaded) { loaded = true; boostProcessor.refreshTrackGain() }
+            if (!loaded) { loaded = true; boostProcessor.refreshTrackGain(); refreshFromServer() }
         }
         loudnessStore.load()
         updateOutput()

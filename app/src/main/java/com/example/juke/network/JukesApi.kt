@@ -70,6 +70,43 @@ object JukesApi {
      */
     @Volatile var onLoudness: ((videoId: String, lufs: Float, peak: Float?) -> Unit)? = null
 
+    /**
+     * Receives (media id, backend video id) when a song's audio comes from [url]; the video id is
+     * null when another source supplied it. Set by the audio effects, which then look the saved file's
+     * loudness up by that video.
+     */
+    @Volatile var onAudioSource: ((mediaId: String, videoId: String?) -> Unit)? = null
+
+    fun noteAudioSource(mediaId: String, url: String) = onAudioSource?.invoke(mediaId, videoIdOf(url))
+
+    @Serializable
+    private data class LoudnessBatch(val loudness: Map<String, Figure> = emptyMap()) {
+        @Serializable
+        data class Figure(val lufs: Float, val peak: Float? = null)
+    }
+
+    /**
+     * Ask the server for its measurements of [videoIds] (100 per request) and pass each one found to
+     * [onLoudness]. Returns how many it had; videos it hasn't measured yet are left out.
+     */
+    suspend fun refreshLoudness(videoIds: List<String>, client: HttpClient = ApiClient.httpClient): Int {
+        if (!AlexaBackendApi.isConfigured || !BuildConfig.JUKE_BACKEND_V1) return 0
+        var found = 0
+        for (chunk in videoIds.filter { VIDEO_ID.matches(it) }.chunked(100)) {
+            val batch = try {
+                call<LoudnessBatch>(client, HttpMethod.Get, "/v1/loudness?ids=${chunk.joinToString(",")}")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.d(TAG, "Loudness refresh failed: ${e.message}")
+                break
+            }
+            for ((id, f) in batch.loudness) { noteLoudness(id, f.lufs, f.peak); found++ }
+        }
+        return found
+    }
+
+    private val VIDEO_ID = Regex("[\\w-]{11}")
+
     private fun noteLoudness(videoId: String, lufs: Float?, peak: Float?) {
         if (lufs != null && lufs.isFinite() && videoId.isNotBlank())
             onLoudness?.invoke(videoId, lufs, peak?.takeIf { it.isFinite() })
