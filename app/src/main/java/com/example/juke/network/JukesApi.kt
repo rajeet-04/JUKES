@@ -133,6 +133,8 @@ object JukesApi {
         @SerialName("loudness_lufs") val loudnessLufs: Float? = null,
         /** True peak (dBTP); only with the server's own measurement. */
         @SerialName("loudness_peak") val loudnessPeak: Float? = null,
+        /** Why the server could not prepare the song (set when [status] is "failed"). */
+        val error: JobError? = null,
     )
 
     @Serializable
@@ -633,6 +635,9 @@ object JukesApi {
                 "warm_age_s" to (info?.let { (System.currentTimeMillis() - it.at) / 1000 } ?: -1L),
                 "warms_sent" to warmSent.get(),
                 "warms_skipped" to warmSkipped.get(),
+                // Why a failed prepare failed: the server's error code, and whether it is worth retrying.
+                "error_code" to (prepared.error?.code?.takeIf { it.isNotBlank() } ?: "none"),
+                "error_retryable" to (prepared.error?.retryable ?: false),
         ))
     }
 
