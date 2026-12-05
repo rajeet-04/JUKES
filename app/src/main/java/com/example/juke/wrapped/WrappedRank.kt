@@ -290,7 +290,7 @@ private fun HookLine(hook: Hook, ref: SongRef, playback: WrappedPlayback, color:
 internal fun ColumnScope.TopFive(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
     val songs = r.topSongs.filter { it.title.isNotBlank() }.take(5)
     val top = songs.first()
-    Kicker(if (songs.size >= 5) "Your top 5 songs" else "Your top songs", c)
+    Kicker("Spun the most", c)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 34.dp)) {
         val art = minOf(250.dp, maxWidth - 50.dp, maxHeight - 100.dp).coerceAtLeast(96.dp)
         Column {

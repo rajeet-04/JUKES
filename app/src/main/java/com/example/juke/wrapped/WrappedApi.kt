@@ -41,7 +41,7 @@ internal object WrappedApi {
     fun parse(raw: String): WrappedReport = json.decodeFromString(WrappedReport.serializer(), raw)
 
     suspend fun load(year: Int): Result {
-        val email = Account.email.value ?: return Result.Failed("Log in from Settings to see your Wrapped.", canRetry = false)
+        val email = Account.email.value ?: return Result.Failed("Log in from Settings to see your Spun.", canRetry = false)
         last?.let { (who, y, hit) ->
             if (who == email && y == year && System.currentTimeMillis() - hit.first < KEEP_MS) return Result.Ready(hit.second)
         }
@@ -52,7 +52,7 @@ internal object WrappedApi {
                 200 -> parse(raw).also { keep(email, it); if (it.stale) recount(email, year) }.let(Result::Ready)
                 401 -> Result.Failed("You're logged out. Log in again from Settings.", canRetry = false)
                 410 -> Result.Failed("This year's listening has expired.", canRetry = false)
-                503 -> Result.Failed("Wrapped isn't switched on yet. Try again later.", canRetry = true)
+                503 -> Result.Failed("Spun isn't switched on yet. Try again later.", canRetry = true)
                 else -> Result.Failed(serverMessage(raw) ?: "Couldn't count your year right now. Try again later.", canRetry = true)
             }
         } catch (e: CancellationException) {

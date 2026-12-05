@@ -1,5 +1,7 @@
 # Year-end Wrapped
 
+In the app the feature is shown as **Spun** (for example "Spun 2026" and "Spun by JUKES"). The code, the `/account/wrapped` endpoint, the D1 tables, prefs keys and the PostHog event keep the name Wrapped.
+
 How listening gets from the phone to a Wrapped, and how to deploy the Worker side.
 
 ## Data flow

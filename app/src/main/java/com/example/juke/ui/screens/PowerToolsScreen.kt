@@ -130,7 +130,7 @@ fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose
                 Section("Privacy") {
                     SwitchRow(
                         "Share usage and listening stats",
-                        "A daily summary of what you play (songs, minutes) goes to JUKES analytics, under your account email when logged in. Needed for your year-end Wrapped. Turning it off stops sending and clears what is saved on this device.",
+                        "A daily summary of what you play (songs, minutes) goes to JUKES analytics, under your account email when logged in. Needed for your year-end Spun. Turning it off stops sending and clears what is saved on this device.",
                         shareStats
                     ) {
                         haptic.toggle()

@@ -133,8 +133,8 @@ private fun ColumnScope.Fill() = Spacer(Modifier.weight(1f))
 private fun ColumnScope.Open(r: WrappedReport, c: Clock, accent: Color) {
     Fill()
     Txt("This was your", 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.rise(c, 100))
-    FitTxt("${r.year}", 100.sp, line = 0.9f, modifier = Modifier.padding(top = 6.dp).rise(c, 250).float(3f, 6f))
-    Txt("so far", 40.sp, style = W.Wide, color = accent, line = 1f, modifier = Modifier.padding(top = 4.dp).rise(c, 400).shimmer(4.5f))
+    FitTxt("${r.year},", 100.sp, line = 0.9f, modifier = Modifier.padding(top = 6.dp).rise(c, 250).float(3f, 6f))
+    Txt("spun so far", 40.sp, style = W.Wide, color = accent, line = 1f, modifier = Modifier.padding(top = 4.dp).rise(c, 400).shimmer(4.5f))
     val note = r.estimatedBefore?.let { "Measured since ${shortDate(it)}, estimated before that from the songs you started. December is still playing." }
         ?: "Counted from ${shortDate(r.firstDay) ?: "your first song"}. December is still playing."
     Txt(note, 16.sp, color = W.Soft, line = 1.5f, modifier = Modifier.padding(top = 22.dp).widthIn(max = 310.dp).rise(c, 550))
@@ -551,7 +551,7 @@ private fun ColumnScope.HowCounted(r: WrappedReport, c: Clock, actions: CardActi
             add("Measured from $since" to "Before that, plays are estimated from the songs you started: each counts as its length, or until the next song began. Those minutes can read about a tenth high.")
             add("Skips, sources and albums" to "Counted from $since, when detailed reports began.")
         }
-        add("December is still open" to "Your Wrapped keeps updating as you listen, until 31 Dec.")
+        add("December is still open" to "Spun keeps updating as you listen, until 31 Dec.")
     }
     Column(Modifier.padding(top = 20.dp)) {
         rules.forEachIndexed { i, (h, b) ->
@@ -575,13 +575,13 @@ private fun ColumnScope.HowCounted(r: WrappedReport, c: Clock, actions: CardActi
 private fun ColumnScope.Empty(r: WrappedReport, c: Clock, actions: CardActions) {
     Fill()
     Txt("Your ${r.year}\nstarts with\none song", 46.sp, style = W.Wide, line = 0.95f, modifier = Modifier.rise(c).float(4f, 7f))
-    Txt("Nothing has reached your Wrapped yet. Listening shows up the day after you play.", 17.sp, color = W.Soft, line = 1.5f,
+    Txt("Nothing has been spun yet. Listening shows up the day after you play.", 17.sp, color = W.Soft, line = 1.5f,
         modifier = Modifier.padding(top = 18.dp).rise(c, 200))
     Row(
         Modifier.padding(top = 26.dp).fillMaxWidth().rise(c, 350).clip(RoundedCornerShape(16.dp)).background(W.Paper.copy(alpha = 0.08f))
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Txt("Listening reports off? Turn them on in Settings, Power Tools, to build your Wrapped.", 14.sp, line = 1.45f)
+        Txt("Listening reports off? Turn them on in Settings, Power Tools, to build your Spun.", 14.sp, line = 1.45f)
     }
     Fill()
     Btn("Play something", primary = true, onClick = actions.close)

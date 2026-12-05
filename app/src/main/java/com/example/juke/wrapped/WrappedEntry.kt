@@ -43,17 +43,17 @@ fun WrappedHomeCard(modifier: Modifier = Modifier) {
     Backdrop(
         image = null, accent = W.Coral,
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp).height(152.dp).clip(RoundedCornerShape(24.dp))
-            .clickable(role = Role.Button, onClickLabel = "Open your Wrapped") { open = true },
+            .clickable(role = Role.Button, onClickLabel = "Open Spun") { open = true },
     ) {
         Column(Modifier.fillMaxSize().padding(20.dp)) {
-            Txt("JUKES WRAPPED", 11.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.12f)
+            Txt("JUKES", 11.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.12f)
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
-                Txt("${today.year}", 52.sp, style = W.Wide, line = 0.9f)
-                Txt(" so far", 22.sp, style = W.Wide, color = W.Coral, line = 1.2f)
+                Txt("Spun", 52.sp, style = W.Wide, line = 0.9f)
+                Txt(" '${today.year % 100}", 22.sp, style = W.Wide, color = W.Coral, line = 1.2f)
             }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("Your year in music. Here until 31 Dec.", 13.sp, color = W.Soft, modifier = Modifier.weight(1f))
+                Txt("Your ${today.year}, Spun. Here until 31 Dec.", 13.sp, color = W.Soft, modifier = Modifier.weight(1f))
                 Pill("Open")
             }
         }

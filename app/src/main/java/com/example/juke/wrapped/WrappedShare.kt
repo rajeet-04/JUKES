@@ -101,7 +101,7 @@ private fun Poster(r: WrappedReport, persona: Persona, accent: Color) {
                 else PosterStat("Days", count(r.activeDays), Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth()) {
-                Txt("JUKES", 12.sp, weight = FontWeight.Bold, color = Color(0xFFE4E4E7))
+                Txt("Spun by JUKES", 12.sp, weight = FontWeight.Bold, color = Color(0xFFE4E4E7))
                 Spacer(Modifier.weight(1f))
                 if (since != null) Txt(if (r.estimatedBefore != null) "Measured since $since" else "Counted from $since", 12.sp, color = W.Muted)
             }
@@ -125,14 +125,14 @@ private fun PosterStat(label: String, value: String, modifier: Modifier) = Colum
 private suspend fun sharePng(context: Context, bitmap: Bitmap, year: Int) {
     val file = withContext(Dispatchers.IO) {
         val soft = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
-        File(context.cacheDir, "shared").apply { mkdirs() }.resolve("jukes-wrapped-$year.png").also { f ->
+        File(context.cacheDir, "shared").apply { mkdirs() }.resolve("jukes-spun-$year.png").also { f ->
             f.outputStream().use { soft.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         .apply { clipData = android.content.ClipData.newRawUri(null, uri) } // lets the share sheet show a preview
-    context.startActivity(Intent.createChooser(send, "Share your Wrapped").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(send, "Share your Spun").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** One vivid colour per artwork, for the genre fallback; [fallback] until (or unless) the art loads. */

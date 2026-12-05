@@ -252,16 +252,16 @@ private fun Segments(count: Int, page: Int, progress: () -> Float) {
 @Composable
 private fun Header(year: Int, onClose: () -> Unit, muted: Boolean? = null, onMute: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt("Wrapped $year", 13.sp, weight = FontWeight.SemiBold, color = W.Soft)
+        Txt("Spun $year", 13.sp, weight = FontWeight.SemiBold, color = W.Soft)
         Spacer(Modifier.weight(1f))
         if (muted != null) IconButton(onClick = onMute, modifier = Modifier.size(44.dp)) {
             Icon(
                 if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                contentDescription = if (muted) "Turn Wrapped music on" else "Turn Wrapped music off", tint = W.Paper,
+                contentDescription = if (muted) "Turn Spun music on" else "Turn Spun music off", tint = W.Paper,
             )
         }
         IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close Wrapped", tint = W.Paper)
+            Icon(Icons.Rounded.Close, contentDescription = "Close Spun", tint = W.Paper)
         }
     }
 }
@@ -275,7 +275,7 @@ private fun Waiting(year: Int, onClose: () -> Unit) {
             Header(year, onClose)
             Column(Modifier.weight(1f).padding(horizontal = 24.dp, vertical = 28.dp), verticalArrangement = Arrangement.Bottom) {
                 Txt("Counting\nyour $year", 46.sp, style = W.Wide, line = 0.95f,
-                    modifier = Modifier.semantics { contentDescription = "Loading your Wrapped" })
+                    modifier = Modifier.semantics { contentDescription = "Loading Spun" })
                 Box(Modifier.padding(top = 18.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).drawBehind {
                     drawRect(W.Paper.copy(alpha = 0.16f))
                     val w = size.width * 0.35f
