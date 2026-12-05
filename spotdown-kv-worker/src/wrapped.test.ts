@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { lit } from './posthog';
-import { filterFor, longestStreak, queries, shape, weekday } from './wrapped';
+import { estimateQueries, filterFor, longestStreak, mergeArtists, queries, shape, weekday, who } from './wrapped';
 
 test('an email with quotes or backslashes cannot end the HogQL string', () => {
     expect(lit("o'brien@x.com")).toBe("'o\\'brien@x.com'");
@@ -9,14 +9,38 @@ test('an email with quotes or backslashes cannot end the HogQL string', () => {
 });
 
 test('every query reads only that account, that event, and that year', () => {
-    const q = queries('me@x.com', 2026);
+    const q = queries('me@x.com', 2026, ['019b5799-3e6a-7ec9-8bec-f341848da9af']);
     for (const sql of Object.values(q)) {
+        expect(sql).toContain("OR distinct_id IN ('019b5799-3e6a-7ec9-8bec-f341848da9af')");
         expect(sql).toContain("event = 'daily_listening_report'");
         expect(sql).toContain("distinct_id = 'me@x.com'");
         expect(sql).toContain("SELECT person_id FROM person_distinct_ids WHERE distinct_id = 'me@x.com'");
         expect(sql).toContain("properties.date >= '2026-01-01'");
         expect(sql).toContain("properties.date <= '2026-12-31'");
     }
+});
+
+test('claimed install ids widen the match, and only well-formed ids get into the SQL', () => {
+    const w = who('me@x.com', ['019b5799-3e6a-7ec9-8bec-f341848da9af', "x') OR 1=1 --"]);
+    expect(w).toContain("OR distinct_id IN ('019b5799-3e6a-7ec9-8bec-f341848da9af')");
+    expect(w).not.toContain('1=1');
+    expect(who('me@x.com')).not.toContain('distinct_id IN (');
+});
+
+test('estimate queries read only song_played for the account, before the first report, in a safe zone', () => {
+    for (const sql of Object.values(estimateQueries('me@x.com', 2026, [], 'Asia/Calcutta', '2026-11-23'))) {
+        expect(sql).toContain("event = 'song_played'");
+        expect(sql).toContain("distinct_id = 'me@x.com'");
+        expect(sql).toContain("day >= toDate('2026-01-01') AND day < toDate('2026-11-23')");
+        expect(sql).toContain("toTimeZone(timestamp, 'Asia/Calcutta')");
+    }
+    expect(estimateQueries('me@x.com', 2026, [], "UTC'); DROP", '2026-11-23').small).toContain("toTimeZone(timestamp, 'UTC')");
+});
+
+test('artists merge by name, keeping the Spotify id, most minutes first', () => {
+    expect(mergeArtists([
+        { id: 'a1', name: 'Umair', minutes: 10 }, { name: 'umair ', minutes: 5 }, { name: 'JANI', minutes: 12 }, { id: 'a2', name: null, minutes: 1 },
+    ])).toEqual([{ id: 'a1', name: 'Umair', minutes: 15 }, { name: 'JANI', minutes: 12 }, { id: 'a2', name: null, minutes: 1 }]);
 });
 
 test('longest streak counts consecutive days, across month ends', () => {

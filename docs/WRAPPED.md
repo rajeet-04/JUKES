@@ -6,10 +6,35 @@ How listening gets from the phone to a Wrapped, and how to deploy the Worker sid
 
 1. **Phone, while playing.** The playback service uses `PlayLog` (`services/PlayLog.kt`) to time listening while audio is playing, including when the UI is closed. Each `play_events` row stores a song snapshot, a playback source, and the identity at the start of the listen. That identity is the account email or the anonymous install ID.
 2. **Phone, once a local day has closed.** `DailyReportUploader` (`analytics/DailyReport.kt`) sends `daily_listening_report` events directly to PostHog (`POSTHOG_HOST/batch/`) on app open. Each batch freezes its row IDs before sending and uses those same IDs to generate its UUID on retry. After PostHog acknowledges it, the uploader deletes the reported rows before clearing the batch record. Late listens get a separate batch.
-3. **Worker, on request.** `GET /account/wrapped?year=` (`src/wrapped.ts`) queries the account's current PostHog person, aggregates reports in HogQL, and adds artist and album names and genres from Spotify. The current year's D1 snapshot refreshes after six hours, or after one hour for an empty result. A past year refreshes after rollover and can become final after two weeks.
-4. **Delete account.** `/account/delete` also clears the cache and deletes the person and their events in PostHog (best effort).
+3. **Worker, on request.** `GET /account/wrapped?year=` (`src/wrapped.ts`) queries the account's current PostHog person plus any claimed install IDs (see below), aggregates reports in HogQL, estimates the part of the year before the first report from `song_played`, and adds artist and album names and genres from Spotify. The current year's D1 snapshot refreshes after six hours, or after one hour for an empty result. A past year refreshes after rollover and can become final after two weeks.
+4. **Delete account.** `/account/delete` also clears the cache and the claims, and deletes the person and their events in PostHog (best effort). Events under claimed install IDs have no person, so PostHog keeps them until retention removes them; the Worker can no longer read them for anyone.
 
 The phone never holds a PostHog read key; the personal key lives only in the Worker.
+
+## Before the first daily report
+
+Daily reports started in late November 2026. Earlier listening exists only as `song_played` events, so the Worker estimates it:
+
+- A play counts as min(song length, time until the next play started on the same install). On days with both kinds of data this reads about 12% high on minutes and 15% high on plays.
+- Local dates and hours use the timezone of the account's reports (UTC if there are none).
+- Top songs and distinct songs match the two periods by title and artist. Top artists match by name; an estimated-period artist in the top 5 is looked up on Spotify by exact name for its genres.
+- Skips, the skip rate, sources and albums come only from the reports. `song_played` before October 2026 has no source, album or Spotify IDs, and no skip events exist before 21 October.
+
+The response field `estimated_before` is the first measured date (null when nothing was estimated). The app should label everything before it as estimated.
+
+## Claimed install IDs
+
+Before identity v2 the app rotated its install ID without telling PostHog, so listening under those IDs is personless and not linked to any account. An account can own such IDs through the D1 table `wrapped_claims`. There is no app or API path to add one: an operator adds it by hand after the account owner confirms the IDs are theirs. Deleting the row undoes it.
+
+```bash
+bunx wrangler d1 execute jukes-shares --remote --command \
+  "INSERT INTO wrapped_claims (distinct_id, user_id, claimed_at)
+   SELECT '<install-id>', id, unixepoch() * 1000 FROM users WHERE email = '<email>'"
+bunx wrangler d1 execute jukes-shares --remote --command \
+  "DELETE FROM wrapped_cache WHERE user_id = (SELECT id FROM users WHERE email = '<email>')"   # recompute now
+```
+
+Install IDs rotated from now on need no claim: they are anonymous, and `PostHog.identify` merges them into the account at the next login.
 
 ## Privacy
 
@@ -28,7 +53,7 @@ Run from `spotdown-kv-worker/`. Node is not needed.
 bun test                                                        # unit tests
 bunx wrangler deploy --dry-run --outdir "$TMPDIR/wr-out"        # bundles and checks bindings, uploads nothing
 bunx wrangler d1 migrations list jukes-shares --remote          # what is pending
-bunx wrangler d1 migrations apply jukes-shares --remote         # applies 0005_wrapped_cache.sql
+bunx wrangler d1 migrations apply jukes-shares --remote         # applies 0005_wrapped_cache.sql, 0006_wrapped_claims.sql
 bunx wrangler secret put POSTHOG_PERSONAL_API_KEY               # PostHog personal API key, query read + person write
 bunx wrangler deploy
 ```

@@ -6,10 +6,11 @@ import { wrapped } from './wrapped';
 
 function fakeEnv(extra: Record<string, unknown> = {}) {
     const db = new Database(':memory:');
-    for (const f of ['0004_accounts.sql', '0005_wrapped_cache.sql']) db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+    for (const f of ['0004_accounts.sql', '0005_wrapped_cache.sql', '0006_wrapped_claims.sql']) db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
     const stmt = (sql: string, args: unknown[] = []) => ({
         bind: (...a: unknown[]) => stmt(sql, a),
         first: async () => db.query(sql).get(...(args as any[])) ?? null,
+        all: async () => ({ results: db.query(sql).all(...(args as any[])) }),
         run: async () => ({ meta: { changes: db.query(sql).run(...(args as any[])).changes } }),
     });
     const kv = new Map<string, string>([['spotify', JSON.stringify({ token: 't', exp: Date.now() + 3_000_000 })]]);
@@ -33,8 +34,8 @@ const get = (env: any, token: string | null, q = '') =>
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; setSystemTime(); });
 
-/** PostHog stand-in: answers each query by the first words of its SQL; counts the calls. */
-function stubPostHog(opts: { fail?: boolean; days?: unknown[][] } = {}) {
+/** PostHog stand-in: answers each query by the words in its SQL; counts the calls. */
+function stubPostHog(opts: { fail?: boolean; days?: unknown[][]; est?: { small?: unknown[][]; songs?: unknown[][]; artists?: unknown[][] }; search?: Record<string, unknown> } = {}) {
     const sent: string[] = [];
     globalThis.fetch = (async (url: any, init: any) => {
         const u = String(url);
@@ -42,13 +43,22 @@ function stubPostHog(opts: { fail?: boolean; days?: unknown[][] } = {}) {
             if (opts.fail) return new Response('nope', { status: 500 });
             const sql: string = JSON.parse(init.body).query.query;
             sent.push(sql);
+            const est = opts.est ?? {};
             const rows =
-                sql.includes('GROUP BY day') ? (opts.days ?? [['2026-12-01', 600000, 5, 1]]) :
+                sql.includes('uniq(lt, la)') ? [[3]] :
+                sql.includes("event = 'song_played'") ? (
+                    sql.includes("'d' AS kind") ? (est.small ?? []) :
+                    sql.includes('splitByChar') ? (est.artists ?? []) : (est.songs ?? [])) :
+                sql.includes('GROUP BY day') ? (opts.days ?? [['2026-12-01', 600000, 5, 1, 'Asia/Calcutta']]) :
                 sql.includes('listened_ms_by_hour') ? [['h', '20', 600000], ['s', 'playlist', 600000]] :
                 sql.includes('GROUP BY song_key') ? [['x - a', 'x', 'a', 'sp', 'al', 600000, 5]] :
                 sql.includes('GROUP BY aid') ? [['ar1', 600000]] :
-                sql.includes('GROUP BY album') ? [['al1', 600000]] : [[3]];
+                sql.includes('GROUP BY album') ? [['al1', 600000]] : [];
             return Response.json({ results: rows });
+        }
+        if (u.includes('/search')) {
+            const q = new URL(u).searchParams.get('q') ?? '';
+            return Response.json({ artists: { items: opts.search?.[q] ? [opts.search[q]] : [] } });
         }
         if (u.includes('/artists')) return Response.json({ artists: [{ id: 'ar1', name: 'Artist One', genres: ['pop', 'indie'] }] });
         if (u.includes('/albums')) return Response.json({ albums: [{ id: 'al1', name: 'Album One' }] });
@@ -88,10 +98,11 @@ test('computes from PostHog, adds Spotify names, then serves the cache', async (
     expect(w.top_artists[0].name).toBe('Artist One');
     expect(w.top_albums[0].name).toBe('Album One');
     expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie']);
-    expect(sent.length).toBe(6);
+    expect(sent.length).toBe(9); // 5 report queries, 3 for the estimate before the first report, distinct songs
     expect(sent.every(s => s.includes("distinct_id = 'me@x.com'"))).toBe(true); // the account's own lowercased email
+    expect(w.estimated_before).toBeNull(); // no song_played rows: nothing was estimated
     await get(env, t, `?year=${year}`);
-    expect(sent.length).toBe(6); // second request came from the cache
+    expect(sent.length).toBe(9); // second request came from the cache
 });
 
 test('a failing Spotify token fetch only skips the names', async () => {
@@ -207,5 +218,49 @@ test('a rate limit stops the query sequence and honors Retry-After', async () =>
     setSystemTime(new Date(now.getTime() + 15_000));
     const sent = stubPostHog();
     expect((await get(env, token)).status).toBe(200);
-    expect(sent).toHaveLength(6);
+    expect(sent).toHaveLength(9);
+});
+
+test('listening before the first report is estimated from song_played, claimed install ids included', async () => {
+    const env = fakeEnv(configured);
+    const t = await login(env);
+    const claim = '019b5799-3e6a-7ec9-8bec-f341848da9af';
+    await env.DB.prepare('INSERT INTO wrapped_claims (distinct_id, user_id, claimed_at) SELECT ?, id, 0 FROM users').bind(claim).run();
+    const sent = stubPostHog({
+        days: [['2026-11-23', 600000, 10, 4, 'Asia/Calcutta']],
+        est: {
+            small: [['d', '2026-03-01', 1200000, 6], ['d', '2026-03-02', 600000, 3], ['h', '9', 1800000, 9]],
+            songs: [['X', 'A', 1200000, 6], ['Only Old', 'Old Artist', 300000, 2]],
+            artists: [['Artist One', 1200000], ['Old Artist', 300000]],
+        },
+        search: { 'Old Artist': { id: 'ar2', name: 'old artist', genres: ['folk'] } },
+    });
+    const w = await (await get(env, t, '?year=2026')).json() as any;
+    expect(sent.every(s => s.includes(`'${claim}'`))).toBe(true);
+    const est = sent.filter(s => s.includes("event = 'song_played'"));
+    expect(est.length).toBe(4); // 3 estimate queries and the distinct-songs union
+    expect(est.every(s => s.includes("toTimeZone(timestamp, 'Asia/Calcutta')") && s.includes("day < toDate('2026-11-23')"))).toBe(true);
+    expect(w.estimated_before).toBe('2026-11-23');
+    expect(w.plays).toBe(19);
+    expect(w.minutes).toBe(40);
+    expect(w.skips).toBe(4);
+    expect(w.skip_rate).toBe(0.4); // over measured plays only
+    expect(w.active_days).toBe(3);
+    expect(w.first_day).toBe('2026-03-01');
+    expect(w.by_hour_minutes[9]).toBe(30);
+    expect(w.top_songs[0]).toMatchObject({ title: 'x', spotify_id: 'sp', minutes: 30, plays: 11 }); // same song in both periods
+    expect(w.top_artists[0]).toEqual({ id: 'ar1', name: 'Artist One', minutes: 30 }); // id from reports, name from the estimate
+    expect(w.top_artists[1]).toEqual({ id: 'ar2', name: 'Old Artist', minutes: 5 }); // found by exact name
+    expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie', 'folk']);
+});
+
+test('a year with no reports at all is estimated end to end in UTC', async () => {
+    const env = fakeEnv(configured);
+    const t = await login(env);
+    const sent = stubPostHog({ days: [], est: { small: [['d', '2026-02-01', 600000, 4]] } });
+    const w = await (await get(env, t, '?year=2026')).json() as any;
+    expect(sent.some(s => s.includes("toTimeZone(timestamp, 'UTC')") && s.includes("day < toDate('2027-01-01')"))).toBe(true);
+    expect(w.plays).toBe(4);
+    expect(w.skip_rate).toBe(0);
+    expect(w.estimated_before).toBe('2027-01-01');
 });

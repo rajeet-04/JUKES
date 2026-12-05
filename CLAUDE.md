@@ -12,8 +12,8 @@ Build the in-app Wrapped screen. The server side already exists and is on `beta`
 
 ### Known issues to settle before or during the build
 
-1. **Pre-login listening is missing.** The Worker reads only the account's current person. Listening from Jan–Oct under older anonymous install IDs does not appear. Decide whether to merge those IDs into the account or label the year as partial.
-2. **Skip rate is unreliable before October.** Skip and completion events only exist from October 2026. Hide the skip rate for earlier months or label it.
+1. **Pre-login listening (settled 2026-12-05).** Old install IDs are claimed per account in D1 `wrapped_claims`, not merged in PostHog. The period before the first daily report is estimated from `song_played`. The response's `estimated_before` marks where measured data starts; the screen must label the earlier part as estimated. See `docs/WRAPPED.md`.
+2. **Skip rate (settled).** The Worker computes skips and the skip rate from measured reports only. Show them with "from <estimated_before>".
 3. **Genres depend on Spotify.** If Spotify returns no genres, the genre section must show an empty state, not a blank card.
 4. **December is partial.** PostHog data ended 4 Dec 2026 when this note was written. Mark the current year as "so far".
 

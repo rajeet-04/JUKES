@@ -22,15 +22,27 @@ export const isFinal = (year: number, computedAt: number) => computedAt >= Date.
 // PostHog's 12-month retention drops whole UTC months. January can disappear starting in February.
 const retentionCutoff = (year: number) => Date.UTC(year + 1, 1, 1);
 
+const PLAY = 'song_played';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// An IANA zone name only: it goes into the SQL as a constant (toTimeZone needs one).
+const ZONE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
+
 /**
- * Every query reads only this account's reports for the year, by the local date each report carries.
- * It matches the person, not just the email: reports uploaded anonymously before the login were merged into
- * the account's person and keep their old distinct id.
+ * The account's events. It matches the person, not just the email: events sent anonymously before the login
+ * were merged into the account's person and keep their old distinct id. Claimed ids are old install ids that
+ * PostHog never linked to the person (wrapped_claims).
  */
-export function filterFor(email: string, year: number): string {
+export function who(email: string, claimed: string[] = []): string {
+    const ids = claimed.filter(id => UUID.test(id));
+    return `(distinct_id = ${lit(email)}
+            OR person_id IN (SELECT person_id FROM person_distinct_ids WHERE distinct_id = ${lit(email)})${ids.length ? `
+            OR distinct_id IN (${ids.map(lit).join(', ')})` : ''})`;
+}
+
+/** Every report query reads only this account's reports for the year, by the local date each report carries. */
+export function filterFor(email: string, year: number, claimed: string[] = []): string {
     return `event = '${EVENT}'
-        AND (distinct_id = ${lit(email)}
-            OR person_id IN (SELECT person_id FROM person_distinct_ids WHERE distinct_id = ${lit(email)}))
+        AND ${who(email, claimed)}
         AND timestamp >= toDateTime('${year}-01-01 00:00:00') - INTERVAL 2 DAY
         AND timestamp < toDateTime('${year + 1}-01-01 00:00:00') + INTERVAL 2 DAY
         AND properties.date >= '${year}-01-01' AND properties.date <= '${year}-12-31'`;
@@ -38,11 +50,13 @@ export function filterFor(email: string, year: number): string {
 
 const tracksOf = (f: string) => `(SELECT arrayJoin(JSONExtractArrayRaw(properties, 'tracks')) AS t FROM events WHERE ${f})`;
 
-export const queries = (email: string, year: number) => {
-    const f = filterFor(email, year);
+export const queries = (email: string, year: number, claimed: string[] = []) => {
+    const f = filterFor(email, year, claimed);
     return {
+        // Sorted by day: the first row is where measured listening starts. tz is the zone the phone reported.
         days: `SELECT properties.date AS day, sum(toFloat(properties.total_listened_ms)) AS ms,
-                 sum(toInt(properties.plays)) AS plays, sum(toInt(properties.skips)) AS skips
+                 sum(toInt(properties.plays)) AS plays, sum(toInt(properties.skips)) AS skips,
+                 any(toString(properties.timezone)) AS tz
                FROM events WHERE ${f} GROUP BY day ORDER BY day LIMIT 400`,
         // Summed in PostHog over every report (reports are per device and per late batch, so their number is unbounded).
         // Rows are [kind, key, ms]: kind 'h' is an hour of day 0-23, kind 's' a listening source.
@@ -57,6 +71,7 @@ export const queries = (email: string, year: number) => {
                     FROM events WHERE ${f}
                   )
                 ) GROUP BY kind, k LIMIT 100`,
+        // 50, not 5: these are merged with the estimated period before the top 5 are picked.
         songs: `SELECT song_key, any(t_title) AS title, any(t_artist) AS artist, any(t_spotify) AS spotify_id,
                   any(t_album) AS album_id, sum(ms) AS ms, sum(plays) AS plays, sum(skips) AS skips
                 FROM (
@@ -65,19 +80,66 @@ export const queries = (email: string, year: number) => {
                     JSONExtractString(t, 'album_spotify_id') AS t_album, JSONExtractFloat(t, 'listened_ms') AS ms,
                     JSONExtractInt(t, 'plays') AS plays, JSONExtractInt(t, 'skips') AS skips
                   FROM ${tracksOf(f)}
-                ) GROUP BY song_key ORDER BY ms DESC LIMIT 5`,
+                ) GROUP BY song_key ORDER BY ms DESC LIMIT 50`,
         artists: `SELECT aid, sum(ms) AS ms FROM (
                     SELECT arrayJoin(JSONExtract(t, 'artist_spotify_ids', 'Array(String)')) AS aid,
                       JSONExtractFloat(t, 'listened_ms') AS ms
                     FROM ${tracksOf(f)}
-                  ) WHERE aid != '' GROUP BY aid ORDER BY ms DESC LIMIT 10`,
+                  ) WHERE aid != '' GROUP BY aid ORDER BY ms DESC LIMIT 50`,
         albums: `SELECT album, sum(ms) AS ms FROM (
                    SELECT JSONExtractString(t, 'album_spotify_id') AS album, JSONExtractFloat(t, 'listened_ms') AS ms
                    FROM ${tracksOf(f)}
                  ) WHERE album != '' GROUP BY album ORDER BY ms DESC LIMIT 5`,
-        distinct: `SELECT uniq(JSONExtractString(t, 'song_key')) AS songs FROM ${tracksOf(f)}`,
     };
 };
+
+/**
+ * Listening before the account's first daily report (`until`, exclusive), estimated from song_played. Those
+ * events only say when a song started, its length, title and artist (no source, album, skips or Spotify ids
+ * before October 2026). A play counts as min(song length, time until the next play started on that install):
+ * against measured days this reads about 12% high.
+ */
+export function playsBase(email: string, year: number, claimed: string[], tz: string, until: string): string {
+    const z = lit(ZONE.test(tz) ? tz : 'UTC');
+    return `(SELECT day, hour, title, artist, least(dur, if(gap <= 0, dur, gap)) AS ms FROM (
+              SELECT toDate(toTimeZone(timestamp, ${z})) AS day, toHour(toTimeZone(timestamp, ${z})) AS hour,
+                toString(properties.song_title) AS title, toString(properties.song_artist) AS artist,
+                toFloat(properties.song_duration) AS dur,
+                toFloat(dateDiff('millisecond', timestamp, leadInFrame(timestamp, 1, timestamp)
+                  OVER (PARTITION BY distinct_id ORDER BY timestamp ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING))) AS gap
+              FROM events
+              WHERE event = '${PLAY}' AND ${who(email, claimed)}
+                AND timestamp >= toDateTime('${year}-01-01 00:00:00') - INTERVAL 2 DAY
+                AND timestamp < toDateTime('${until} 00:00:00') + INTERVAL 2 DAY
+            ) WHERE day >= toDate('${year}-01-01') AND day < toDate('${until}'))`;
+}
+
+export const estimateQueries = (email: string, year: number, claimed: string[], tz: string, until: string) => {
+    const b = playsBase(email, year, claimed, tz, until);
+    return {
+        // Rows are [kind, key, ms, plays]: kind 'd' is a local date, 'h' an hour of day.
+        small: `SELECT 'd' AS kind, toString(day) AS k, sum(ms) AS v, count() AS n FROM ${b} GROUP BY day
+                UNION ALL
+                SELECT 'h', toString(hour), sum(ms), count() FROM ${b} GROUP BY hour
+                LIMIT 500`,
+        songs: `SELECT any(title) AS t, any(artist) AS a, sum(ms) AS m, count() AS plays FROM ${b}
+                GROUP BY lower(trimBoth(title)), lower(trimBoth(artist)) ORDER BY m DESC LIMIT 50`,
+        // The artist string lists every artist, comma separated.
+        artists: `SELECT any(name) AS n, sum(ms) AS m FROM (
+                    SELECT trimBoth(arrayJoin(splitByChar(',', artist))) AS name, ms FROM ${b}
+                  ) WHERE name != '' GROUP BY lower(name) ORDER BY m DESC LIMIT 50`,
+    };
+};
+
+/** Distinct songs over the whole year, by title and artist, so a song heard in both periods counts once. */
+export function distinctQuery(email: string, year: number, claimed: string[], est: { tz: string; until: string } | null): string {
+    const reports = `SELECT lower(trimBoth(JSONExtractString(t, 'title'))) AS lt, lower(trimBoth(JSONExtractString(t, 'artist'))) AS la
+                     FROM ${tracksOf(filterFor(email, year, claimed))}`;
+    const plays = est ? `
+                     UNION ALL
+                     SELECT lower(trimBoth(title)), lower(trimBoth(artist)) FROM ${playsBase(email, year, claimed, est.tz, est.until)}` : '';
+    return `SELECT uniq(lt, la) AS songs FROM (${reports}${plays})`;
+}
 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const minutes = (ms: number) => Math.round(ms / 60000);
@@ -107,14 +169,40 @@ export interface Wrapped {
     top_songs: { song_key: string; title: string; artist: string; spotify_id: string; album_id: string; minutes: number; plays: number }[];
     top_artists: Ranked[]; top_albums: Ranked[]; top_genres: { genre: string; minutes: number }[];
     by_hour_minutes: number[]; by_weekday_minutes: number[]; by_source_minutes: Record<string, number>;
+    /**
+     * Listening before this local date is estimated from when songs started, not measured. Skips, the skip rate,
+     * sources and albums count only from this date. Null when the whole year is measured.
+     */
+    estimated_before: string | null;
 }
 
-/** The query results folded into the numbers; names and genres are added afterwards. */
+/** The estimated period's query results: [kind, key, ms, plays] rows, songs [title, artist, ms, plays], artists [name, ms]. */
+export interface Estimate { until: string; small: unknown[][]; songs: unknown[][]; artists: unknown[][] }
+
+const songKey = (title: unknown, artist: unknown) => `${String(title).trim().toLowerCase()}|${String(artist).trim().toLowerCase()}`;
+
+/** One entry per artist: by name when it is known, else by Spotify id. Most minutes first. */
+export function mergeArtists(list: Ranked[]): Ranked[] {
+    const by = new Map<string, Ranked>();
+    for (const a of list) {
+        const key = a.name ? 'n:' + a.name.trim().toLowerCase() : 'i:' + a.id;
+        const hit = by.get(key);
+        if (!hit) by.set(key, { ...a });
+        else { hit.minutes += a.minutes; hit.id ??= a.id; }
+    }
+    return [...by.values()].sort((x, y) => y.minutes - x.minutes);
+}
+
+/**
+ * The query results folded into the numbers; names and genres are added afterwards. Estimated days all come
+ * before the first measured day, so the two periods never overlap. top_artists is left long and unmerged
+ * (Spotify ids from reports, names from the estimate): addNames merges them once ids have names.
+ */
 export function shape(year: number, now: number, r: {
     days: unknown[][]; small: unknown[][]; songs: unknown[][]; artists: unknown[][]; albums: unknown[][]; distinct: unknown[][];
-}): Wrapped {
+}, est: Estimate | null = null): Wrapped {
     const byWeekday = new Array(7).fill(0), byHour = new Array(24).fill(0), bySource: Record<string, number> = {};
-    let plays = 0, skips = 0, ms = 0;
+    let plays = 0, skips = 0, ms = 0, estDays = 0;
     const dates: string[] = [];
     for (const [day, m, p, s] of r.days) {
         const d = String(day);
@@ -122,56 +210,97 @@ export function shape(year: number, now: number, r: {
         ms += num(m); plays += num(p); skips += num(s);
         byWeekday[weekday(d)] += num(m);
     }
+    const measuredPlays = plays;
     for (const [kind, key, v] of r.small) {
         if (kind === 'h') { const i = num(key); if (i >= 0 && i < 24) byHour[i] += num(v); }
         else if (kind === 's') bySource[String(key)] = (bySource[String(key)] ?? 0) + num(v);
     }
+    for (const [kind, key, v, n] of est?.small ?? []) {
+        if (kind === 'd') {
+            const d = String(key);
+            dates.push(d); estDays++;
+            ms += num(v); plays += num(n);
+            byWeekday[weekday(d)] += num(v);
+        } else if (kind === 'h') { const i = num(key); if (i >= 0 && i < 24) byHour[i] += num(v); }
+    }
+    dates.sort();
+
+    type Song = Wrapped['top_songs'][number] & { ms: number };
+    const songs = new Map<string, Song>();
+    for (const [song_key, title, artist, spotify_id, album_id, m, p] of r.songs) {
+        songs.set(songKey(title, artist), {
+            song_key: String(song_key), title: String(title), artist: String(artist),
+            spotify_id: String(spotify_id), album_id: String(album_id), ms: num(m), minutes: 0, plays: num(p),
+        });
+    }
+    for (const [title, artist, m, p] of est?.songs ?? []) {
+        const k = songKey(title, artist), hit = songs.get(k);
+        if (hit) { hit.ms += num(m); hit.plays += num(p); }
+        else songs.set(k, { song_key: k, title: String(title), artist: String(artist), spotify_id: '', album_id: '', ms: num(m), minutes: 0, plays: num(p) });
+    }
+    const topSongs = [...songs.values()].sort((a, b) => b.ms - a.ms).slice(0, 5)
+        .map(({ ms: m, ...song }) => ({ ...song, minutes: minutes(m) }));
+
     return {
-        year, generated_at: now, plays, skips, skip_rate: plays ? Math.round((skips / plays) * 1000) / 1000 : 0,
+        year, generated_at: now, plays, skips, skip_rate: measuredPlays ? Math.round((skips / measuredPlays) * 1000) / 1000 : 0,
         minutes: minutes(ms), active_days: dates.length, longest_streak: longestStreak(dates),
         first_day: dates[0] ?? null, last_day: dates[dates.length - 1] ?? null, distinct_songs: num(r.distinct[0]?.[0]),
-        top_songs: r.songs.map(([song_key, title, artist, spotify_id, album_id, m, p]) => ({
-            song_key: String(song_key), title: String(title), artist: String(artist),
-            spotify_id: String(spotify_id), album_id: String(album_id), minutes: minutes(num(m)), plays: num(p),
-        })),
-        top_artists: r.artists.map(([id, m]) => ({ id: String(id), name: null, minutes: minutes(num(m)) })),
+        top_songs: topSongs,
+        top_artists: [
+            ...r.artists.map(([id, m]) => ({ id: String(id), name: null, minutes: minutes(num(m)) })),
+            ...(est?.artists ?? []).map(([name, m]) => ({ name: String(name), minutes: minutes(num(m)) })),
+        ],
         top_albums: r.albums.map(([id, m]) => ({ id: String(id), name: null, minutes: minutes(num(m)) })),
         top_genres: [],
         by_hour_minutes: byHour.map(minutes), by_weekday_minutes: byWeekday.map(minutes),
         by_source_minutes: Object.fromEntries(Object.entries(bySource).map(([k, v]) => [k, minutes(v)])),
+        estimated_before: est && estDays ? est.until : null,
     };
 }
 
-/** Artist and album names, and the genres of the top artists weighted by listening, from Spotify. Quietly skipped on failure. */
+type SpotifyArtist = { id: string; name: string; genres?: string[] };
+
+/**
+ * Artist and album names from Spotify, then one artist list over both periods (merged by name), then the genres
+ * of the top artists weighted by listening. An estimated-period artist in the top 5 is looked up by exact name.
+ * Spotify is optional: on any failure the names stay null and the lists are still cut to 5.
+ */
 async function addNames(env: Env, w: Wrapped): Promise<void> {
+    const finish = () => { w.top_artists = mergeArtists(w.top_artists).slice(0, 5); };
     let tok: Awaited<ReturnType<typeof spotifyToken>> = null;
-    try { tok = await spotifyToken(env); } catch { return; } // the names are optional: a failed token fetch must not fail the route
-    if (!tok) return;
+    try { tok = await spotifyToken(env); } catch { /* the names are optional: a failed token fetch must not fail the route */ }
+    if (!tok) return finish();
     const get = async <T>(path: string): Promise<T | null> => {
         try {
             const res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + tok.token } });
             return res.ok ? await res.json<T>() : null;
         } catch { return null; }
     };
-    const artistIds = w.top_artists.map(a => a.id).filter(Boolean) as string[];
+    const artistIds = w.top_artists.map(a => a.id).filter(Boolean).slice(0, 50) as string[];
     const albumIds = w.top_albums.map(a => a.id).filter(Boolean) as string[];
     const [artists, albums] = await Promise.all([
-        artistIds.length ? get<{ artists: ({ id: string; name: string; genres?: string[] } | null)[] }>(`/artists?ids=${artistIds.join(',')}`) : null,
+        artistIds.length ? get<{ artists: (SpotifyArtist | null)[] }>(`/artists?ids=${artistIds.join(',')}`) : null,
         albumIds.length ? get<{ albums: ({ id: string; name: string } | null)[] }>(`/albums?ids=${albumIds.join(',')}`) : null,
     ]);
-    const genreMinutes: Record<string, number> = {};
+    const genres = new Map<string, string[]>();
     for (const a of artists?.artists ?? []) {
-        const row = a && w.top_artists.find(x => x.id === a.id);
-        if (!a || !row) continue;
-        row.name = a.name;
-        for (const g of a.genres ?? []) genreMinutes[g] = (genreMinutes[g] ?? 0) + row.minutes;
+        if (!a) continue;
+        genres.set(a.id, a.genres ?? []);
+        for (const row of w.top_artists) if (row.id === a.id) row.name = a.name;
     }
     for (const a of albums?.albums ?? []) {
         const row = a && w.top_albums.find(x => x.id === a.id);
         if (a && row) row.name = a.name;
     }
+    finish();
+    await Promise.all(w.top_artists.filter(a => !a.id && a.name).map(async row => {
+        const found = await get<{ artists?: { items?: SpotifyArtist[] } }>(`/search?type=artist&limit=1&q=${encodeURIComponent(row.name!)}`);
+        const hit = found?.artists?.items?.[0];
+        if (hit && hit.name.trim().toLowerCase() === row.name!.trim().toLowerCase()) { row.id = hit.id; genres.set(hit.id, hit.genres ?? []); }
+    }));
+    const genreMinutes: Record<string, number> = {};
+    for (const row of w.top_artists) for (const g of (row.id && genres.get(row.id)) || []) genreMinutes[g] = (genreMinutes[g] ?? 0) + row.minutes;
     w.top_genres = Object.entries(genreMinutes).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([genre, m]) => ({ genre, minutes: m }));
-    w.top_artists = w.top_artists.slice(0, 5);
 }
 
 type Coverage = Record<string, { plays: number; ms: number }>;
@@ -196,19 +325,42 @@ function lostCoverage(before: Snapshot, after: Snapshot): boolean {
         (!!before.report.first_day && (!after.report.first_day || after.report.first_day > before.report.first_day));
 }
 
-async function compute(env: Env, email: string, year: number, now: number): Promise<Snapshot | null> {
-    const q = queries(email, year);
+async function compute(env: Env, userId: string, email: string, year: number, now: number): Promise<Snapshot | null> {
+    const { results: claims } = await env.DB.prepare('SELECT distinct_id FROM wrapped_claims WHERE user_id = ?')
+        .bind(userId).all<{ distinct_id: string }>();
+    const claimed = (claims ?? []).map(c => c.distinct_id);
     // One at a time: PostHog limits how many queries a personal key may run at once, and this is cached.
-    const run: unknown[][][] = [];
-    for (const sql of [q.days, q.small, q.songs, q.artists, q.albums, q.distinct]) {
-        const rows = await hogql(env, sql);
+    const runAll = async (list: string[]) => {
+        const out: unknown[][][] = [];
+        for (const sql of list) {
+            const rows = await hogql(env, sql);
+            if (!rows) return null;
+            out.push(rows);
+        }
+        return out;
+    };
+    const q = queries(email, year, claimed);
+    const measured = await runAll([q.days, q.small, q.songs, q.artists, q.albums]);
+    if (!measured) return null;
+    const [days, small, songs, artists, albums] = measured;
+
+    // Everything before the first daily report is estimated from song_played, in the zone the reports use.
+    const until = days.length ? String(days[0][0]) : `${year + 1}-01-01`;
+    const tz = String(days.find(d => ZONE.test(String(d[4] ?? '')))?.[4] ?? 'UTC');
+    let est: Estimate | null = null;
+    if (until > `${year}-01-01`) {
+        const e = estimateQueries(email, year, claimed, tz, until);
+        const rows = await runAll([e.small, e.songs, e.artists]);
         if (!rows) return null;
-        run.push(rows);
+        est = { until, small: rows[0], songs: rows[1], artists: rows[2] };
     }
-    const [days, small, songs, artists, albums, distinct] = run;
-    const w = shape(year, now, { days, small, songs, artists, albums, distinct });
+    const distinct = await hogql(env, distinctQuery(email, year, claimed, est ? { tz, until } : null));
+    if (!distinct) return null;
+
+    const w = shape(year, now, { days, small, songs, artists, albums, distinct }, est);
     if (w.plays) await addNames(env, w);
-    const coverage = Object.fromEntries(days.map(([day, ms, plays]) => [String(day), { ms: num(ms), plays: num(plays) }]));
+    const coverage: Coverage = Object.fromEntries(days.map(([day, ms, plays]) => [String(day), { ms: num(ms), plays: num(plays) }]));
+    for (const [kind, day, ms, plays] of est?.small ?? []) if (kind === 'd') coverage[String(day)] = { ms: num(ms), plays: num(plays) };
     return { report: w, coverage };
 }
 
@@ -245,7 +397,7 @@ export async function wrapped(request: Request, env: Env): Promise<Response> {
         return cached ? Response.json(cached.report) : err('The source data for this year has expired.', 410);
     }
 
-    const snapshot = await compute(env, user.email, year, now);
+    const snapshot = await compute(env, me.userId, user.email, year, now);
     if (!snapshot) return cached ? Response.json(cached.report) : err('Could not read your listening right now. Try again later.', 502);
     if (closed && cached && lostCoverage(cached, snapshot)) return Response.json(cached.report);
     // Only replace the snapshot we compared against, so concurrent refreshes cannot regress it. The insert also
