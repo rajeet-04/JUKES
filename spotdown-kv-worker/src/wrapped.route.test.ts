@@ -35,7 +35,7 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; setSystemTime(); });
 
 /** PostHog stand-in: answers each query by the words in its SQL; counts the calls. */
-function stubPostHog(opts: { fail?: boolean; days?: unknown[][]; est?: { small?: unknown[][]; songs?: unknown[][]; artists?: unknown[][] }; search?: Record<string, unknown> } = {}) {
+function stubPostHog(opts: { fail?: boolean; days?: unknown[][]; est?: { small?: unknown[][]; songs?: unknown[][]; artists?: unknown[][] }; search?: Record<string, unknown>; tracks?: Record<string, unknown> } = {}) {
     const sent: string[] = [];
     globalThis.fetch = (async (url: any, init: any) => {
         const u = String(url);
@@ -58,10 +58,14 @@ function stubPostHog(opts: { fail?: boolean; days?: unknown[][]; est?: { small?:
         }
         if (u.includes('/search')) {
             const q = new URL(u).searchParams.get('q') ?? '';
+            if (new URL(u).searchParams.get('type') === 'track')
+                return Response.json({ tracks: { items: opts.tracks?.[q] ? [opts.tracks[q]] : [] } });
             return Response.json({ artists: { items: opts.search?.[q] ? [opts.search[q]] : [] } });
         }
-        if (u.includes('/artists')) return Response.json({ artists: [{ id: 'ar1', name: 'Artist One', genres: ['pop', 'indie'] }] });
-        if (u.includes('/albums')) return Response.json({ albums: [{ id: 'al1', name: 'Album One' }] });
+        if (u.includes('/artists')) return Response.json({ artists: [{ id: 'ar1', name: 'Artist One', genres: ['pop', 'indie'],
+            images: [{ url: 'ar1-640', width: 640 }, { url: 'ar1-320', width: 320 }, { url: 'ar1-160', width: 160 }] }] });
+        if (u.includes('/albums')) return Response.json({ albums: [{ id: 'al1', name: 'Album One', images: [{ url: 'al1-300', width: 300 }] },
+            { id: 'al', name: 'Song Album', images: [{ url: 'al-300', width: 300 }] }] });
         throw new Error('unexpected fetch ' + u);
     }) as any;
     return sent;
@@ -97,6 +101,9 @@ test('computes from PostHog, adds Spotify names, then serves the cache', async (
     expect(w.plays).toBe(5);
     expect(w.top_artists[0].name).toBe('Artist One');
     expect(w.top_albums[0].name).toBe('Album One');
+    expect(w.top_albums[0].image).toBe('al1-300');
+    expect(w.top_artists[0].image).toBe('ar1-320'); // closest to 300 px
+    expect(w.top_songs[0].image).toBe('al-300'); // from the song's album id
     expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie']);
     expect(sent.length).toBe(9); // 5 report queries, 3 for the estimate before the first report, distinct songs
     expect(sent.every(s => s.includes("distinct_id = 'me@x.com'"))).toBe(true); // the account's own lowercased email
@@ -233,7 +240,8 @@ test('listening before the first report is estimated from song_played, claimed i
             songs: [['X', 'A', 1200000, 6], ['Only Old', 'Old Artist', 300000, 2]],
             artists: [['Artist One', 1200000], ['Old Artist', 300000]],
         },
-        search: { 'Old Artist': { id: 'ar2', name: 'old artist', genres: ['folk'] } },
+        search: { 'Old Artist': { id: 'ar2', name: 'old artist', genres: ['folk'], images: [{ url: 'ar2', width: 300 }] } },
+        tracks: { 'track:Only Old artist:Old Artist': { name: 'Only Old', album: { images: [{ url: 'old-cover', width: 300 }] } } },
     });
     const w = await (await get(env, t, '?year=2026')).json() as any;
     expect(sent.every(s => s.includes(`'${claim}'`))).toBe(true);
@@ -247,10 +255,12 @@ test('listening before the first report is estimated from song_played, claimed i
     expect(w.skip_rate).toBe(0.4); // over measured plays only
     expect(w.active_days).toBe(3);
     expect(w.first_day).toBe('2026-03-01');
+    expect(w.active_dates).toEqual(['2026-03-01', '2026-03-02', '2026-11-23']);
     expect(w.by_hour_minutes[9]).toBe(30);
     expect(w.top_songs[0]).toMatchObject({ title: 'x', spotify_id: 'sp', minutes: 30, plays: 11 }); // same song in both periods
-    expect(w.top_artists[0]).toEqual({ id: 'ar1', name: 'Artist One', minutes: 30 }); // id from reports, name from the estimate
-    expect(w.top_artists[1]).toEqual({ id: 'ar2', name: 'Old Artist', minutes: 5 }); // found by exact name
+    expect(w.top_artists[0]).toEqual({ id: 'ar1', name: 'Artist One', minutes: 30, image: 'ar1-320' }); // id from reports, name from the estimate
+    expect(w.top_artists[1]).toEqual({ id: 'ar2', name: 'Old Artist', minutes: 5, image: 'ar2' }); // found by exact name
+    expect(w.top_songs[1]).toMatchObject({ title: 'Only Old', image: 'old-cover' }); // no album id: found by exact title
     expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie', 'folk']);
 });
 

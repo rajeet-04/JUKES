@@ -24,6 +24,7 @@ export async function hogql(env: Env, query: string): Promise<unknown[][] | null
     const project = `${env.POSTHOG_API_HOST}/${env.POSTHOG_PROJECT_ID}`;
     if ((queryBackoff.get(project) ?? 0) > Date.now()) return null;
     queryBackoff.delete(project);
+    const started = Date.now();
     try {
         const res = await call(env, '/query/', { method: 'POST', body: JSON.stringify({ query: { kind: 'HogQLQuery', query } }) });
         if (res.status === 429) {
@@ -33,10 +34,16 @@ export async function hogql(env: Env, query: string): Promise<unknown[][] | null
             const until = now + (Number.isFinite(delay) ? Math.max(1000, delay) : 60_000);
             queryBackoff.set(project, Math.max(queryBackoff.get(project) ?? 0, until));
         }
-        if (!res.ok) return null;
+        if (!res.ok) {
+            console.warn(`hogql failed: HTTP ${res.status} after ${Date.now() - started} ms: ${(await res.text()).slice(0, 300)}`);
+            return null;
+        }
         const { results } = await res.json<{ results?: unknown[][] }>();
         return results ?? [];
-    } catch { return null; }
+    } catch (e) {
+        console.warn(`hogql failed after ${Date.now() - started} ms: ${e instanceof Error ? e.name : 'error'}`);
+        return null;
+    }
 }
 
 /** Deletes the person with this distinct id and queues deletion of their events. Best effort, never throws. */

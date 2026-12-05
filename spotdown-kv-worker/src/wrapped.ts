@@ -161,12 +161,14 @@ export function longestStreak(dates: string[]): number {
 export const weekday = (date: string) => (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;
 
 
-export interface Ranked { id?: string; name: string | null; minutes: number }
+export interface Ranked { id?: string; name: string | null; minutes: number; /** Spotify artwork URL, about 300 px. */ image?: string }
 export interface Wrapped {
     year: number; generated_at: number;
     plays: number; skips: number; skip_rate: number; minutes: number; active_days: number; longest_streak: number;
     first_day: string | null; last_day: string | null; distinct_songs: number;
-    top_songs: { song_key: string; title: string; artist: string; spotify_id: string; album_id: string; minutes: number; plays: number }[];
+    /** Every local date with listening, sorted (estimated and measured), for the calendar. */
+    active_dates: string[];
+    top_songs: { song_key: string; title: string; artist: string; spotify_id: string; album_id: string; minutes: number; plays: number; image?: string }[];
     top_artists: Ranked[]; top_albums: Ranked[]; top_genres: { genre: string; minutes: number }[];
     by_hour_minutes: number[]; by_weekday_minutes: number[]; by_source_minutes: Record<string, number>;
     /**
@@ -188,7 +190,7 @@ export function mergeArtists(list: Ranked[]): Ranked[] {
         const key = a.name ? 'n:' + a.name.trim().toLowerCase() : 'i:' + a.id;
         const hit = by.get(key);
         if (!hit) by.set(key, { ...a });
-        else { hit.minutes += a.minutes; hit.id ??= a.id; }
+        else { hit.minutes += a.minutes; hit.id ??= a.id; hit.image ??= a.image; }
     }
     return [...by.values()].sort((x, y) => y.minutes - x.minutes);
 }
@@ -245,6 +247,7 @@ export function shape(year: number, now: number, r: {
         year, generated_at: now, plays, skips, skip_rate: measuredPlays ? Math.round((skips / measuredPlays) * 1000) / 1000 : 0,
         minutes: minutes(ms), active_days: dates.length, longest_streak: longestStreak(dates),
         first_day: dates[0] ?? null, last_day: dates[dates.length - 1] ?? null, distinct_songs: num(r.distinct[0]?.[0]),
+        active_dates: dates,
         top_songs: topSongs,
         top_artists: [
             ...r.artists.map(([id, m]) => ({ id: String(id), name: null, minutes: minutes(num(m)) })),
@@ -258,11 +261,19 @@ export function shape(year: number, now: number, r: {
     };
 }
 
-type SpotifyArtist = { id: string; name: string; genres?: string[] };
+type SpotifyImage = { url: string; width?: number | null };
+type SpotifyArtist = { id: string; name: string; genres?: string[]; images?: SpotifyImage[] };
+
+/** The image closest to 300 px wide: big enough for a full-width card, small enough to load fast. */
+export function pickImage(images: SpotifyImage[] | undefined): string | undefined {
+    if (!images?.length) return undefined;
+    return [...images].sort((a, b) => Math.abs((a.width ?? 300) - 300) - Math.abs((b.width ?? 300) - 300))[0].url;
+}
 
 /**
  * Artist and album names from Spotify, then one artist list over both periods (merged by name), then the genres
  * of the top artists weighted by listening. An estimated-period artist in the top 5 is looked up by exact name.
+ * Artwork comes from the same calls; a top song without an album id is looked up once by exact title.
  * Spotify is optional: on any failure the names stay null and the lists are still cut to 5.
  */
 async function addNames(env: Env, w: Wrapped): Promise<void> {
@@ -277,27 +288,36 @@ async function addNames(env: Env, w: Wrapped): Promise<void> {
         } catch { return null; }
     };
     const artistIds = w.top_artists.map(a => a.id).filter(Boolean).slice(0, 50) as string[];
-    const albumIds = w.top_albums.map(a => a.id).filter(Boolean) as string[];
+    const albumIds = [...new Set([...w.top_albums.map(a => a.id), ...w.top_songs.map(t => t.album_id)].filter(Boolean))].slice(0, 20) as string[];
     const [artists, albums] = await Promise.all([
         artistIds.length ? get<{ artists: (SpotifyArtist | null)[] }>(`/artists?ids=${artistIds.join(',')}`) : null,
-        albumIds.length ? get<{ albums: ({ id: string; name: string } | null)[] }>(`/albums?ids=${albumIds.join(',')}`) : null,
+        albumIds.length ? get<{ albums: ({ id: string; name: string; images?: SpotifyImage[] } | null)[] }>(`/albums?ids=${albumIds.join(',')}`) : null,
     ]);
     const genres = new Map<string, string[]>();
     for (const a of artists?.artists ?? []) {
         if (!a) continue;
         genres.set(a.id, a.genres ?? []);
-        for (const row of w.top_artists) if (row.id === a.id) row.name = a.name;
+        for (const row of w.top_artists) if (row.id === a.id) { row.name = a.name; row.image = pickImage(a.images); }
     }
     for (const a of albums?.albums ?? []) {
-        const row = a && w.top_albums.find(x => x.id === a.id);
-        if (a && row) row.name = a.name;
+        if (!a) continue;
+        const row = w.top_albums.find(x => x.id === a.id);
+        if (row) { row.name = a.name; row.image = pickImage(a.images); }
+        for (const t of w.top_songs) if (t.album_id === a.id) t.image = pickImage(a.images);
     }
     finish();
-    await Promise.all(w.top_artists.filter(a => !a.id && a.name).map(async row => {
+    await Promise.all([...w.top_artists.filter(a => !a.id && a.name).map(async row => {
         const found = await get<{ artists?: { items?: SpotifyArtist[] } }>(`/search?type=artist&limit=1&q=${encodeURIComponent(row.name!)}`);
         const hit = found?.artists?.items?.[0];
-        if (hit && hit.name.trim().toLowerCase() === row.name!.trim().toLowerCase()) { row.id = hit.id; genres.set(hit.id, hit.genres ?? []); }
-    }));
+        if (hit && hit.name.trim().toLowerCase() === row.name!.trim().toLowerCase()) {
+            row.id = hit.id; row.image ??= pickImage(hit.images); genres.set(hit.id, hit.genres ?? []);
+        }
+    }), ...w.top_songs.filter(t => !t.image && t.title).map(async t => {
+        const q = `track:${t.title} artist:${t.artist.split(',')[0]}`;
+        const found = await get<{ tracks?: { items?: { name: string; album?: { images?: SpotifyImage[] } }[] } }>(`/search?type=track&limit=1&q=${encodeURIComponent(q)}`);
+        const hit = found?.tracks?.items?.[0];
+        if (hit && hit.name.trim().toLowerCase() === t.title.trim().toLowerCase()) t.image = pickImage(hit.album?.images);
+    })]);
     const genreMinutes: Record<string, number> = {};
     for (const row of w.top_artists) for (const g of (row.id && genres.get(row.id)) || []) genreMinutes[g] = (genreMinutes[g] ?? 0) + row.minutes;
     w.top_genres = Object.entries(genreMinutes).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([genre, m]) => ({ genre, minutes: m }));
