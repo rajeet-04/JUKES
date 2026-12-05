@@ -146,7 +146,8 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
     Txt("You pressed play and kept going.", 26.sp, weight = FontWeight.Bold, line = 1.2f,
         modifier = Modifier.padding(top = 40.dp).widthIn(max = 300.dp).rise(c))
     Column(
-        Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).shimmer(5.5f, strength = 0.12f).clip(RoundedCornerShape(22.dp)).background(W.Panel)
+        Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).jolt(minutesCount).rattle(minutesCount, 2f).chips(minutesCount)
+            .shimmer(5.5f, strength = 0.12f).clip(RoundedCornerShape(22.dp)).background(W.Panel)
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 18.dp)
             .semantics { contentDescription = "${count(r.minutes)} minutes listened" }
     ) {
@@ -201,7 +202,7 @@ private fun ColumnScope.Songs(r: WrappedReport, c: Clock, accent: Color) {
     CountTag(songsCount, Modifier.padding(top = 10.dp))
     Ticker(
         songsCount, fontSize = 112.sp,
-        modifier = Modifier.padding(top = 6.dp).pop(c, 150).float(3f, 6f)
+        modifier = Modifier.padding(top = 6.dp).pop(c, 150).float(3f, 6f).rattle(songsCount, 5f)
             .semantics { contentDescription = "${count(r.distinctSongs)} different songs" },
     )
     Txt("different songs", 30.sp, style = W.Wide, line = 1f, modifier = Modifier.rise(c, 300))

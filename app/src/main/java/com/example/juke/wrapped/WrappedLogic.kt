@@ -354,3 +354,62 @@ fun wheelPosition(s: Stage, place: Int): Float {
     val travel = if (b - a <= 20) b - a else 10 + (b - a) % 10
     return (a % 10) + travel * s.progress
 }
+
+/* ---- Count impact: the rattle while it runs, the jolt and falling chips at each mark ---- */
+
+/** How long the jolt at each mark lasts, and how long a chip falls before it is gone. */
+const val JOLT_MS = 380
+const val CHIP_LIFE_MS = 1_100
+
+/** When (ms into the count) it lands on each of its stops. */
+fun landings(target: Int, marks: List<Int>, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): List<Int> =
+    countStops(target, marks).indices.map { it * (runMs + holdMs) + runMs }
+
+private const val EPS = 0.002f
+private fun slope(x: Float) = (cushion(x + EPS) - cushion(x - EPS)) / (2 * EPS)
+private val PEAK = (1..999).maxOf { slope(it / 1000f) }
+
+/** How fast the count is going at [ms], 0..1 of its top speed in a run: 0 while it rests on a mark or has landed. */
+fun runSpeed(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Float {
+    if (ms <= 0f) return 0f
+    val i = (ms / (runMs + holdMs)).toInt()
+    val into = ms - i * (runMs + holdMs)
+    if (i >= countStops(target, marks).size || into >= runMs) return 0f
+    return (slope(into / runMs) / PEAK).coerceIn(0f, 1f)
+}
+
+/** The jolt [t] ms after a mark lands: a sharp knock that dies away in [JOLT_MS], -1..1 (0 at the moment of impact). */
+fun jolt(t: Float): Float =
+    if (t < 0f || t > JOLT_MS) 0f else (kotlin.math.exp(-t / 85.0) * kotlin.math.sin(2 * Math.PI * t / 64.0)).toFloat()
+
+/** A steady -1..1 value for frame [step] of a rattle: jerky on purpose, a new offset every step, never smooth. */
+fun rattle(step: Int): Float {
+    var h = step * 0x2C1B3C6D + 0x297A2D39
+    h = h xor (h ushr 15); h *= 0x5BD1E995; h = h xor (h ushr 13)
+    return ((h and 0xFFFF) / 32767.5f) - 1f
+}
+
+/**
+ * One chip knocked off the counter at a mark: where it starts ([x], [y] as 0..1 of the panel), how it flies (dp/s, up
+ * is negative), how fast it spins (degrees/s), its size (dp) and shape, and whether it is a pale fleck or the level's
+ * colour. The same mark always throws the same chips, so a replay looks the same.
+ */
+data class Chip(val x: Float, val y: Float, val vx: Float, val vy: Float, val spin: Float, val size: Float, val aspect: Float, val pale: Boolean)
+
+/** The chips thrown at the [mark]-th landing. */
+fun chips(mark: Int, n: Int = 16): List<Chip> {
+    val r = java.util.Random(mark * 7_919L + 104_729L)
+    fun f(a: Float, b: Float) = a + (b - a) * r.nextFloat()
+    return List(n) {
+        val x = f(0.06f, 0.94f)
+        Chip(
+            x = x, y = f(0.38f, 0.78f),
+            vx = (x - 0.5f) * f(120f, 320f) + f(-40f, 40f), // flung outward from the middle
+            vy = f(-300f, -60f), spin = f(-900f, 900f), size = f(3f, 8.5f), aspect = f(0.35f, 1f), pale = r.nextFloat() < 0.3f,
+        )
+    }
+}
+
+/** Gravity on the chips, dp/s². */
+const val CHIP_GRAVITY = 1_700f
+

@@ -14,6 +14,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -52,6 +57,16 @@ internal class Count(val target: Int, val list: List<Milestone>, private val c: 
     fun colorOf(level: Int): Color = colors[level % colors.size]
     /** The number's colour: blending from the level it left to the one it is running to, along the run. */
     fun color(): Color = stage().let { lerp(colorOf(levelOf(list, it.from)), colorOf(levelOf(list, it.to)), it.progress) }
+    private val lands = landings(target, marks)
+    fun ms(): Float = c() - delayMs
+    /** How fast the count is running, 0..1 (0 while it rests on a mark). */
+    fun speed(): Float = runSpeed(target, marks, ms())
+    /** Each landing so far with how long ago it was (ms) and the level it reached, most recent last. */
+    fun landed(): List<Triple<Int, Float, Int>> {
+        val now = ms()
+        val stops = countStops(target, marks)
+        return lands.indices.filter { now >= lands[it] }.map { Triple(it, now - lands[it], levelOf(list, stops[it])) }
+    }
     /** The glow behind the landed number, 0..1: comes up over a second, a beat after the count lands. */
     fun glow(): Float = ((c() - endMs - 300) / 900f).coerceIn(0f, 1f)
 }
@@ -112,3 +127,43 @@ internal fun NextMilestone(count: Count, unit: String, c: Clock, modifier: Modif
         13.sp, color = W.Muted, modifier = modifier.padding(top = 8.dp).rise(c, count.endMs + 500),
     )
 }
+
+/** Rattles side to side while the count runs, harder the faster it goes, still while it rests: up to [reach] dp. */
+internal fun Modifier.rattle(count: Count, reach: Float) = graphicsLayer {
+    val speed = count.speed()
+    translationX = if (speed > 0f) reach.dp.toPx() * speed * rattle((count.ms() / 33f).toInt()) else 0f
+}
+
+/** A knock at each mark the count lands on: a sharp sideways jolt and a slight drop, gone in [JOLT_MS]. */
+internal fun Modifier.jolt(count: Count, reach: Float = 9f) = graphicsLayer {
+    val ago = count.landed().lastOrNull()?.second ?: return@graphicsLayer
+    val k = jolt(ago)
+    translationX = reach.dp.toPx() * k
+    translationY = reach.dp.toPx() * 0.35f * kotlin.math.abs(k)
+}
+
+/**
+ * Chips that break off at each mark the count lands on and fall: flung out from the middle, spinning, pulled down,
+ * fading out over their last third. Drawn over the content and not clipped to it, so they fall past the edge.
+ */
+internal fun Modifier.chips(count: Count) = drawWithContent {
+    drawContent()
+    for ((mark, ago, level) in count.landed()) {
+        if (ago >= CHIP_LIFE_MS) continue
+        val t = ago / 1000f
+        val alpha = (3f * (1f - ago / CHIP_LIFE_MS)).coerceIn(0f, 1f)
+        val color = count.colorOf(level)
+        for (chip in chips(mark)) {
+            val x = chip.x * size.width + (chip.vx * t).dp.toPx()
+            val y = chip.y * size.height + (chip.vy * t + 0.5f * CHIP_GRAVITY * t * t).dp.toPx()
+            val w = chip.size.dp.toPx()
+            val h = w * chip.aspect
+            translate(x, y) {
+                rotate(chip.spin * t, pivot = Offset.Zero) {
+                    drawRect(if (chip.pale) W.Paper else color, topLeft = Offset(-w / 2, -h / 2), size = Size(w, h), alpha = alpha)
+                }
+            }
+        }
+    }
+}
+

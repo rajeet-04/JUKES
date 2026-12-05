@@ -228,4 +228,24 @@ class WrappedLogicTest {
         assertEquals("Headphones On", tagAt(MinuteMilestones, Stage(20_000, 43_403, 1f))?.name) // the target is no mark
         assertEquals(0, levelOf(MinuteMilestones, 99)); assertEquals(7, levelOf(MinuteMilestones, 43_403))
     }
+
+    @Test fun `count rattles while it runs and jolts as it lands`() {
+        val marks = MinuteMilestones.map { it.at }
+        val lands = landings(43_403, marks)
+        assertEquals(8, lands.size)
+        assertEquals(COUNT_RUN_MS, lands[0])
+        assertEquals(stagedDuration(43_403, marks), lands.last()) // the last landing is the end of the count
+        assertEquals(0f, runSpeed(43_403, marks, 0f))
+        assertTrue(runSpeed(43_403, marks, COUNT_RUN_MS * 0.3f) > 0.8f) // near top speed early in a run
+        assertTrue(runSpeed(43_403, marks, COUNT_RUN_MS * 0.97f) < 0.1f) // all but still coasting into the mark
+        assertEquals(0f, runSpeed(43_403, marks, COUNT_RUN_MS + 50f)) // resting on it
+        assertEquals(0f, runSpeed(43_403, marks, 30_000f))
+        assertEquals(0f, jolt(0f), 1e-6f); assertEquals(0f, jolt(JOLT_MS + 1f))
+        assertTrue(kotlin.math.abs(jolt(16f)) > 0.7f) // hits hard straight away
+        assertTrue((0..500).all { rattle(it) in -1f..1f })
+        assertEquals(rattle(42), rattle(42))
+        assertEquals(chips(3), chips(3)) // a replay throws the same chips
+        assertTrue(chips(3) != chips(4))
+        assertTrue(chips(0).all { it.vy < 0f && it.x in 0f..1f })
+    }
 }
