@@ -135,14 +135,14 @@ class WrappedLogicTest {
         )
         val top = SongRef("Jhol", "Maanu, Annural Khalid", "sp1")
         val plan = cardsFor(r).zip(soundPlan(r)).toMap()
-        assertEquals(top, plan[Card.Open])
-        assertEquals(top, plan[Card.Minutes]) // runs on
-        assertEquals(top, plan[Card.TopSongs])
-        assertEquals(jani, plan[Card.TopArtists])
+        assertEquals(jani, plan[Card.Open]) // one top song: it waits for its own card, the opener takes an artist's
+        assertEquals(jani, plan[Card.Minutes]) // runs on
+        assertEquals(top, plan[Card.Rank1])
+        assertEquals(top, plan[Card.TopArtists]) // the artist's song was heard already
         assertEquals(album, plan[Card.TopAlbums])
         assertEquals(umair, plan[Card.Sound])
         assertEquals(umair, plan[Card.Share]) // no going back to an earlier song
-        assertEquals(listOf(top, jani, album, umair), soundtrack(r))
+        assertEquals(listOf(jani, top, album, umair), soundtrack(r))
 
         val repeats = r.copy(topGenres = listOf(Genre("desi hip hop", 900, jani)), topArtists = r.topArtists.take(1))
         assertEquals(album, cardsFor(repeats).zip(soundPlan(repeats)).toMap()[Card.Sound]) // only a repeat: the album's song runs on
@@ -244,5 +244,91 @@ class WrappedLogicTest {
         assertTrue(kotlin.math.abs(jolt(16f)) > 0.7f) // hits hard straight away
         assertTrue((0..500).all { rattle(it) in -1f..1f })
         assertEquals(rattle(42), rattle(42))
+    }
+
+    private fun song(n: Int, days: List<List<Int>> = emptyList()) = TopSong("Song $n", "Artist $n", 100 - n, 50 - n, "img$n", "sp$n", days)
+
+    @Test fun `the countdown names #3, #2 and #1 on their own cards, then the wallbox`() {
+        val five = full.copy(topSongs = (1..5).map { song(it) })
+        val cards = cardsFor(five)
+        val at = listOf(Card.Rank3, Card.Rank2, Card.Rank1, Card.TopSongs).map { cards.indexOf(it) }
+        assertTrue(at.all { it > 0 } && at.zipWithNext().all { (a, b) -> b == a + 1 })
+        val plan = cards.zip(soundPlan(five)).toMap()
+        assertEquals(song(5).ref(), plan[Card.Open]) // the opener warms up with #5
+        assertEquals(song(3).ref(), plan[Card.Rank3])
+        assertEquals(song(2).ref(), plan[Card.Rank2])
+        assertEquals(song(1).ref(), plan[Card.Rank1])
+        assertEquals(song(1).ref(), plan[Card.TopSongs]) // #1 plays on under the wallbox
+        assertEquals(listOf(3, 2, 1), listOf(Card.Rank3, Card.Rank2, Card.Rank1).map(::rankOf))
+
+        val two = cardsFor(full.copy(topSongs = (1..2).map { song(it) }))
+        assertFalse(Card.Rank3 in two)
+        assertTrue(Card.Rank2 in two && Card.Rank1 in two && Card.TopSongs in two)
+        val one = cardsFor(full.copy(topSongs = listOf(song(1))))
+        assertTrue(Card.Rank1 in one)
+        assertFalse(Card.TopSongs in one) // a list of one says nothing the #1 card didn't
+    }
+
+    @Test fun `lrc lines parse with repeated stamps, word stamps and blanks`() {
+        val lines = parseLrc(
+            """
+            [ar: someone]
+            [00:12.50]First line
+            [00:20.00][01:05.25]Chorus <00:20.40>goes <00:20.90>here
+            [00:30.00]
+            [01:00.10]Verse two
+            """.trimIndent()
+        )
+        assertEquals(listOf(12_500L, 20_000L, 60_100L, 65_250L), lines.map { it.ms })
+        assertEquals("Chorus goes here", lines[1].text)
+        assertEquals(lines[1].text, lines[3].text)
+    }
+
+    @Test fun `the hook is the line sung most, at its first time`() {
+        val lines = parseLrc(
+            """
+            [00:05.00]Na na na na na na na na
+            [00:15.00]Walking down the road again
+            [00:40.00]We were young and we were free
+            [01:10.00]Something in the middle here
+            [01:20.00]We were young, and we were free!
+            [02:00.00]Na na na na na na na na
+            """.trimIndent()
+        )
+        // "Na na" repeats too but starts in the first 8 s, so it counts once; the chorus wins.
+        assertEquals(2, hookIndex(lines, 200_000))
+        // Nothing repeated: the line nearest a third of the way in.
+        val plain = parseLrc("[00:10.00]Opening line here\n[01:05.00]Middle of the song now\n[02:30.00]Close to the end now")
+        assertEquals(1, hookIndex(plain, 210_000))
+        assertNull(hookIndex(emptyList(), 100_000))
+    }
+
+    @Test fun `countdown clips start three seconds before the hook`() {
+        assertEquals(37_000L to 3_000L, hookClip(40_000))
+        assertEquals(0L to 1_500L, hookClip(1_500)) // a hook at the very start: no lead to take
+    }
+
+    @Test fun `song facts read streaks and the best day`() {
+        val days = listOf(listOf(10, 1), listOf(11, 2), listOf(12, 1), listOf(40, 7), listOf(41, 7), listOf(90, 1))
+        val f = songFacts(days)!!
+        assertEquals(10, f.firstDay)
+        assertEquals(6, f.daysPlayed)
+        assertEquals(3, f.dayStreak)
+        assertEquals(40, f.bestDay) // a tie goes to the earlier day
+        assertEquals(7, f.bestDayPlays)
+        assertNull(songFacts(emptyList()))
+    }
+
+    @Test fun `the fact line picks the strongest thing the days show`() {
+        val weekly = song(1, (0 until 6).map { listOf(it * 7, 1) })
+        assertTrue(factLine(weekly, 2026).startsWith("6 weeks in a row."))
+        val binge = song(1, listOf(listOf(31, 9), listOf(100, 1)))
+        assertEquals("9 times on ${dayLabel(2026, 31)} alone.", factLine(binge, 2026))
+        assertEquals("1 Feb", dayLabel(2026, 31).let { if (java.util.Locale.getDefault().language == "en") it else "1 Feb" })
+        val streak = song(1, listOf(listOf(200, 1), listOf(201, 1), listOf(202, 2)))
+        assertTrue(factLine(streak, 2026).startsWith("3 days straight"))
+        val once = song(1, listOf(listOf(300, 1)))
+        assertTrue(factLine(once, 2026).startsWith("First played ${dayLabel(2026, 300)}."))
+        assertEquals("49 plays this year.", factLine(song(1), 2026)) // an older Worker: no days
     }
 }

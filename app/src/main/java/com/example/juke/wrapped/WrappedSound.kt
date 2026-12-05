@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+
 package com.example.juke.wrapped
 
 import android.content.Context
@@ -8,6 +10,7 @@ import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,12 +30,17 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.juke.database.MusicDatabase
 import com.example.juke.models.SpotifyTrack
+import com.example.juke.models.trusted
 import com.example.juke.network.AlexaBackendApi
 import com.example.juke.network.SpotifyApi
 import kotlinx.coroutines.CancellationException
@@ -40,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -48,8 +57,54 @@ import java.util.concurrent.ConcurrentHashMap
  * nothing played here is counted as listening (it would otherwise feed next year's Wrapped).
  */
 
-/** 30 s of a song: a downloaded or cached copy, or the backend's audio, cut a third of the way in. */
-internal data class Clip(val uri: String, val startMs: Long, val endMs: Long, val headers: Map<String, String> = emptyMap())
+/**
+ * 30 s of a song: a downloaded or cached copy, or the backend's audio, cut a third of the way in. A countdown song is
+ * cut [HOOK_LEAD_MS] before its hook instead, and plays muffled until [openAtMs] (clip time).
+ */
+internal data class Clip(
+    val uri: String, val startMs: Long, val endMs: Long, val headers: Map<String, String> = emptyMap(),
+    val durationSec: Int? = null, val openAtMs: Long? = null,
+)
+
+/** A countdown song's synced lyrics and which line is its hook. */
+internal data class Hook(val lines: List<LyricLine>, val index: Int) {
+    val ms get() = lines[index].ms
+}
+
+/** [c] moved to start [HOOK_LEAD_MS] before [hook], muffled up to it unless [still]; [c] itself without a hook. */
+internal fun hookedClip(c: Clip, hook: Hook?, still: Boolean): Clip {
+    if (hook == null) return c
+    val (start, openAt) = hookClip(hook.ms)
+    val len = c.durationSec?.let { minOf(30_000L, it * 1000L - start) } ?: 30_000L
+    if (len < 10_000) return c
+    return c.copy(startMs = start, endMs = start + len, openAtMs = if (still) null else openAt)
+}
+
+internal object WrappedLyrics {
+    private val found = ConcurrentHashMap<SongRef, Hook>()
+    private val missing = ConcurrentHashMap.newKeySet<SongRef>()
+
+    /**
+     * The hook of [song] from the app's own lyrics lookup, or null. Only timed lyrics a person made count: the
+     * YouTube caption and YT Music tiers (id -1) are refused, and so is timing [trusted] rejects.
+     */
+    suspend fun hook(song: SongRef, durationSec: Int?): Hook? {
+        found[song]?.let { return it }
+        if (song in missing) return null
+        val res = try {
+            withTimeoutOrNull(8_000) { SpotifyApi.searchLyrics(song.title, song.artist, duration = durationSec) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null // a network failure is not a miss
+        }
+        val synced = res?.takeIf { it.id != -1 }?.trusted(durationSec)?.syncedLyrics
+        val lines = synced?.let(::parseLrc).orEmpty()
+        val hook = hookIndex(lines, durationSec?.times(1000L))?.let { Hook(lines, it) }
+        if (hook != null) found[song] = hook else if (res != null) missing += song
+        return hook
+    }
+}
 
 internal object WrappedAudio {
     private val found = ConcurrentHashMap<SongRef, Clip>()
@@ -84,7 +139,7 @@ internal object WrappedAudio {
                     else -> return@firstNotNullOfOrNull null
                 }
                 val start = clipStartMs(e.durationSec)
-                Clip(uri, start, start + 30_000)
+                Clip(uri, start, start + 30_000, durationSec = e.durationSec.takeIf { it > 0 })
             }
     }
 
@@ -107,7 +162,7 @@ internal object WrappedAudio {
         val req = AlexaBackendApi.getDownloadRequest(title, artist, seconds, live = false)
         // Without a length from Spotify the cut point is a guess that fits any song over a minute.
         val start = seconds?.let(::clipStartMs) ?: 30_000L
-        return Clip(req.url, start, start + 30_000, req.headers)
+        return Clip(req.url, start, start + 30_000, req.headers, durationSec = seconds?.toInt())
     }
 }
 
@@ -120,11 +175,12 @@ internal fun saveMuted(context: Context, muted: Boolean) =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(MUTED, muted).apply()
 
 /** One of the two players: while one plays, the other holds the next song, already buffered. */
-private class Deck(val player: ExoPlayer) {
+internal class Deck(val player: ExoPlayer, val tap: WrappedTap) {
     val volume = Animatable(0f)
     var clip: Clip? = null
 
     fun load(context: Context, c: Clip) {
+        tap.arm(c.openAtMs, c.endMs - c.startMs)
         val item = MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
         ).build()
@@ -141,12 +197,23 @@ private class Deck(val player: ExoPlayer) {
  * player pauses and resumes after Wrapped. Silent while [muted], while the app is in the background, and in calls.
  */
 @Composable
-internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: SongRef? = null) {
+internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: SongRef?, playback: WrappedPlayback, still: Boolean) {
     val context = LocalContext.current.applicationContext
     val plan = remember(r) { soundPlan(r) }
-    val clips = remember(r) { mutableStateMapOf<SongRef, Clip>() }
+    val clips = playback.clips
     LaunchedEffect(r) {
-        soundtrack(r).forEach { song -> launch { WrappedAudio.clipFor(context, song)?.let { clips[song] = it } } }
+        val countdown = r.topSongs.take(3).filter { it.title.isNotBlank() }.map { it.ref() }.toSet()
+        soundtrack(r).forEach { song ->
+            launch {
+                val c = WrappedAudio.clipFor(context, song) ?: run { if (song in countdown) playback.hooks[song] = null; return@launch }
+                // A countdown song waits for its lyrics (8 s at most), so its clip starts at the hook.
+                if (song in countdown) {
+                    val hook = WrappedLyrics.hook(song, c.durationSec)
+                    playback.hooks[song] = hook
+                    clips[song] = hookedClip(c, hook, still)
+                } else clips[song] = c
+            }
+        }
     }
     // The genres' own songs, for tapping: looked up from the card before the genres card, not at every open.
     val soundAt = remember(r) { cardsFor(r).indexOf(Card.Sound) }
@@ -167,7 +234,8 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
 
     val decks = remember {
         List(2) {
-            Deck(ExoPlayer.Builder(context).build().apply {
+            val tap = WrappedTap()
+            Deck(ExoPlayer.Builder(context, tappedRenderers(context, tap)).build().apply {
                 // Focus is handled below (transient), not by ExoPlayer, which would take it for good.
                 setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
                 repeatMode = Player.REPEAT_MODE_ONE
@@ -175,8 +243,8 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) { Log.w(TAG, "clip failed: ${error.errorCodeName}") }
                 })
-            })
-        }
+            }, tap)
+        }.also { playback.decks = it }
     }
     val focus = remember { Focus(context) { lost -> interrupted = lost } }
     DisposableEffect(Unit) { onDispose { decks.forEach { it.player.release() }; focus.abandon() } }
@@ -223,6 +291,40 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
         val spare = decks.first { it !== on }
         if (next != null && spare.clip != next) spare.load(context, next)
     }
+}
+
+/** Renderers whose audio passes through [tap] (16-bit PCM, which the tap works on). */
+private fun tappedRenderers(context: Context, tap: WrappedTap) = object : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context).setEnableFloatOutput(false).setAudioProcessors(arrayOf(tap)).build()
+}
+
+/**
+ * What the story's player is doing, for cards that move with the music: the clips and hooks found so far, and the
+ * clip time, loudness and kicks of the song a card shows. Read only while drawing (the player is polled, not observed).
+ */
+@Stable
+internal class WrappedPlayback {
+    val clips = mutableStateMapOf<SongRef, Clip>()
+    /** A countdown song's hook once looked up; null there means it has none. Absent while still looking. */
+    val hooks = mutableStateMapOf<SongRef, Hook?>()
+    internal var decks: List<Deck> = emptyList()
+
+    private fun deckOf(song: SongRef): Deck? {
+        val c = clips[song] ?: return null
+        return decks.firstOrNull { it.clip == c && it.player.isPlaying && it.volume.targetValue > 0f }
+    }
+
+    /** How far into its clip [song] is, or null when it isn't the song playing. */
+    fun clipMs(song: SongRef): Long? = deckOf(song)?.player?.currentPosition
+
+    fun clipOf(song: SongRef): Clip? = clips[song]
+
+    /** Loudness of [song] now, 0..1; 0 when it isn't playing. */
+    fun level(song: SongRef): Float = deckOf(song)?.let { d -> d.tap.level(d.player.currentPosition) * d.volume.value } ?: 0f
+
+    /** How hard a kick drum lands in [song] now, 0..1. */
+    fun kick(song: SongRef): Float = deckOf(song)?.let { d -> d.tap.kick(d.player.currentPosition) * d.volume.value } ?: 0f
 }
 
 /** Transient focus: the app's player pauses for Wrapped and resumes when it is abandoned. */

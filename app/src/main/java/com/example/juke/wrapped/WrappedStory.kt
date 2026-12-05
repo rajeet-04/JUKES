@@ -102,6 +102,8 @@ private fun durationOf(card: Card, r: WrappedReport) = when (card) {
     // The staged counts stop at every milestone: stay until they land, then a few seconds to read.
     Card.Minutes -> maxOf(7_000, 300 + stagedDuration(r.minutes, MinuteMilestones.map { it.at }) + 2_500)
     Card.Songs -> maxOf(7_000, 150 + stagedDuration(r.distinctSongs, SongMilestones.map { it.at }) + 2_500)
+    // The name comes with the hook, 3 s in (7 s at most), then the hook is sung.
+    Card.Rank3, Card.Rank2, Card.Rank1 -> 12_000
     Card.TopSongs, Card.Days, Card.When -> 9_000
     Card.Share -> 12_000
     else -> 7_000
@@ -153,7 +155,8 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
     val chosen = picked?.takeIf { plan.getOrNull(it.first) == plan.getOrNull(page) }?.second
     val playing = chosen ?: plan.getOrNull(page)
     val exploring = picked?.first == page // after a tap the card waits, so the other genres can be tried
-    if (hasMusic) Soundtrack(r, page, muted, chosen)
+    val playback = remember(r) { WrappedPlayback() }
+    if (hasMusic) Soundtrack(r, page, muted, chosen, playback, still)
     BackHandler(enabled = page > 0) { go(page - 1) }
 
     // One progress value per card; previous cards read as full, later ones as empty.
@@ -171,7 +174,7 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
         .animateFloat(0.001f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "t")
     val ambient: Ambient = remember(ambientT) { if (ambientT == null) ({ 0f }) else ({ ambientT.value }) }
 
-    CompositionLocalProvider(LocalAmbient provides ambient) {
+    CompositionLocalProvider(LocalAmbient provides ambient, LocalPlayback provides playback.takeIf { hasMusic }) {
     Backdrop(image = artFor(card, r), accent = accentFor(card), modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (card != Card.Empty) Segments(count = cards.size, page = page, progress = { progress.value })

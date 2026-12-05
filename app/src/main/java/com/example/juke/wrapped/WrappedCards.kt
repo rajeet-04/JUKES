@@ -62,6 +62,7 @@ internal fun accentFor(card: Card): Color = when (card) {
     Card.TopArtists -> W.Gold
     Card.TopAlbums -> W.Amber
     Card.Sources, Card.HowCounted, Card.Empty -> W.Steel
+    Card.Rank3, Card.Rank2, Card.Rank1 -> rankHeat(rankOf(card)!!)
 }
 
 /** The artwork blurred behind each card: a different cover per card where there are enough. */
@@ -78,7 +79,8 @@ internal fun artFor(card: Card, r: WrappedReport): String? {
         Card.TopArtists -> r.topArtists.firstNotNullOfOrNull { it.image } ?: cover(0)
         Card.TopAlbums -> r.topAlbums.firstNotNullOfOrNull { it.image } ?: cover(1)
         Card.Sound -> r.topArtists.mapNotNull { it.image }.getOrNull(1) ?: cover(2)
-        Card.Sources, Card.HowCounted, Card.Empty -> null
+        // No cover behind a countdown card: it would give the song away before its name comes.
+        Card.Sources, Card.HowCounted, Card.Empty, Card.Rank3, Card.Rank2, Card.Rank1 -> null
     }
 }
 
@@ -87,13 +89,19 @@ internal fun CardBody(card: Card, r: WrappedReport, clock: Clock, actions: CardA
     val accent = accentFor(card)
     // The minutes count heats the whole screen, so it is made here, under everything the card draws.
     val heat = if (card == Card.Minutes) rememberCount(r.minutes, MinuteMilestones, clock, delayMs = 300, colors = W.Heat) else null
-    Column(if (heat != null) modifier.heatTint(heat) else modifier) {
+    val tinted = when {
+        heat != null -> modifier.heatTint(heat)
+        rankOf(card) != null -> modifier.rankTint(accent)
+        else -> modifier
+    }
+    Column(tinted) {
         when (card) {
             Card.Open -> Open(r, clock, accent)
             Card.Minutes -> Minutes(r, clock, heat!!, actions)
             Card.Songs -> Songs(r, clock, accent)
             Card.Persona -> PersonaCard(r, clock, accent)
-            Card.TopSongs -> TopSongs(r, clock, accent, actions)
+            Card.Rank3, Card.Rank2, Card.Rank1 -> RankCard(rankOf(card)!!, r, clock)
+            Card.TopSongs -> Wallbox(r, clock, accent, actions)
             Card.TopArtists -> TopArtists(r, clock, accent)
             Card.TopAlbums -> TopAlbums(r, clock, accent)
             Card.Sound -> Sound(r, clock, accent, actions)
@@ -256,48 +264,6 @@ private fun ColumnScope.PersonaCard(r: WrappedReport, c: Clock, accent: Color) {
     }
     Fill()
     Footnote("A playful reading of your own listening. Nobody else's data is used.")
-}
-
-/* ---- 5 Top songs ---- */
-
-@Composable
-private fun ColumnScope.TopSongs(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
-    val songs = r.topSongs
-    Kicker(if (songs.size >= 5) "Your top 5 songs" else "Your top songs", c)
-    Column(Modifier.padding(top = 12.dp)) {
-        val rest = songs.drop(1).withIndex().reversed()
-        rest.forEachIndexed { i, (idx, s) ->
-            Row(
-                Modifier.height(54.dp).rise(c, 100 + i * 120),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val a = 0.6f + (i.toFloat() / (rest.size - 1).coerceAtLeast(1)) * 0.4f
-                Txt("${idx + 2}", 24.sp, style = W.Narrow, color = W.Muted.copy(alpha = a), modifier = Modifier.width(22.dp))
-                Art(s.image, 42.dp, accent, s.title, radius = 6.dp, modifier = Modifier.padding(start = 12.dp))
-                Column(Modifier.padding(start = 12.dp)) {
-                    Txt(s.title, 15.sp, weight = FontWeight.SemiBold, color = W.Paper.copy(alpha = a), maxLines = 1)
-                    Txt(s.artist, 13.sp, color = W.Muted.copy(alpha = a), maxLines = 1)
-                }
-            }
-        }
-    }
-    val top = songs.first()
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp)) {
-        val art = minOf(270.dp, maxWidth - 50.dp, maxHeight - 96.dp).coerceAtLeast(96.dp)
-        Column {
-            Box(Modifier.pop(c, 700).breathe(0.025f, 6f)) {
-                Art(top.image, art, accent, top.title, modifier = Modifier.padding(start = 50.dp), description = "Album art of your number one song")
-                Txt("1", 96.sp, style = W.Narrow, color = accent, line = 1f, modifier = Modifier.offset((-6).dp, (-30).dp))
-            }
-            Column(Modifier.padding(start = 50.dp, top = 16.dp).rise(c, 900)) {
-                Txt(top.title, 26.sp, style = W.Wide, line = 1.05f, maxLines = 2)
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (actions.playing != null) Equalizer(accent, Modifier.padding(end = 8.dp))
-                    Txt("${top.artist}, played ${count(top.plays)} times", 15.sp, color = W.Soft, maxLines = 2)
-                }
-            }
-        }
-    }
 }
 
 /* ---- 6 Top artists ---- */

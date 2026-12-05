@@ -48,7 +48,11 @@ data class TopSong(
     val plays: Int = 0,
     val image: String? = null,
     @SerialName("spotify_id") val spotifyId: String? = null,
-)
+    /** [day of the year from 0, plays that day] for each day it was played; empty from an older Worker. */
+    val days: List<List<Int>> = emptyList(),
+) {
+    fun ref() = SongRef(title, artist, spotifyId?.ifBlank { null })
+}
 
 @Serializable
 data class Ranked(val id: String? = null, val name: String? = null, val minutes: Int = 0, val image: String? = null, val song: SongRef? = null)
@@ -66,7 +70,7 @@ object WrappedWindow {
     fun isOpen(today: LocalDate): Boolean = today.monthValue == 12 && today.dayOfMonth >= FIRST_DAY
 }
 
-enum class Card { Open, Minutes, Songs, Persona, TopSongs, TopArtists, TopAlbums, Sound, Days, When, Sources, Share, HowCounted, Empty }
+enum class Card { Open, Minutes, Songs, Persona, Rank3, Rank2, Rank1, TopSongs, TopArtists, TopAlbums, Sound, Days, When, Sources, Share, HowCounted, Empty }
 
 /** The story for a report: cards without enough data are left out rather than shown half empty. */
 fun cardsFor(r: WrappedReport): List<Card> {
@@ -76,7 +80,12 @@ fun cardsFor(r: WrappedReport): List<Card> {
         add(Card.Minutes)
         add(Card.Songs)
         if (r.plays >= 20) add(Card.Persona)
-        if (r.topSongs.isNotEmpty()) add(Card.TopSongs)
+        // The countdown: #3, #2, #1 each get a card when there are that many songs, then the top 5 together.
+        val named = r.topSongs.count { it.title.isNotBlank() }
+        if (named >= 3) add(Card.Rank3)
+        if (named >= 2) add(Card.Rank2)
+        if (named >= 1) add(Card.Rank1)
+        if (named >= 2) add(Card.TopSongs)
         if (r.topArtists.any { it.name != null }) add(Card.TopArtists)
         if (r.topAlbums.any { it.name != null }) add(Card.TopAlbums)
         add(Card.Sound)
@@ -202,9 +211,18 @@ fun streakDates(activeDates: List<String>): Set<String> {
 
 /** Songs that could play behind [card], best first; empty for cards that carry the current song on. */
 private fun candidatesFor(card: Card, r: WrappedReport): List<SongRef> {
-    val top = r.topSongs.firstOrNull { it.title.isNotBlank() }?.let { SongRef(it.title, it.artist, it.spotifyId?.ifBlank { null }) }
+    fun song(i: Int) = r.topSongs.getOrNull(i)?.takeIf { it.title.isNotBlank() }?.ref()
     return when (card) {
-        Card.Open, Card.TopSongs -> listOfNotNull(top)
+        // The opener warms up with a lower song, so the countdown's songs are first heard on their own cards; with
+        // fewer than four songs, any artist's, album's or genre's song that isn't one of them.
+        Card.Open -> {
+            val countdown = (0..2).mapNotNull(::song).toSet()
+            listOfNotNull(song(4), song(3)) + (r.topArtists.mapNotNull { it.song } + r.topAlbums.mapNotNull { it.song } +
+                r.topGenres.mapNotNull { it.song }).filter { it !in countdown }
+        }
+        Card.Rank3 -> listOfNotNull(song(2))
+        Card.Rank2 -> listOfNotNull(song(1))
+        Card.Rank1 -> listOfNotNull(song(0))
         Card.TopArtists -> listOfNotNull(r.topArtists.firstOrNull { it.name != null }?.song)
         Card.TopAlbums -> listOfNotNull(r.topAlbums.firstOrNull { it.name != null }?.song)
         // Any genre's song will do here, so the card can bring a new one rather than repeat the artist's.
@@ -390,4 +408,84 @@ fun rattle(step: Int): Float {
     return ((h and 0xFFFF) / 32767.5f) - 1f
 }
 
+/* ---- Countdown: rank cards ---- */
+
+/** The rank a countdown card shows (3, 2 or 1), or null for other cards. */
+fun rankOf(card: Card): Int? = when (card) { Card.Rank3 -> 3; Card.Rank2 -> 2; Card.Rank1 -> 1; else -> null }
+
+/** One timed line of synced lyrics, [ms] into the song. */
+data class LyricLine(val ms: Long, val text: String)
+
+private val LRC_STAMP = Regex("""\[(\d{1,3}):(\d{1,2}(?:\.\d{1,3})?)]""")
+private val LRC_WORD = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
+
+/** The timed lines of an LRC text (a line with several stamps repeats), word stamps removed, sorted by time. */
+fun parseLrc(lrc: String): List<LyricLine> = lrc.lineSequence().flatMap { raw ->
+    val stamps = LRC_STAMP.findAll(raw).toList()
+    if (stamps.isEmpty()) return@flatMap emptySequence()
+    val text = raw.substring(stamps.last().range.last + 1).replace(LRC_WORD, "").trim()
+    if (text.isEmpty()) return@flatMap emptySequence()
+    stamps.asSequence().map { m -> LyricLine(Math.round((m.groupValues[1].toLong() * 60 + m.groupValues[2].toDouble()) * 1000), text) }
+}.sortedBy { it.ms }.toList()
+
+private fun lineKey(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+/**
+ * The hook: the line sung most often (at least twice, at least 8 letters, not in the first 8 s), at its first
+ * time; failing that, the substantial line nearest a third of the way in. Null without lines.
+ */
+fun hookIndex(lines: List<LyricLine>, durationMs: Long?): Int? {
+    if (lines.isEmpty()) return null
+    val ok = lines.indices.filter { lines[it].ms >= 8_000 && lineKey(lines[it].text).length >= 8 }
+    val repeated = ok.groupBy { lineKey(lines[it].text) }.filterValues { it.size >= 2 }
+    repeated.maxWithOrNull(compareBy<Map.Entry<String, List<Int>>> { it.value.size }.thenByDescending { it.value.first() })
+        ?.let { return it.value.first() }
+    val third = (durationMs ?: (lines.last().ms * 1.1).toLong()) / 3
+    return (ok.ifEmpty { lines.indices.toList() }).minByOrNull { kotlin.math.abs(lines[it].ms - third) }
+}
+
+/** How long the muffled song plays before its hook opens up. */
+const val HOOK_LEAD_MS = 3_000L
+
+/** Where a countdown clip starts in the song, and when (in clip time) the muffle lifts: [HOOK_LEAD_MS] before the hook. */
+fun hookClip(hookMs: Long): Pair<Long, Long> {
+    val start = (hookMs - HOOK_LEAD_MS).coerceAtLeast(0)
+    return start to hookMs - start
+}
+
+/** What a top song's [TopSong.days] say: when it started, how steadily and how hard it was played. */
+data class SongFacts(val firstDay: Int, val daysPlayed: Int, val dayStreak: Int, val weekStreak: Int, val bestDay: Int, val bestDayPlays: Int)
+
+fun songFacts(days: List<List<Int>>): SongFacts? {
+    val d = days.filter { it.size >= 2 && it[1] > 0 }.sortedBy { it[0] }
+    if (d.isEmpty()) return null
+    fun longestRun(xs: List<Int>): Int {
+        var best = 1; var run = 1
+        for (k in 1 until xs.size) { run = if (xs[k] == xs[k - 1] + 1) run + 1 else 1; best = maxOf(best, run) }
+        return best
+    }
+    val best = d.maxWith(compareBy<List<Int>> { it[1] }.thenByDescending { it[0] })
+    return SongFacts(
+        firstDay = d.first()[0], daysPlayed = d.size,
+        dayStreak = longestRun(d.map { it[0] }), weekStreak = longestRun(d.map { it[0] / 7 }.distinct()),
+        bestDay = best[0], bestDayPlays = best[1],
+    )
+}
+
+/** The date [dayOfYear] (from 0) of [year], like "3 Aug". */
+fun dayLabel(year: Int, dayOfYear: Int): String = java.time.LocalDate.ofYearDay(year, dayOfYear + 1)
+    .format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+
+/** The one line under a countdown song: the strongest thing its days show, else its plays. */
+fun factLine(song: TopSong, year: Int): String {
+    val f = songFacts(song.days)
+    val plays = if (song.plays == 1) "1 play" else "${count(song.plays)} plays"
+    return when {
+        f == null -> "$plays this year."
+        f.weekStreak >= 4 -> "${f.weekStreak} weeks in a row. $plays in all."
+        f.bestDayPlays >= 5 -> "${f.bestDayPlays} times on ${dayLabel(year, f.bestDay)} alone."
+        f.dayStreak >= 3 -> "${f.dayStreak} days straight at its peak. $plays in all."
+        else -> "First played ${dayLabel(year, f.firstDay)}. $plays since."
+    }
+}
 
