@@ -522,6 +522,41 @@ async function refresh(env: Env, userId: string, email: string, year: number, no
     return snapshot.report;
 }
 
+/** At most this many install ids per call, and per account in all. */
+const MAX_INSTALLS = 20;
+const MAX_CLAIMS = 60;
+
+/**
+ * `POST /account/installs` with `{ ids: [...] }`: the signed-in phone's install ids, current and earlier (an install
+ * id changes on reinstall and at the identity migration, and PostHog never links the old one to the account). Each is
+ * claimed for this account in wrapped_claims; the first account to claim an id keeps it. A new claim marks the
+ * account's snapshots stale, so the next open or nightly run recounts with it.
+ */
+export async function claimInstalls(request: Request, env: Env, now = Date.now()): Promise<Response> {
+    if (request.headers.get('X-App-Secret') !== env.APP_SECRET) return err('Unauthorized', 401);
+    const me = await authed(request, env);
+    if (!me) return err('Logged out. Log in again.', 401);
+    const b = await request.json().catch(() => null) as { ids?: unknown } | null;
+    const raw = Array.isArray(b?.ids) ? b!.ids : null;
+    if (!raw || raw.length > MAX_INSTALLS) return err('Bad install ids', 400);
+    const ids = [...new Set(raw.map(x => String(x).toLowerCase()))].filter(id => UUID.test(id));
+    if (!ids.length) return Response.json({ claimed: 0 });
+    const held = await env.DB.prepare('SELECT count(*) AS n FROM wrapped_claims WHERE user_id = ?').bind(me.userId).first<{ n: number }>();
+    if ((held?.n ?? 0) + ids.length > MAX_CLAIMS) return err('Too many install ids', 400);
+    let claimed = 0;
+    for (const id of ids) {
+        const r = await env.DB.prepare('INSERT OR IGNORE INTO wrapped_claims (distinct_id, user_id, claimed_at) VALUES (?, ?, ?)')
+            .bind(id, me.userId, now).run();
+        claimed += r.meta.changes ?? 0;
+    }
+    if (claimed) {
+        // This year's copy, and last year's while it can still change (January).
+        await env.DB.prepare('UPDATE wrapped_cache SET computed_at = 0 WHERE user_id = ? AND year >= ?')
+            .bind(me.userId, new Date(now).getUTCFullYear() - 1).run();
+    }
+    return Response.json({ claimed });
+}
+
 /**
  * `GET /account/wrapped?year=[&refresh=1]`. The current year is served from the snapshot straight away; a copy older
  * than FRESH_MS comes back with `stale: true`, and the app then asks again with `refresh=1` in the background, which

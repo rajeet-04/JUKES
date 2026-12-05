@@ -3,7 +3,7 @@ export { HandBox } from './hand';
 export { ConnectHub } from './connect';
 import { createCrash } from './crash';
 import { account, authed } from './account';
-import { precompute, wrapped } from './wrapped';
+import { claimInstalls, precompute, wrapped } from './wrapped';
 import { spotifyToken } from './spotify';
 import { createReport, REPORT_KEEP_MS } from './report';
 
@@ -140,6 +140,7 @@ export default {
             return env.CONNECT.get(env.CONNECT.idFromName(me.userId)).fetch(request);
         }
         if (pathname === '/account/wrapped' && request.method === 'GET') return wrapped(request, env);
+        if (pathname === '/account/installs' && request.method === 'POST') return claimInstalls(request, env);
         const acct = pathname.match(/^\/account\/(register|login|logout|library|password|delete)$/);
         if (acct) return account(request, env, acct[1]);
         const hand = pathname.match(/^\/hand\/([A-HJKMNP-Za-hjkmnp-z2-9]{6})$/);

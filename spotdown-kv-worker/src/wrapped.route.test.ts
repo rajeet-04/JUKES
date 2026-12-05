@@ -2,7 +2,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { account } from './account';
-import { precompute, wrapped } from './wrapped';
+import { claimInstalls, precompute, wrapped } from './wrapped';
 
 function fakeEnv(extra: Record<string, unknown> = {}) {
     const db = new Database(':memory:');
@@ -371,4 +371,28 @@ test('a PostHog 504 is retried once, so one slow query does not fail the whole c
     expect((await res.json() as any).plays).toBe(5);
     expect(timeouts).toBe(1);
     expect(sent.length).toBe(10); // the retried query, then the other nine
+});
+
+test('a phone claims its install ids for the signed-in account; the first account keeps an id', async () => {
+    const env = fakeEnv(configured);
+    const me = await login(env);
+    const post = (token: string | null, body: unknown) => claimInstalls(new Request('https://x/account/installs', {
+        method: 'POST', headers: { 'X-App-Secret': 's', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
+    }), env);
+    const a = '019b6a77-43bf-7197-b924-ed31fecdac30', b = 'C0BDDBD8-47E6-4F61-A538-C92B4DAB33AC';
+    expect((await post(null, { ids: [a] })).status).toBe(401);
+    expect((await post(me, { ids: 'x' })).status).toBe(400);
+    expect((await post(me, { ids: Array(21).fill(a) })).status).toBe(400);
+
+    await env.DB.prepare('INSERT INTO wrapped_cache (user_id, year, body, computed_at) SELECT id, ?, ?, ? FROM users').bind(new Date().getUTCFullYear(), '{}', Date.now()).run();
+    expect(await (await post(me, { ids: [a, b, 'me@x.com', a] })).json()).toEqual({ claimed: 2 }); // emails and repeats ignored
+    const rows = await env.DB.prepare('SELECT distinct_id FROM wrapped_claims ORDER BY distinct_id').all();
+    expect(rows.results.map((r: any) => r.distinct_id)).toEqual([a, b.toLowerCase()]);
+    expect((await env.DB.prepare('SELECT computed_at FROM wrapped_cache').first() as any).computed_at).toBe(0); // recount on next open
+
+    expect(await (await post(me, { ids: [a] })).json()).toEqual({ claimed: 0 }); // already held
+
+    const other = await (await account(new Request('https://x/account/register', { method: 'POST', headers: { 'X-App-Secret': 's' }, body: JSON.stringify({ email: 'other@x.com', key: K }) }), env, 'register')).json() as any;
+    expect(await (await post(other.token, { ids: [a] })).json()).toEqual({ claimed: 0 }); // the first account keeps it
+    expect((await env.DB.prepare('SELECT count(*) AS n FROM wrapped_claims').first() as any).n).toBe(2);
 });

@@ -46,7 +46,9 @@ bunx wrangler d1 execute jukes-shares --remote --command \
   "DELETE FROM wrapped_cache WHERE user_id = (SELECT id FROM users WHERE email = '<email>')"   # recompute now
 ```
 
-Install IDs rotated from now on need no claim: they are anonymous, and `PostHog.identify` merges them into the account at the next login.
+Why IDs went missing: the identity v2 migration (3.2.3) gave every install a fresh ID and threw the old one away, so only the new one was merged at the next login; reinstalls (beta to stable) and builds before 3.2 (which never identify at all) did the same. On almost every phone the old ID's last play is seconds to minutes before the first event under the new ID or the email, usually at the 3.2.3 update, and the server's `sessions.device` gives the phone model at login. Those two clues found the old IDs of every account in December 2026.
+
+From the build after that, the app claims its own IDs: `AnalyticsManager` keeps the ID the migration replaces (never across a logout or account switch, which clear the list), and while logged in sends the current and kept IDs to `POST /account/installs`. The Worker stores them in `wrapped_claims` (UUIDs only, 20 per call, 60 per account; the first account to claim an ID keeps it) and marks the account's snapshots stale so they are recounted. A reinstall still starts a new ID the app cannot know about; those need a hand claim as above.
 
 ## The app screen
 

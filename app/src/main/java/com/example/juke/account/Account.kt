@@ -41,6 +41,7 @@ object Account {
     @Serializable private data class Session(val token: String = "", val email: String = "", val hand: String = "", val error: String? = null)
     @Serializable private data class Keys(val key: String, val newKey: String = "")
     @Serializable private data class Err(val error: String? = null)
+    @Serializable private data class Installs(val ids: List<String>)
 
     private const val ITERATIONS = 120_000
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -160,6 +161,15 @@ object Account {
             }
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { "Couldn't reach JUKES. Check your connection." }
     }
+
+    /** Claims this phone's install ids for the account (spotdown-kv-worker `POST /account/installs`). True when accepted. */
+    internal suspend fun claimInstalls(ids: List<String>): Boolean = try {
+        token != null && ids.isNotEmpty() && ApiClient.httpClient.post("$BASE/account/installs") {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(Installs(ids.take(20))))
+        }.status.isSuccess()
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
 
     /** The account's library document, or null (offline / logged out). Clears the login on 401. */
     internal suspend fun getLibrary(c: Context): String? = try {
