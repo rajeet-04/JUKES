@@ -2,6 +2,28 @@
 
 ## Changelog
 
+## [3.3.0-stable] - 2026-12-05
+
+Android. Changes since 3.2.4-stable, from 2026-11-26.
+
+### Added
+
+- **Spun, your year in listening.** From 5 to 31 December, Home shows a Spun card that opens your year as a story: plays, skips, minutes, active days, longest streak, distinct songs, and your top songs, artists, albums and genres, plus minutes by hour, weekday and source. The current year is marked "so far", and a section with no data shows an empty state. Any card can be shared as an image, signed "Spun by JUKES".
+- **A countdown to your number one.** Your #3, #2 and #1 songs each get a card. The song plays muffled until the hook, then the strip names it. Hooks come only from synced lyrics already saved on your phone, so a song with no saved lyrics plays without one. The top five sit on a card of their own.
+- **Music behind the story.** Your top song, and the top songs of your top artist, album and genre, play behind their cards, from your own copy if you have one. Otherwise they come from the sources the app already uses.
+- **Older installs count.** After a reinstall or a login the app keeps the earlier install IDs and tells the server they are yours, so Spun counts that listening too. The part before your first daily report is estimated and labelled as such.
+- **Loudness normalization.** One fixed gain per song, taken from measured loudness (the phone's measurement or the server's), replaces the old moving volume control. It switches exactly at the song boundary and never changes mid-song. Album mode gives songs of one album a shared gain. Song Volume in the player menu adds -6 to +6 dB per song. YouTube's loudness figure turns loud songs down before they have been measured.
+
+### Changed
+
+- **Smaller APK.** The player builds only audio renderers, and the OkHttp public-suffix list and PostHog's unused Session Replay and Surveys code are left out.
+- **Player close.** Closing fades the solid backdrop into frosted glass, so the mini player no longer pops in after a solid block.
+
+### Fixed
+
+- **Wrong version of a song.** The backend now gets every credited artist, not only the first, and the video ranking skips instrumental, flute, piano and other alternate versions the request did not ask for. Haule Haule used to come back as the flute version.
+- **Album gain on the first song.** A song started from an album page now shares the album's gain from its first note.
+
 ## [3.2.4-stable] - 2026-11-26
 
 Android. Changes since 3.2.3-stable, from 2026-11-23.
