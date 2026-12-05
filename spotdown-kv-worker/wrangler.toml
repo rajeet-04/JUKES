@@ -52,8 +52,10 @@ new_sqlite_classes = ["HandBox"]
 tag = "v3"
 new_sqlite_classes = ["ConnectHub"]
 
+# Daily sweep, plus the Wrapped precompute: every 5 min, 19:00-22:55 UTC (00:30-04:25 IST), December only.
+# The first must match DAILY_CRON in src/index.ts.
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 3 * * *", "*/5 19-22 * 12 *"]
 
 # id omitted: wrangler provisions the namespace on first deploy
 [[kv_namespaces]]

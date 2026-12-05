@@ -6,7 +6,17 @@ How listening gets from the phone to a Wrapped, and how to deploy the Worker sid
 
 1. **Phone, while playing.** The playback service uses `PlayLog` (`services/PlayLog.kt`) to time listening while audio is playing, including when the UI is closed. Each `play_events` row stores a song snapshot, a playback source, and the identity at the start of the listen. That identity is the account email or the anonymous install ID.
 2. **Phone, once a local day has closed.** `DailyReportUploader` (`analytics/DailyReport.kt`) sends `daily_listening_report` events directly to PostHog (`POSTHOG_HOST/batch/`) on app open. Each batch freezes its row IDs before sending and uses those same IDs to generate its UUID on retry. After PostHog acknowledges it, the uploader deletes the reported rows before clearing the batch record. Late listens get a separate batch.
-3. **Worker, on request.** `GET /account/wrapped?year=` (`src/wrapped.ts`) queries the account's current PostHog person plus any claimed install IDs (see below), aggregates reports in HogQL, estimates the part of the year before the first report from `song_played`, and adds artist and album names, artwork URLs (`image`, about 300 px) and genres from Spotify. The current year's D1 snapshot refreshes after six hours, or after one hour for an empty result. A past year refreshes after rollover and can become final after two weeks.
+3. **Worker, on request.** `GET /account/wrapped?year=` (`src/wrapped.ts`) queries the account's current PostHog person plus any claimed install IDs (see below), aggregates reports in HogQL, estimates the part of the year before the first report from `song_played`, and adds artist and album names, artwork URLs (`image`, about 300 px) and genres from Spotify. A past year refreshes after rollover and can become final after two weeks. The current year is cached as below.
+
+## Cache and nightly precompute
+
+A cold compute takes 25–30 s (nine PostHog queries in a row), so the app never waits for one if any snapshot exists:
+
+- **Nightly.** A December-only cron (`*/5 19-22 * 12 *`, 00:30–04:25 IST) refreshes one account per run: a random account whose snapshot is missing or older than 20 hours. One per run stays under the free plan's 50 outside requests per invocation (one account needs about 22). 48 runs a night cover about 48 accounts; move to more runs or a Queue past that.
+- **On open.** A snapshot younger than six hours (one hour if empty) is served as is. An older one is served at once with `"stale": true`. The app then calls `?refresh=1` in the background (170 s timeout), which recomputes and replaces the snapshot. The fresh report takes over in place only while the story's opener is up (it shows no numbers); otherwise the app keeps it for the next open. `refresh=1` on a copy younger than ten minutes returns the copy.
+- **No snapshot.** Only then does the request wait for the compute (the loading screen).
+
+New data reaches PostHog once a day per device (the closed day's report, on the next app open), so a delta added to the cached copy would save little and cannot be exact: distinct songs and the top lists need the whole year's counts, and late uploads land on old dates.
 4. **Delete account.** `/account/delete` also clears the cache and the claims, and deletes the person and their events in PostHog (best effort). Events under claimed install IDs have no person, so PostHog keeps them until retention removes them; the Worker can no longer read them for anyone.
 
 The phone never holds a PostHog read key; the personal key lives only in the Worker.

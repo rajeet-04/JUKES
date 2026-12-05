@@ -36,6 +36,8 @@ data class WrappedReport(
     @SerialName("by_source_minutes") val bySource: Map<String, Int> = emptyMap(),
     /** First measured local date; everything before it is estimated. Null when the whole year is measured. */
     @SerialName("estimated_before") val estimatedBefore: String? = null,
+    /** The Worker served its stored copy without recounting; WrappedApi then asks for a fresh one in the background. */
+    val stale: Boolean = false,
 )
 
 @Serializable

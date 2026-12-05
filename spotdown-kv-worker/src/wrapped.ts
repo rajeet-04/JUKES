@@ -14,6 +14,10 @@ const EVENT = 'daily_listening_report';
 const MIN_YEAR = 2026;
 const FRESH_MS = 6 * 3600_000;
 const EMPTY_FRESH_MS = 3600_000;
+/** A refresh the app asks for is skipped if the copy is younger than this, so retries cannot hammer PostHog. */
+const MIN_REFRESH_MS = 10 * 60_000;
+/** The nightly precompute redoes a snapshot once it is this old: about once a night, wherever in the window it ran. */
+const NIGHTLY_AGE_MS = 20 * 3600_000;
 /** Days of a closed year still arrive after it ends (the app uploads a day only once it is over, and on its next open). */
 const YEAR_SETTLE_MS = 14 * 86_400_000;
 
@@ -398,6 +402,41 @@ async function compute(env: Env, userId: string, email: string, year: number, no
 
 const err = (error: string, status: number) => Response.json({ error }, { status });
 
+type Row = { body: string; computed_at: number };
+const loadRow = (env: Env, userId: string, year: number) =>
+    env.DB.prepare('SELECT body, computed_at FROM wrapped_cache WHERE user_id = ? AND year = ?').bind(userId, year).first<Row>();
+
+/**
+ * Computes the year again and stores it, replacing only [row] (the copy this caller read), so concurrent refreshes
+ * cannot regress it. Returns the report to serve, null when PostHog failed, or 'gone' when the account was deleted.
+ */
+async function refresh(env: Env, userId: string, email: string, year: number, now: number, row: Row | null): Promise<Wrapped | 'gone' | null> {
+    const cached = row ? decodeSnapshot(row.body) : null;
+    const snapshot = await compute(env, userId, email, year, now);
+    if (!snapshot) return null;
+    if (year < new Date(now).getUTCFullYear() && cached && lostCoverage(cached, snapshot)) return cached.report;
+    // The insert also requires the user to still exist: an account deleted while this was waiting on PostHog must
+    // not get its cache row back (wrapped_cache has no foreign key).
+    const result = await env.DB.prepare(`INSERT INTO wrapped_cache (user_id, year, body, computed_at)
+        SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)
+        ON CONFLICT (user_id, year) DO UPDATE
+        SET body = excluded.body, computed_at = excluded.computed_at
+        WHERE wrapped_cache.computed_at = ? AND wrapped_cache.body = ?`)
+        .bind(userId, year, JSON.stringify(snapshot), now, userId, row?.computed_at ?? null, row?.body ?? null).run();
+    if (!result.meta.changes) {
+        const winner = await loadRow(env, userId, year);
+        if (winner) return decodeSnapshot(winner.body).report;
+        const still = await env.DB.prepare('SELECT 1 AS ok FROM users WHERE id = ?').bind(userId).first();
+        if (!still) return 'gone';
+    }
+    return snapshot.report;
+}
+
+/**
+ * `GET /account/wrapped?year=[&refresh=1]`. The current year is served from the snapshot straight away; a copy older
+ * than FRESH_MS comes back with `stale: true`, and the app then asks again with `refresh=1` in the background, which
+ * computes and replaces the snapshot. Only an account without any snapshot waits for a compute.
+ */
 export async function wrapped(request: Request, env: Env): Promise<Response> {
     if (request.headers.get('X-App-Secret') !== env.APP_SECRET) return err('Unauthorized', 401);
     const me = await authed(request, env);
@@ -406,46 +445,55 @@ export async function wrapped(request: Request, env: Env): Promise<Response> {
 
     const now = Date.now();
     const thisYear = new Date(now).getUTCFullYear();
-    const asked = new URL(request.url).searchParams.get('year');
+    const params = new URL(request.url).searchParams;
+    const asked = params.get('year');
     const year = asked === null ? thisYear : Number(asked);
     if (!Number.isInteger(year) || year < MIN_YEAR || year > thisYear) return err('Bad year', 400);
+    const wantsRefresh = params.get('refresh') === '1';
 
     const user = await env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(me.userId).first<{ email: string }>();
     if (!user) return err('Logged out. Log in again.', 401);
 
-    const load = () => env.DB.prepare('SELECT body, computed_at FROM wrapped_cache WHERE user_id = ? AND year = ?')
-        .bind(me.userId, year).first<{ body: string; computed_at: number }>();
-    const row = await load();
+    const row = await loadRow(env, me.userId, year);
     const cached = row ? decodeSnapshot(row.body) : null;
     const closed = year < thisYear;
     if (row && cached) {
+        const age = now - row.computed_at;
         const settled = closed && isFinal(year, row.computed_at);
         const beforeClose = closed && row.computed_at < Date.UTC(year + 1, 0, 1);
-        if (settled || (!beforeClose && now - row.computed_at < (cached.report.plays ? FRESH_MS : EMPTY_FRESH_MS))) {
+        if (settled || (!beforeClose && age < (cached.report.plays ? FRESH_MS : EMPTY_FRESH_MS))) {
             return Response.json(cached.report);
+        }
+        if (!closed) {
+            if (!wantsRefresh) return Response.json({ ...cached.report, stale: true });
+            if (age < MIN_REFRESH_MS) return Response.json(cached.report);
         }
     }
     if (now >= retentionCutoff(year)) {
         return cached ? Response.json(cached.report) : err('The source data for this year has expired.', 410);
     }
 
-    const snapshot = await compute(env, me.userId, user.email, year, now);
-    if (!snapshot) return cached ? Response.json(cached.report) : err('Could not read your listening right now. Try again later.', 502);
-    if (closed && cached && lostCoverage(cached, snapshot)) return Response.json(cached.report);
-    // Only replace the snapshot we compared against, so concurrent refreshes cannot regress it. The insert also
-    // requires the user to still exist: an account deleted while this request was waiting on PostHog must not get
-    // its cache row back (wrapped_cache has no foreign key).
-    const result = await env.DB.prepare(`INSERT INTO wrapped_cache (user_id, year, body, computed_at)
-        SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)
-        ON CONFLICT (user_id, year) DO UPDATE
-        SET body = excluded.body, computed_at = excluded.computed_at
-        WHERE wrapped_cache.computed_at = ? AND wrapped_cache.body = ?`)
-        .bind(me.userId, year, JSON.stringify(snapshot), now, me.userId, row?.computed_at ?? null, row?.body ?? null).run();
-    if (!result.meta.changes) {
-        const winner = await load();
-        if (winner) return Response.json(decodeSnapshot(winner.body).report);
-        const still = await env.DB.prepare('SELECT 1 AS ok FROM users WHERE id = ?').bind(me.userId).first();
-        if (!still) return err('Logged out. Log in again.', 401);
-    }
-    return Response.json(snapshot.report);
+    const fresh = await refresh(env, me.userId, user.email, year, now, row);
+    if (fresh === 'gone') return err('Logged out. Log in again.', 401);
+    if (!fresh) return cached ? Response.json(cached.report) : err('Could not read your listening right now. Try again later.', 502);
+    return Response.json(fresh);
+}
+
+/**
+ * Cron, December nights only: refreshes the snapshot of one account whose copy is missing or older than
+ * NIGHTLY_AGE_MS. One per run keeps a run inside the free plan's 50 outside requests (about 22 per account); the
+ * pick is random so an account that keeps failing cannot hold up the rest.
+ */
+export async function precompute(env: Env, now = Date.now()): Promise<void> {
+    const day = new Date(now);
+    if (!posthogReady(env) || day.getUTCMonth() !== 11) return;
+    const year = day.getUTCFullYear();
+    const due = await env.DB.prepare(`SELECT u.id, u.email, c.body, c.computed_at FROM users u
+        LEFT JOIN wrapped_cache c ON c.user_id = u.id AND c.year = ?
+        WHERE c.computed_at IS NULL OR c.computed_at < ? ORDER BY RANDOM() LIMIT 1`)
+        .bind(year, now - NIGHTLY_AGE_MS).first<{ id: string; email: string; body: string | null; computed_at: number | null }>();
+    if (!due) return;
+    const row = due.body != null && due.computed_at != null ? { body: due.body, computed_at: due.computed_at } : null;
+    const out = await refresh(env, due.id, due.email, year, now, row);
+    console.log(`wrapped precompute: ${out && out !== 'gone' ? 'stored' : 'failed'} after ${Date.now() - now} ms`);
 }

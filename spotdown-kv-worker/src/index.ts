@@ -3,7 +3,7 @@ export { HandBox } from './hand';
 export { ConnectHub } from './connect';
 import { createCrash } from './crash';
 import { account, authed } from './account';
-import { wrapped } from './wrapped';
+import { precompute, wrapped } from './wrapped';
 import { spotifyToken } from './spotify';
 import { createReport, REPORT_KEEP_MS } from './report';
 
@@ -104,9 +104,13 @@ async function jamLanding(env: Env, code: string): Promise<Response> {
         { status: info.exists ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
+/** Must match the daily trigger in wrangler.toml; every other trigger is the Wrapped precompute. */
+const DAILY_CRON = '17 3 * * *';
+
 // ponytail: concurrent cold requests may each refresh once; harmless, add a Durable Object if it ever matters
 export default {
-    async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    async scheduled(event: ScheduledController, env: Env): Promise<void> {
+        if (event.cron !== DAILY_CRON) return precompute(env); // the December-night Wrapped trigger
         await env.DB.prepare('DELETE FROM shares WHERE expires_at < ?').bind(Date.now()).run();
         await env.DB.prepare('DELETE FROM reports WHERE created_at < ?').bind(Date.now() - REPORT_KEEP_MS).run();
     },

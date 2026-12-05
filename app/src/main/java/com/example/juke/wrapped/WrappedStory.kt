@@ -96,6 +96,7 @@ private fun durationOf(card: Card) = when (card) {
 private fun WrappedStory(year: Int, onClose: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var load by remember { mutableStateOf<Load>(Load.Loading) }
+    var onOpener by remember { mutableStateOf(true) }
     LaunchedEffect(attempt) {
         load = Load.Loading
         load = when (val r = WrappedApi.load(year)) {
@@ -103,17 +104,21 @@ private fun WrappedStory(year: Int, onClose: () -> Unit) {
             is WrappedApi.Result.Failed -> Load.Failed(r.message, r.canRetry)
         }
     }
+    // A background recount swaps in only while the opener (which shows no numbers) is up; later it waits for the next open.
+    LaunchedEffect(Unit) {
+        WrappedApi.fresh.collect { r -> if (r.year == year && onOpener && load is Load.Ready) load = Load.Ready(r) }
+    }
     Box(Modifier.fillMaxSize().background(W.Ink)) {
         when (val l = load) {
             Load.Loading -> Waiting(year, onClose)
             is Load.Failed -> Problem(l.message, l.canRetry, onRetry = { attempt++ }, onClose = onClose)
-            is Load.Ready -> Story(l.report, onClose)
+            is Load.Ready -> Story(l.report, onClose, onPage = { onOpener = it == 0 })
         }
     }
 }
 
 @Composable
-private fun Story(r: WrappedReport, onClose: () -> Unit) {
+private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) {
     val cards = remember(r) { cardsFor(r) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var held by remember { mutableStateOf(false) }
@@ -123,6 +128,7 @@ private fun Story(r: WrappedReport, onClose: () -> Unit) {
     val still = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 
     fun go(to: Int) { page = to.coerceIn(0, last) }
+    LaunchedEffect(page) { onPage(page) }
     BackHandler(enabled = page > 0) { go(page - 1) }
 
     // One progress value per card; previous cards read as full, later ones as empty.

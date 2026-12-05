@@ -2,7 +2,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { account } from './account';
-import { wrapped } from './wrapped';
+import { precompute, wrapped } from './wrapped';
 
 function fakeEnv(extra: Record<string, unknown> = {}) {
     const db = new Database(':memory:');
@@ -150,9 +150,62 @@ test('a PostHog failure is a 502, or the old answer when there is one', async ()
     expect((await get(env, t)).status).toBe(502);
     const year = new Date().getUTCFullYear();
     await env.DB.prepare('INSERT INTO wrapped_cache (user_id, year, body, computed_at) SELECT id, ?, ?, 0 FROM users').bind(year, JSON.stringify({ plays: 9 })).run();
-    const res = await get(env, t);
+    const res = await get(env, t, '?refresh=1');
     expect(res.status).toBe(200);
     expect((await res.json() as any).plays).toBe(9);
+});
+
+test('a stale snapshot is served at once and flagged; refresh=1 replaces it', async () => {
+    const env = fakeEnv(configured);
+    const t = await login(env);
+    const sent = stubPostHog();
+    const now = Date.now();
+    await env.DB.prepare('INSERT INTO wrapped_cache (user_id, year, body, computed_at) SELECT id, ?, ?, ? FROM users')
+        .bind(new Date(now).getUTCFullYear(), JSON.stringify({ report: { plays: 2 } }), now - 7 * 3600_000).run();
+    const old = await (await get(env, t)).json() as any;
+    expect(old).toEqual({ plays: 2, stale: true });
+    expect(sent.length).toBe(0); // no PostHog query on the way to the screen
+
+    const fresh = await (await get(env, t, '?refresh=1')).json() as any;
+    expect(fresh.plays).toBe(5);
+    expect(fresh.stale).toBeUndefined();
+    expect(sent.length).toBe(9);
+    const again = await (await get(env, t)).json() as any;
+    expect(again.plays).toBe(5); // the replaced snapshot, now fresh
+    expect(again.stale).toBeUndefined();
+});
+
+test('refresh=1 does not recompute a copy made minutes ago', async () => {
+    const env = fakeEnv(configured);
+    const t = await login(env);
+    const sent = stubPostHog();
+    const now = Date.now();
+    // empty snapshots go stale after an hour; this one is two minutes old, so it is still fresh
+    await env.DB.prepare('INSERT INTO wrapped_cache (user_id, year, body, computed_at) SELECT id, ?, ?, ? FROM users')
+        .bind(new Date(now).getUTCFullYear(), JSON.stringify({ report: { plays: 0 } }), now - 2 * 60_000).run();
+    expect((await (await get(env, t, '?refresh=1')).json() as any).plays).toBe(0);
+    expect(sent.length).toBe(0);
+});
+
+test('the December precompute fills one due account per run, and only in December', async () => {
+    const env = fakeEnv(configured);
+    await login(env);
+    const sent = stubPostHog();
+    const nov = Date.UTC(2026, 10, 30, 20);
+    await precompute(env, nov);
+    expect(sent.length).toBe(0);
+
+    const dec = Date.UTC(2026, 11, 6, 20);
+    await precompute(env, dec);
+    expect(sent.length).toBe(9);
+    const row = await env.DB.prepare('SELECT year, computed_at FROM wrapped_cache').first() as any;
+    expect(row).toEqual({ year: 2026, computed_at: dec });
+
+    await precompute(env, dec + 3600_000); // done tonight: nothing due
+    expect(sent.length).toBe(9);
+    await precompute(env, dec + 24 * 3600_000); // the next night redoes it
+    expect(sent.length).toBe(18);
+    expect((await env.DB.prepare('SELECT computed_at FROM wrapped_cache').first() as any).computed_at).toBe(dec + 24 * 3600_000);
 });
 
 test('a year closed only recently is refreshed, then frozen once late uploads have settled', async () => {

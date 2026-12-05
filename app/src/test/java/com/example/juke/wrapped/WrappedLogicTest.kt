@@ -39,13 +39,15 @@ class WrappedLogicTest {
                "top_artists":[{"id":"ar1","name":"Artist One","minutes":30,"image":"ar1-320"},{"id":"ar9","name":null,"minutes":1}],
                "top_albums":[],"top_genres":[{"genre":"pop","minutes":30}],
                "by_hour_minutes":[0,0,0,0,0,0,0,0,0,30,0,0,0,0,0,0,0,0,0,0,10,0,0,0],"by_weekday_minutes":[0,0,0,0,0,0,40],
-               "by_source_minutes":{"playlist":10},"estimated_before":"2026-11-23","unknown_future_field":true}"""
+               "by_source_minutes":{"playlist":10},"estimated_before":"2026-11-23","stale":true,"unknown_future_field":true}"""
         )
         assertEquals(19, r.plays)
         assertEquals("al-300", r.topSongs[0].image)
         assertNull(r.topArtists[1].name)
         assertTrue(r.activeDates.isEmpty()) // field missing in snapshots cached before it existed
         assertEquals("2026-11-23", r.estimatedBefore)
+        assertTrue(r.stale)
+        assertFalse(WrappedReport(year = 2026).stale) // fresh answers carry no flag
     }
 
     @Test fun `a year without listening is the empty card alone`() {
