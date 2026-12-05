@@ -20,7 +20,7 @@ const queryBackoff = new Map<string, number>();
  * ponytail: PostHog suggests saved Endpoints for backend code; this one function is the only caller of /query/,
  * so switching is a one-function change.
  */
-export async function hogql(env: Env, query: string): Promise<unknown[][] | null> {
+export async function hogql(env: Env, query: string, retries = 1): Promise<unknown[][] | null> {
     const project = `${env.POSTHOG_API_HOST}/${env.POSTHOG_PROJECT_ID}`;
     if ((queryBackoff.get(project) ?? 0) > Date.now()) return null;
     queryBackoff.delete(project);
@@ -36,7 +36,8 @@ export async function hogql(env: Env, query: string): Promise<unknown[][] | null
         }
         if (!res.ok) {
             console.warn(`hogql failed: HTTP ${res.status} after ${Date.now() - started} ms: ${(await res.text()).slice(0, 300)}`);
-            return null;
+            // A 5xx (PostHog's 504 on a cold query) usually passes: try once more. Never after a 429.
+            return res.status >= 500 && retries > 0 ? hogql(env, query, retries - 1) : null;
         }
         const { results } = await res.json<{ results?: unknown[][] }>();
         return results ?? [];

@@ -168,4 +168,17 @@ class WrappedLogicTest {
         assertEquals(0L, clipStartMs(35))
         assertEquals(15_000L, clipStartMs(45)) // the 30 s window still fits
     }
+
+    @Test fun `milestones are reached at their mark and the next one is above`() {
+        assertEquals("Sound Explorer", reached(SongMilestones, 4965)?.name)
+        assertEquals(Milestone(5_000, "Walking Jukebox"), nextMilestone(SongMilestones, 4965))
+        assertEquals("Walking Jukebox", reached(SongMilestones, 5_000)?.name) // exactly on the mark counts
+        assertNull(reached(SongMilestones, 99))
+        assertEquals("Headphones On", reached(MinuteMilestones, 43_403)?.name)
+        assertEquals("Soundtracked", nextMilestone(MinuteMilestones, 43_403)?.name)
+        assertNull(nextMilestone(MinuteMilestones, 250_000)) // past the top
+        val names = (SongMilestones + MinuteMilestones).map { it.name }
+        assertEquals(names.size, names.toSet().size) // every tag is unique
+        assertTrue(SongMilestones.zipWithNext().all { (a, b) -> a.at < b.at } && MinuteMilestones.zipWithNext().all { (a, b) -> a.at < b.at })
+    }
 }

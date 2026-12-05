@@ -289,7 +289,9 @@ const refOf = (s: PoolSong): SongRef => ({ title: s.title, artist: s.artist, ...
 
 /**
  * The song the app plays behind each top artist, album and genre: the most played song in [pool] by that artist
- * (matched by name, so it runs after addNames), on that album, or by the highest top artist with that genre.
+ * (matched by name, so it runs after addNames), on that album, or by any artist tagged with that genre. [genres] is
+ * keyed by lowercase artist name. Each genre gets a song no higher genre has, when there is one, so tapping
+ * through the genres plays something different each time.
  */
 export function addSongs(w: Wrapped, pool: PoolSong[], genres: Map<string, string[]>): void {
     for (const a of w.top_artists) {
@@ -301,9 +303,11 @@ export function addSongs(w: Wrapped, pool: PoolSong[], genres: Map<string, strin
         const hit = al.id ? pool.find(s => s.album_id === al.id) : undefined;
         if (hit) al.song = refOf(hit);
     }
+    const taken = new Set<string>();
     for (const g of w.top_genres) {
-        const by = w.top_artists.find(a => a.song && a.id && genres.get(a.id)?.includes(g.genre));
-        if (by?.song) g.song = by.song;
+        const fits = pool.filter(s => artistsOf(s.artist).some(n => genres.get(n)?.includes(g.genre)));
+        const hit = fits.find(s => !taken.has(s.song_key)) ?? fits[0];
+        if (hit) { g.song = refOf(hit); taken.add(hit.song_key); }
     }
 }
 
@@ -345,9 +349,11 @@ async function addNames(env: Env, w: Wrapped): Promise<Map<string, string[]>> {
         albumIds.length ? get<{ albums: ({ id: string; name: string; images?: SpotifyImage[] } | null)[] }>(`/albums?ids=${albumIds.join(',')}`) : null,
     ]);
     const genres = new Map<string, string[]>();
+    const byName = new Map<string, string[]>(); // every fetched artist, not only the top 5: for the genre songs
     for (const a of artists?.artists ?? []) {
         if (!a) continue;
         genres.set(a.id, a.genres ?? []);
+        byName.set(a.name.trim().toLowerCase(), a.genres ?? []);
         for (const row of w.top_artists) if (row.id === a.id) { row.name = a.name; row.image = pickImage(a.images); }
     }
     for (const a of albums?.albums ?? []) {
@@ -362,6 +368,7 @@ async function addNames(env: Env, w: Wrapped): Promise<Map<string, string[]>> {
         const hit = found?.artists?.items?.[0];
         if (hit && hit.name.trim().toLowerCase() === row.name!.trim().toLowerCase()) {
             row.id = hit.id; row.image ??= pickImage(hit.images); genres.set(hit.id, hit.genres ?? []);
+            byName.set(hit.name.trim().toLowerCase(), hit.genres ?? []);
         }
     }), ...w.top_songs.filter(t => !t.image && t.title).map(async t => {
         const q = `track:${t.title} artist:${t.artist.split(',')[0]}`;
@@ -372,7 +379,7 @@ async function addNames(env: Env, w: Wrapped): Promise<Map<string, string[]>> {
     const genreMinutes: Record<string, number> = {};
     for (const row of w.top_artists) for (const g of (row.id && genres.get(row.id)) || []) genreMinutes[g] = (genreMinutes[g] ?? 0) + row.minutes;
     w.top_genres = Object.entries(genreMinutes).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([genre, m]) => ({ genre, minutes: m }));
-    return genres;
+    return byName;
 }
 
 type Coverage = Record<string, { plays: number; ms: number }>;
@@ -404,9 +411,9 @@ async function compute(env: Env, userId: string, email: string, year: number, no
     // One at a time: PostHog limits how many queries a personal key may run at once, and this is cached.
     const runAll = async (list: string[]) => {
         const out: unknown[][][] = [];
-        for (const sql of list) {
+        for (const [i, sql] of list.entries()) {
             const rows = await hogql(env, sql);
-            if (!rows) return null;
+            if (!rows) { console.warn(`wrapped: query ${i + 1} of ${list.length} failed`); return null; }
             out.push(rows);
         }
         return out;

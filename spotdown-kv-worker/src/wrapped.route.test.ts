@@ -340,3 +340,20 @@ test('a year with no reports at all is estimated end to end in UTC', async () =>
     expect(w.skip_rate).toBe(0);
     expect(w.estimated_before).toBe('2027-01-01');
 });
+
+test('a PostHog 504 is retried once, so one slow query does not fail the whole count', async () => {
+    const env = fakeEnv(configured);
+    const t = await login(env);
+    const sent = stubPostHog();
+    const inner = globalThis.fetch;
+    let timeouts = 0;
+    globalThis.fetch = (async (url: any, init: any) => {
+        if (String(url).startsWith('https://ph/') && timeouts === 0) { timeouts++; return new Response('error code: 504', { status: 504 }); }
+        return inner(url, init);
+    }) as any;
+    const res = await get(env, t);
+    expect(res.status).toBe(200);
+    expect((await res.json() as any).plays).toBe(5);
+    expect(timeouts).toBe(1);
+    expect(sent.length).toBe(9); // the retried query, then the other eight
+});

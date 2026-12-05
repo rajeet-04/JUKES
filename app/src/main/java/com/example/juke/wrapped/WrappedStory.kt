@@ -140,14 +140,20 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
 
     val hasMusic = remember(r) { soundtrack(r).isNotEmpty() }
     var muted by remember { mutableStateOf(loadMuted(context)) }
-    if (hasMusic) Soundtrack(r, page, muted)
+    val plan = remember(r) { soundPlan(r) }
+    // A genre tapped on the genres card: (that page, its song). It plays on until the story reaches a new song.
+    var picked by remember(r) { mutableStateOf<Pair<Int, SongRef>?>(null) }
+    val chosen = picked?.takeIf { plan.getOrNull(it.first) == plan.getOrNull(page) }?.second
+    val playing = chosen ?: plan.getOrNull(page)
+    val exploring = picked?.first == page // after a tap the card waits, so the other genres can be tried
+    if (hasMusic) Soundtrack(r, page, muted, chosen)
     BackHandler(enabled = page > 0) { go(page - 1) }
 
     // One progress value per card; previous cards read as full, later ones as empty.
     val progress = remember(page) { Animatable(0f) }
-    LaunchedEffect(page, held) {
+    LaunchedEffect(page, held, exploring) {
         if (page == last) progress.snapTo(1f) // the last card stays; its segment reads as reached
-        if (held || card == Card.Empty || page == last) return@LaunchedEffect
+        if (held || exploring || card == Card.Empty || page == last) return@LaunchedEffect
         val left = ((1f - progress.value) * durationOf(card)).toInt()
         progress.animateTo(1f, tween(left, easing = LinearEasing))
         go(page + 1)
@@ -185,6 +191,8 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
                                 close = onClose,
                                 restart = { go(0) },
                                 howCounted = { go(cards.indexOf(Card.HowCounted)) },
+                                playing = playing.takeIf { hasMusic && !muted },
+                                play = if (hasMusic && !muted) { song -> picked = shown to song } else null,
                             ),
                             modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 28.dp),
                         )
@@ -195,7 +203,15 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
     }
 }
 
-internal class CardActions(val close: () -> Unit, val restart: () -> Unit, val howCounted: () -> Unit)
+internal class CardActions(
+    val close: () -> Unit,
+    val restart: () -> Unit,
+    val howCounted: () -> Unit,
+    /** The song heard now, when the music is on. */
+    val playing: SongRef? = null,
+    /** Plays a song the user picked (a genre), or null when the music is off. */
+    val play: ((SongRef) -> Unit)? = null,
+)
 
 @Composable
 private fun Segments(count: Int, page: Int, progress: () -> Float) {

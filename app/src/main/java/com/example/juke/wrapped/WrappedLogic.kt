@@ -261,3 +261,28 @@ fun clipStartMs(durationSec: Int): Long {
     val total = durationSec * 1000L
     return if (total <= 40_000) 0 else minOf(total / 3, total - 30_000)
 }
+
+/* ---- Milestones ---- */
+
+/** A named mark on the way up a count: passed as the number rolls, shown as a badge. */
+data class Milestone(val at: Int, val name: String)
+
+/** Different songs played; the last one is the top. */
+val SongMilestones = listOf(
+    Milestone(100, "Opening Act"), Milestone(250, "Track Hopper"), Milestone(500, "Crate Digger"),
+    Milestone(1_000, "Deep Cuts"), Milestone(2_000, "Rabbit Hole"), Milestone(3_000, "Sound Explorer"),
+    Milestone(5_000, "Walking Jukebox"), Milestone(7_500, "Archivist"), Milestone(10_000, "Living Library"),
+)
+
+/** Minutes listened; the last one is the top. */
+val MinuteMilestones = listOf(
+    Milestone(100, "Pressed Play"), Milestone(500, "Tuned In"), Milestone(1_000, "Daily Dose"),
+    Milestone(2_000, "Regular Rotation"), Milestone(5_000, "Heavy Rotation"), Milestone(10_000, "On Repeat"),
+    Milestone(20_000, "Headphones On"), Milestone(50_000, "Soundtracked"), Milestone(100_000, "Never Off"),
+)
+
+/** The highest milestone [value] has reached, or null below the first. */
+fun reached(list: List<Milestone>, value: Int): Milestone? = list.lastOrNull { value >= it.at }
+
+/** The next milestone above [value], or null at the top. */
+fun nextMilestone(list: List<Milestone>, value: Int): Milestone? = list.firstOrNull { value < it.at }

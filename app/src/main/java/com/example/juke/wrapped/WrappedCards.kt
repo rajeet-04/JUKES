@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -93,7 +94,7 @@ internal fun CardBody(card: Card, r: WrappedReport, clock: Clock, actions: CardA
             Card.TopSongs -> TopSongs(r, clock, accent)
             Card.TopArtists -> TopArtists(r, clock, accent)
             Card.TopAlbums -> TopAlbums(r, clock, accent)
-            Card.Sound -> Sound(r, clock, accent)
+            Card.Sound -> Sound(r, clock, accent, actions)
             Card.Days -> Days(r, clock, accent)
             Card.When -> When(r, clock, accent)
             Card.Sources -> Sources(r, clock, accent)
@@ -142,7 +143,7 @@ private fun androidx.compose.foundation.layout.RowScope.Fill2() = Spacer(Modifie
 @Composable
 private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
     Txt("You pressed play and kept going.", 26.sp, weight = FontWeight.Bold, line = 1.2f,
-        modifier = Modifier.padding(top = 56.dp).widthIn(max = 300.dp).rise(c))
+        modifier = Modifier.padding(top = 40.dp).widthIn(max = 300.dp).rise(c))
     Column(
         Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).clip(RoundedCornerShape(22.dp)).background(W.Panel)
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 18.dp)
@@ -154,6 +155,9 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
             ds.forEachIndexed { i, d -> Wheel(d, spins = i, clock = c, accent = accent, modifier = Modifier.weight(1f)) }
         }
     }
+    // Climbs with the wheels: same start, done when the last (fastest-spinning) wheel lands.
+    val wheelsMs = remember(r.minutes) { 1200 + (digits(r.minutes).size - 1) * 150 }
+    MilestoneBadge(MinuteMilestones, r.minutes, "minutes", c, 300, wheelsMs, accent, Modifier.padding(top = 18.dp))
     val hours = (r.minutes / 60.0).roundToInt()
     Txt(buildAnnotatedString {
         append("That's about "); withStyle(Bold) { append("${count(hours)} hours") }
@@ -193,10 +197,14 @@ private fun Wheel(digit: Int, spins: Int, clock: Clock, accent: Color, modifier:
 @Composable
 private fun ColumnScope.Songs(r: WrappedReport, c: Clock, accent: Color) {
     Kicker("You played", c, top = 40)
-    FitTxt(count(r.distinctSongs), 112.sp, style = W.Narrow, color = accent, line = 0.95f, modifier = Modifier.padding(top = 6.dp).pop(c, 150))
+    Ticker(
+        r.distinctSongs, c, delayMs = 150, durMs = 2200, fontSize = 112.sp, color = accent,
+        modifier = Modifier.padding(top = 6.dp).pop(c, 150).semantics { contentDescription = "${count(r.distinctSongs)} different songs" },
+    )
     Txt("different songs", 30.sp, style = W.Wide, line = 1f, modifier = Modifier.rise(c, 300))
+    MilestoneBadge(SongMilestones, r.distinctSongs, "songs", c, 150, 2200, accent, Modifier.padding(top = 18.dp))
     Row(
-        Modifier.padding(top = 40.dp).fillMaxWidth().rise(c, 500).drawWithCache {
+        Modifier.padding(top = 28.dp).fillMaxWidth().rise(c, 500).drawWithCache {
             onDrawBehind { drawLine(W.Rule, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
         }.padding(top = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -365,19 +373,33 @@ private fun ColumnScope.TopAlbums(r: WrappedReport, c: Clock, accent: Color) {
 /* ---- 8 Genres, or the colours of the top artists when no genres came back ---- */
 
 @Composable
-private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color) {
+private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
     if (r.topGenres.isNotEmpty()) {
         Kicker("Your sound, by genre", c)
+        val genres = r.topGenres.take(5)
+        val play = actions.play.takeIf { genres.any { it.song != null } }
+        // The genre whose song is playing is lit; with no music, the top one.
+        val lit = genres.indexOfFirst { it.song != null && it.song == actions.playing }.takeIf { it >= 0 } ?: 0
+        if (play != null) Txt("Tap a genre to hear it", 13.sp, color = W.Muted, modifier = Modifier.padding(top = 6.dp).rise(c, 700))
         Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val sizes = listOf(58, 44, 36, 30, 25)
-            r.topGenres.take(5).forEachIndexed { i, g ->
+            genres.forEachIndexed { i, g ->
+                val song = g.song
                 FitTxt(
                     genreName(g.genre), sizes[i].sp, style = W.Medium, line = 1f,
-                    color = if (i == 0) accent else W.Paper.copy(alpha = 0.92f - i * 0.13f),
-                    modifier = Modifier.rise(c, 100 + i * 100),
+                    color = if (i == lit) accent else W.Paper.copy(alpha = 0.92f - i * 0.13f),
+                    modifier = Modifier.rise(c, 100 + i * 100).then(
+                        if (play != null && song != null) Modifier.clickable(role = Role.Button, onClickLabel = "Play ${genreName(g.genre)}") { play(song) }
+                        else Modifier
+                    ),
                 )
             }
         }
+        val now = genres.getOrNull(lit)?.song?.takeIf { play != null && it == actions.playing }
+        if (now != null) Txt(
+            "Playing ${now.title} · ${now.artist.substringBefore(',')}", 13.sp, color = W.Soft, maxLines = 1,
+            modifier = Modifier.padding(top = 18.dp).rise(c, 700),
+        )
     } else {
         Kicker("Your sound palette", c)
         val artists = r.topArtists.filter { it.name != null }.take(5)

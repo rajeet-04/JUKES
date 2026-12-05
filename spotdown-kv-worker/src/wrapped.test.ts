@@ -110,11 +110,14 @@ test('each top artist, album and genre gets its most played song for the backgro
     const w = shape(2026, 0, { days: [], small: [], songs: [], artists: [], albums: [], distinct: [] });
     w.top_artists = [{ id: 'j', name: 'JANI', minutes: 30 }, { id: 'n', name: 'Nobody', minutes: 3 }];
     w.top_albums = [{ id: 'alB', name: 'B', minutes: 20 }];
-    w.top_genres = [{ genre: 'desi hip hop', minutes: 30 }, { genre: 'jazz', minutes: 1 }];
-    addSongs(w, pool, new Map([['j', ['desi hip hop']]]));
+    w.top_genres = [{ genre: 'desi hip hop', minutes: 30 }, { genre: 'hindi hip hop', minutes: 20 }, { genre: 'punjabi', minutes: 5 }, { genre: 'jazz', minutes: 1 }];
+    // keyed by artist name; Talwiinder isn't a top artist but was fetched with the rest
+    addSongs(w, pool, new Map([['jani', ['desi hip hop', 'hindi hip hop']], ['talwiinder', ['punjabi']]]));
     expect(w.top_artists[0].song).toEqual({ title: 'Old One', artist: 'JANI' }); // estimated minutes count too; no id
     expect(w.top_artists[1].song).toBeUndefined();
     expect(w.top_albums[0].song).toEqual({ title: 'Bad Habits', artist: 'JANI', spotify_id: 'sp2' });
     expect(w.top_genres[0].song).toEqual({ title: 'Old One', artist: 'JANI' });
-    expect(w.top_genres[1].song).toBeUndefined();
+    expect(w.top_genres[1].song).toEqual({ title: 'Bad Habits', artist: 'JANI', spotify_id: 'sp2' }); // not the one above
+    expect(w.top_genres[2].song).toEqual({ title: 'Other JANI', artist: 'JANI, Talwiinder', spotify_id: 'sp3' });
+    expect(w.top_genres[3].song).toBeUndefined();
 });

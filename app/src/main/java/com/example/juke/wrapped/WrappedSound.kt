@@ -139,12 +139,22 @@ private class Deck(val player: ExoPlayer) {
  * player pauses and resumes after Wrapped. Silent while [muted], while the app is in the background, and in calls.
  */
 @Composable
-internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean) {
+internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: SongRef? = null) {
     val context = LocalContext.current.applicationContext
     val plan = remember(r) { soundPlan(r) }
     val clips = remember(r) { mutableStateMapOf<SongRef, Clip>() }
     LaunchedEffect(r) {
         soundtrack(r).forEach { song -> launch { WrappedAudio.clipFor(context, song)?.let { clips[song] = it } } }
+    }
+    // The genres' own songs, for tapping: looked up from the card before the genres card, not at every open.
+    val soundAt = remember(r) { cardsFor(r).indexOf(Card.Sound) }
+    val nearGenres = soundAt >= 0 && page >= soundAt - 1
+    LaunchedEffect(nearGenres) {
+        if (nearGenres) r.topGenres.mapNotNull { it.song }.distinct().filter { it !in clips }
+            .forEach { song -> launch { WrappedAudio.clipFor(context, song)?.let { clips[song] = it } } }
+    }
+    LaunchedEffect(chosen) {
+        chosen?.takeIf { it !in clips }?.let { song -> WrappedAudio.clipFor(context, song)?.let { clips[song] = it } }
     }
 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -170,7 +180,7 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean) {
     decks.forEach { d -> LaunchedEffect(d) { snapshotFlow { d.volume.value }.collect { d.player.volume = it } } }
 
     val i = page.coerceIn(0, (plan.size - 1).coerceAtLeast(0))
-    val song = plan.getOrNull(i)
+    val song = chosen ?: plan.getOrNull(i)
     val clip = song?.let { clips[it] }
     val next = plan.drop(i + 1).firstOrNull { it != null && it != song }?.let { clips[it] }
     LaunchedEffect(clip, next, audible, interrupted) {
