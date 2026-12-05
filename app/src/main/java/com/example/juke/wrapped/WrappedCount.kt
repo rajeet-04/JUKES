@@ -53,6 +53,7 @@ internal class Count(val target: Int, val list: List<Milestone>, private val c: 
     /** When the count lands on [target], in card time. */
     val endMs = delayMs + stagedDuration(target, marks)
     fun value(): Float = stagedCount(target, marks, c() - delayMs)
+    fun stage(): Stage = stageAt(target, marks, c() - delayMs)
 }
 
 @Composable

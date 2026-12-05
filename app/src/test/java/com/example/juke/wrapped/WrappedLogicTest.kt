@@ -189,7 +189,7 @@ class WrappedLogicTest {
         assertEquals(7 * COUNT_RUN_MS + 6 * COUNT_HOLD_MS, stagedDuration(4_965, marks))
         assertEquals(0f, stagedCount(4_965, marks, 0f))
         assertEquals(50f, stagedCount(4_965, marks, run / 2), 0.01f) // half way through the first run
-        assertTrue(stagedCount(4_965, marks, run / 10) < 1f) // a gentle start
+        assertTrue(stagedCount(4_965, marks, run / 20) < 1f) // a gentle start
         assertEquals(100f, stagedCount(4_965, marks, run)) // lands on the mark
         assertEquals(100f, stagedCount(4_965, marks, run + hold - 1)) // and holds there
         assertTrue(stagedCount(4_965, marks, run + hold + 30) in 100f..110f) // then eases off again
@@ -198,12 +198,17 @@ class WrappedLogicTest {
         assertEquals(COUNT_RUN_MS, stagedDuration(42, marks)) // below the first milestone: a single run, no hold
     }
 
-    @Test fun `odometer wheels rest squarely on whole numbers and roll over like a real counter`() {
+    @Test fun `counter wheels roll with each run and rest squarely on whole digits`() {
         // the bug: at 43,403 the ten-thousands wheel sat a third of the way to 5
-        listOf(4, 3, 4, 0, 3).reversed().forEachIndexed { place, d -> assertEquals(d to 0f, odometer(43_403f, place)) }
-        assertEquals(9 to 0.5f, odometer(1_999.5f, 0))
-        assertEquals(9 to 0.5f, odometer(1_999.5f, 1)) // tens rolls with the ones from 9
-        assertEquals(1 to 0.5f, odometer(1_999.5f, 3)) // and so does the thousands
-        assertEquals(3 to 0f, odometer(1_234.5f, 1)) // tens stays put while the ones aren't at 9
+        val landed = Stage(20_000, 43_403, 1f)
+        listOf(3, 0, 4, 3, 4).forEachIndexed { place, d ->
+            val pos = wheelPosition(landed, place)
+            assertEquals(d, kotlin.math.floor(pos).toInt() % 10)
+            assertEquals(0f, pos - kotlin.math.floor(pos))
+        }
+        assertEquals(2.5f, wheelPosition(Stage(20_000, 30_000, 0.5f), 4)) // half way from 2 to 3
+        assertEquals(10f, wheelPosition(Stage(10_000, 20_000, 1f), 0)) // the ones spin once round, not 10,000 times
+        assertEquals(15f, wheelPosition(Stage(100, 250, 1f), 1)) // tens: 0 to 5 via a 15-digit roll (shows 15 % 10 = 5)
+        assertEquals(Stage(100, 250, 0f), stageAt(4_965, SongMilestones.map { it.at }, (COUNT_RUN_MS + COUNT_HOLD_MS).toFloat()))
     }
 }

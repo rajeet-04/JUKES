@@ -289,7 +289,7 @@ fun nextMilestone(list: List<Milestone>, value: Int): Milestone? = list.firstOrN
 
 /* ---- Staged count: runs from milestone to milestone, holding at each ---- */
 
-const val COUNT_RUN_MS = 450
+const val COUNT_RUN_MS = 550
 const val COUNT_HOLD_MS = 666
 
 /** Where a count up to [target] stops: each milestone below it, then the target itself. */
@@ -301,41 +301,40 @@ fun stagedDuration(target: Int, marks: List<Int>, runMs: Int = COUNT_RUN_MS, hol
     return n * runMs + (n - 1).coerceAtLeast(0) * holdMs
 }
 
-/** Eases in and out: starts gently, stops gently (cubic). */
-fun cushion(x: Float): Float {
-    val t = x.coerceIn(0f, 1f)
-    return if (t < 0.5f) 4 * t * t * t else 1 - (-2 * t + 2).let { it * it * it } / 2
-}
+/** Eases in and out along a sine: soft at both ends, with the speed spread evenly (no rush in the middle). */
+fun cushion(x: Float): Float = ((1 - kotlin.math.cos(Math.PI * x.coerceIn(0f, 1f))) / 2).toFloat()
 
-/**
- * The count's value [ms] after it starts: an eased run to each stop, then [holdMs] still on it, then on to the next.
- * Lands exactly on each milestone and on [target].
- */
-fun stagedCount(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Float {
-    if (ms <= 0f) return 0f
+/** The run a staged count is in: from one stop to the next, [progress] eased 0..1 (1 while holding on [to]). */
+data class Stage(val from: Int, val to: Int, val progress: Float)
+
+/** The stage [ms] after the count starts: an eased run to each stop, then [holdMs] still on it, then on to the next. */
+fun stageAt(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Stage {
+    val stops = countStops(target, marks)
     var from = 0
-    for ((i, stop) in countStops(target, marks).withIndex()) {
-        val start = i * (runMs + holdMs)
-        val into = ms - start
-        if (into < runMs) return from + (stop - from) * cushion(into / runMs)
-        if (into < runMs + holdMs) return stop.toFloat()
+    for ((i, stop) in stops.withIndex()) {
+        val into = ms - i * (runMs + holdMs)
+        if (into < runMs) return Stage(from, stop, cushion(into / runMs))
+        if (into < runMs + holdMs || i == stops.lastIndex) return Stage(from, stop, 1f)
         from = stop
     }
-    return target.toFloat()
+    return Stage(0, target, 1f)
 }
 
+/** The count's value at [ms]: lands exactly on each milestone and on [target]. */
+fun stagedCount(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Float =
+    stageAt(target, marks, ms, runMs, holdMs).let { it.from + (it.to - it.from) * it.progress }
+
 /**
- * One odometer wheel at [place] (0 = ones) for a count at [value]: its digit, and how far (0..1) it has rolled
- * toward the next. Only the ones wheel turns continuously; a higher wheel turns only while every wheel to its right
- * shows 9 and is rolling over, so on a whole number every wheel rests squarely on its digit.
+ * Where the counter wheel at [place] (0 = ones) stands during [s]: it rolls from its digit in the run's start number
+ * to its digit in the end number, in step with the run, and rests squarely on whole digits at every stop. A wheel
+ * that would pass more than 20 digits in one run turns once round and lands instead, so it reads as a spin, not a
+ * flicker. The digit shown is floor(position) mod 10; the fraction is how far it has rolled to the next.
  */
-fun odometer(value: Float, place: Int): Pair<Int, Float> {
-    val v = value.coerceAtLeast(0f)
-    val whole = kotlin.math.floor(v).toLong()
-    val frac = v - whole
+fun wheelPosition(s: Stage, place: Int): Float {
     var unit = 1L
     repeat(place) { unit *= 10 }
-    val digit = ((whole / unit) % 10).toInt()
-    val rolling = place == 0 || whole % unit == unit - 1 // everything to the right is 9
-    return digit to if (rolling) frac else 0f
+    val a = s.from / unit
+    val b = s.to / unit
+    val travel = if (b - a <= 20) b - a else 10 + (b - a) % 10
+    return (a % 10) + travel * s.progress
 }

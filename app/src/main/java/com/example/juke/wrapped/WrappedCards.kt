@@ -170,10 +170,7 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
     }, 13.sp, color = W.Muted, line = 1.5f, modifier = Modifier.clickable(onClick = actions.howCounted))
 }
 
-/**
- * One tape-counter wheel: the digit at [place] (0 = ones) of the count as it climbs. The ones wheel spins fastest,
- * higher wheels roll over as the count passes them, and every wheel rests on a whole digit at each milestone stop.
- */
+/** One tape-counter wheel: the digit at [place] (0 = ones), rolling with each run of the count (wheelPosition). */
 @Composable
 private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
@@ -182,7 +179,9 @@ private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
         modifier.height(92.dp).clip(RoundedCornerShape(12.dp)).background(W.Ink).drawWithCache {
             val glyphs = (0..9).map { measurer.measure("$it", style) }
             onDrawBehind {
-                val (base, f) = odometer(count.value(), place)
+                val pos = wheelPosition(count.stage(), place)
+                val base = kotlin.math.floor(pos).toInt()
+                val f = pos - base
                 for ((k, dy) in listOf(base to -f, base + 1 to 1 - f)) {
                     val g = glyphs[((k % 10) + 10) % 10]
                     drawText(g, topLeft = Offset((size.width - g.size.width) / 2f, (size.height - g.size.height) / 2f + dy * size.height))
