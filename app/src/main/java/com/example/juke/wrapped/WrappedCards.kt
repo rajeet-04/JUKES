@@ -362,7 +362,7 @@ private fun ColumnScope.TopAlbums(r: WrappedReport, c: Clock, accent: Color) {
     if (r.estimatedBefore != null) Footnote("Albums count from ${shortDate(r.estimatedBefore)}.", Modifier.padding(top = 12.dp))
 }
 
-/* ---- 8 Genres, or the colours of the top artists when Spotify has no genres ---- */
+/* ---- 8 Genres, or the colours of the top artists when no genres came back ---- */
 
 @Composable
 private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color) {
@@ -378,13 +378,11 @@ private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color) {
                 )
             }
         }
-        Fill()
-        Footnote("Genres come from Spotify's artist tags.")
     } else {
         Kicker("Your sound palette", c)
         val artists = r.topArtists.filter { it.name != null }.take(5)
         Txt(
-            if (artists.isEmpty()) "No genre tags came back from Spotify this time. They'll show up here when they do."
+            if (artists.isEmpty()) "No genre tags came back this time. They'll show up here when they do."
             else "No genre tags came back for your artists, so here are the colours of the artists you played most.",
             15.sp, color = W.Muted, line = 1.45f, modifier = Modifier.padding(top = 8.dp).rise(c, 100),
         )
@@ -402,8 +400,6 @@ private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color) {
                 repeat(5 - artists.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Fill()
-        Footnote("Genres come from Spotify's artist tags.")
     }
 }
 
@@ -546,7 +542,6 @@ private fun ColumnScope.HowCounted(r: WrappedReport, c: Clock, actions: CardActi
             add("Measured from $since" to "Before that, plays are estimated from the songs you started: each counts as its length, or until the next song began. Those minutes can read about a tenth high.")
             add("Skips, sources and albums" to "Counted from $since, when detailed reports began.")
         }
-        add("Genres from Spotify" to "Artists without genre tags are left out of genres.")
         add("December is still open" to "Your Wrapped keeps updating as you listen, until 31 Dec.")
     }
     Column(Modifier.padding(top = 20.dp)) {
