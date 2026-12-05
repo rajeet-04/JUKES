@@ -26,6 +26,8 @@ const PLAY = 'song_played';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // An IANA zone name only: it goes into the SQL as a constant (toTimeZone needs one).
 const ZONE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
+/** A report's local date. The phone writes it, so it is checked before it reaches a query or the calendar. */
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * The account's events. It matches the person, not just the email: events sent anonymously before the login
@@ -45,7 +47,7 @@ export function filterFor(email: string, year: number, claimed: string[] = []): 
         AND ${who(email, claimed)}
         AND timestamp >= toDateTime('${year}-01-01 00:00:00') - INTERVAL 2 DAY
         AND timestamp < toDateTime('${year + 1}-01-01 00:00:00') + INTERVAL 2 DAY
-        AND properties.date >= '${year}-01-01' AND properties.date <= '${year}-12-31'`;
+        AND JSONExtractString(properties, 'date') >= '${year}-01-01' AND JSONExtractString(properties, 'date') <= '${year}-12-31'`;
 }
 
 const tracksOf = (f: string) => `(SELECT arrayJoin(JSONExtractArrayRaw(properties, 'tracks')) AS t FROM events WHERE ${f})`;
@@ -54,7 +56,8 @@ export const queries = (email: string, year: number, claimed: string[] = []) => 
     const f = filterFor(email, year, claimed);
     return {
         // Sorted by day: the first row is where measured listening starts. tz is the zone the phone reported.
-        days: `SELECT properties.date AS day, sum(toFloat(properties.total_listened_ms)) AS ms,
+        // The raw string: PostHog may type the date property as a DateTime and return it with a time and offset.
+        days: `SELECT JSONExtractString(properties, 'date') AS day, sum(toFloat(properties.total_listened_ms)) AS ms,
                  sum(toInt(properties.plays)) AS plays, sum(toInt(properties.skips)) AS skips,
                  any(toString(properties.timezone)) AS tz
                FROM events WHERE ${f} GROUP BY day ORDER BY day LIMIT 400`,
@@ -100,6 +103,7 @@ export const queries = (email: string, year: number, claimed: string[] = []) => 
  * against measured days this reads about 12% high.
  */
 export function playsBase(email: string, year: number, claimed: string[], tz: string, until: string): string {
+    if (!DATE.test(until)) throw new Error('bad until date');
     const z = lit(ZONE.test(tz) ? tz : 'UTC');
     return `(SELECT day, hour, title, artist, least(dur, if(gap <= 0, dur, gap)) AS ms FROM (
               SELECT toDate(toTimeZone(timestamp, ${z})) AS day, toHour(toTimeZone(timestamp, ${z})) AS hour,
@@ -117,11 +121,13 @@ export function playsBase(email: string, year: number, claimed: string[], tz: st
 export const estimateQueries = (email: string, year: number, claimed: string[], tz: string, until: string) => {
     const b = playsBase(email, year, claimed, tz, until);
     return {
-        // Rows are [kind, key, ms, plays]: kind 'd' is a local date, 'h' an hour of day.
-        small: `SELECT 'd' AS kind, toString(day) AS k, sum(ms) AS v, count() AS n FROM ${b} GROUP BY day
-                UNION ALL
-                SELECT 'h', toString(hour), sum(ms), count() FROM ${b} GROUP BY hour
-                LIMIT 500`,
+        // Rows are [kind, key, ms, plays]: kind 'd' is a local date, 'h' an hour of day. The outer SELECT carries
+        // the LIMIT: after a bare UNION ALL it would bind to the last branch only, and PostHog caps the rest at 100.
+        small: `SELECT kind, k, v, n FROM (
+                  SELECT 'd' AS kind, toString(day) AS k, sum(ms) AS v, count() AS n FROM ${b} GROUP BY day
+                  UNION ALL
+                  SELECT 'h', toString(hour), sum(ms), count() FROM ${b} GROUP BY hour
+                ) LIMIT 500`,
         songs: `SELECT any(title) AS t, any(artist) AS a, sum(ms) AS m, count() AS plays FROM ${b}
                 GROUP BY lower(trimBoth(title)), lower(trimBoth(artist)) ORDER BY m DESC LIMIT 50`,
         // The artist string lists every artist, comma separated.
@@ -208,6 +214,7 @@ export function shape(year: number, now: number, r: {
     const dates: string[] = [];
     for (const [day, m, p, s] of r.days) {
         const d = String(day);
+        if (!DATE.test(d)) continue;
         dates.push(d);
         ms += num(m); plays += num(p); skips += num(s);
         byWeekday[weekday(d)] += num(m);
@@ -284,8 +291,13 @@ async function addNames(env: Env, w: Wrapped): Promise<void> {
     const get = async <T>(path: string): Promise<T | null> => {
         try {
             const res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + tok.token } });
-            return res.ok ? await res.json<T>() : null;
-        } catch { return null; }
+            if (res.ok) return await res.json<T>();
+            console.warn(`spotify ${path.split('?')[0]} failed: HTTP ${res.status}`);
+            return null;
+        } catch (e) {
+            console.warn(`spotify ${path.split('?')[0]} failed: ${e instanceof Error ? e.name : 'error'}`);
+            return null;
+        }
     };
     const artistIds = w.top_artists.map(a => a.id).filter(Boolean).slice(0, 50) as string[];
     const albumIds = [...new Set([...w.top_albums.map(a => a.id), ...w.top_songs.map(t => t.album_id)].filter(Boolean))].slice(0, 20) as string[];
@@ -365,7 +377,7 @@ async function compute(env: Env, userId: string, email: string, year: number, no
     const [days, small, songs, artists, albums] = measured;
 
     // Everything before the first daily report is estimated from song_played, in the zone the reports use.
-    const until = days.length ? String(days[0][0]) : `${year + 1}-01-01`;
+    const until = days.map(d => String(d[0])).find(d => DATE.test(d)) ?? `${year + 1}-01-01`;
     const tz = String(days.find(d => ZONE.test(String(d[4] ?? '')))?.[4] ?? 'UTC');
     let est: Estimate | null = null;
     if (until > `${year}-01-01`) {

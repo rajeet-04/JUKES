@@ -264,6 +264,19 @@ test('listening before the first report is estimated from song_played, claimed i
     expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie', 'folk']);
 });
 
+test('report rows with a malformed date are skipped, and the first good date bounds the estimate', async () => {
+    const env = fakeEnv(configured);
+    const t = await login(env);
+    const sent = stubPostHog({
+        days: [["2026-05-01') OR 1=1 --", 600000, 5, 1, 'UTC'], ['2026-11-23', 600000, 10, 4, 'UTC']],
+        est: { small: [['d', '2026-03-01', 600000, 3]] },
+    });
+    const w = await (await get(env, t, '?year=2026')).json() as any;
+    expect(w.estimated_before).toBe('2026-11-23');
+    expect(w.active_dates).toEqual(['2026-03-01', '2026-11-23']);
+    expect(sent.some(s => s.includes('1=1'))).toBe(false);
+});
+
 test('a year with no reports at all is estimated end to end in UTC', async () => {
     const env = fakeEnv(configured);
     const t = await login(env);

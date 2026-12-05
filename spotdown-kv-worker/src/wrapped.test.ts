@@ -15,8 +15,8 @@ test('every query reads only that account, that event, and that year', () => {
         expect(sql).toContain("event = 'daily_listening_report'");
         expect(sql).toContain("distinct_id = 'me@x.com'");
         expect(sql).toContain("SELECT person_id FROM person_distinct_ids WHERE distinct_id = 'me@x.com'");
-        expect(sql).toContain("properties.date >= '2026-01-01'");
-        expect(sql).toContain("properties.date <= '2026-12-31'");
+        expect(sql).toContain("JSONExtractString(properties, 'date') >= '2026-01-01'");
+        expect(sql).toContain("JSONExtractString(properties, 'date') <= '2026-12-31'");
     }
 });
 
@@ -35,6 +35,18 @@ test('estimate queries read only song_played for the account, before the first r
         expect(sql).toContain("toTimeZone(timestamp, 'Asia/Calcutta')");
     }
     expect(estimateQueries('me@x.com', 2026, [], "UTC'); DROP", '2026-11-23').small).toContain("toTimeZone(timestamp, 'UTC')");
+});
+
+test('a report date that is not a plain date never reaches a query', () => {
+    expect(() => estimateQueries('me@x.com', 2026, [], 'UTC', "2026-05-01') OR 1=1 --")).toThrow();
+    expect(() => estimateQueries('me@x.com', 2026, [], 'UTC', '2026-11-23T00:00:00+05:30')).toThrow();
+    expect(queries('me@x.com', 2026).days).toContain("JSONExtractString(properties, 'date') AS day"); // not the typed property
+});
+
+test('the estimate day rows are limited as a whole, not just the last UNION branch', () => {
+    const small = estimateQueries('me@x.com', 2026, [], 'UTC', '2026-11-23').small.replace(/\s+/g, ' ');
+    expect(small.startsWith('SELECT kind, k, v, n FROM ( SELECT ')).toBe(true);
+    expect(small.endsWith(') LIMIT 500')).toBe(true);
 });
 
 test('artists merge by name, keeping the Spotify id, most minutes first', () => {
