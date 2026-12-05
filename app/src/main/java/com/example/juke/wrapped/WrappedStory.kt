@@ -6,6 +6,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -94,7 +98,10 @@ private sealed interface Load {
 private val SlideEase = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
 /** Per-card time on screen before the story moves on by itself. The last card stays. */
-private fun durationOf(card: Card) = when (card) {
+private fun durationOf(card: Card, r: WrappedReport) = when (card) {
+    // The staged counts stop at every milestone: stay until they land, then a few seconds to read.
+    Card.Minutes -> maxOf(7_000, 300 + stagedDuration(r.minutes, MinuteMilestones.map { it.at }) + 3_500)
+    Card.Songs -> maxOf(7_000, 150 + stagedDuration(r.distinctSongs, SongMilestones.map { it.at }) + 3_500)
     Card.TopSongs, Card.Days, Card.When -> 9_000
     Card.Share -> 12_000
     else -> 7_000
@@ -154,11 +161,17 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
     LaunchedEffect(page, held, exploring) {
         if (page == last) progress.snapTo(1f) // the last card stays; its segment reads as reached
         if (held || exploring || card == Card.Empty || page == last) return@LaunchedEffect
-        val left = ((1f - progress.value) * durationOf(card)).toInt()
+        val left = ((1f - progress.value) * durationOf(card, r)).toInt()
         progress.animateTo(1f, tween(left, easing = LinearEasing))
         go(page + 1)
     }
 
+    // Idle motion for every card: one clock for the story, read only while drawing. Off with system animations.
+    val ambientT = if (still) null else rememberInfiniteTransition(label = "ambient")
+        .animateFloat(0.001f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "t")
+    val ambient: Ambient = remember(ambientT) { if (ambientT == null) ({ 0f }) else ({ ambientT.value }) }
+
+    CompositionLocalProvider(LocalAmbient provides ambient) {
     Backdrop(image = artFor(card, r), accent = accentFor(card), modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (card != Card.Empty) Segments(count = cards.size, page = page, progress = { progress.value })
@@ -183,8 +196,9 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
                     label = "wrapped-card",
                 ) { shown ->
                     key(shown) {
-                        val clock = remember { Animatable(if (still) 10_000f else 0f) }
-                        LaunchedEffect(Unit) { clock.animateTo(10_000f, tween(10_000, easing = LinearEasing)) }
+                        // Card time in ms; 30 s covers the longest staged count.
+                        val clock = remember { Animatable(if (still) 30_000f else 0f) }
+                        LaunchedEffect(Unit) { clock.animateTo(30_000f, tween(30_000, easing = LinearEasing)) }
                         CardBody(
                             card = cards[shown.coerceIn(0, last)], r = r, clock = { clock.value },
                             actions = CardActions(
@@ -200,6 +214,7 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
                 }
             }
         }
+    }
     }
 }
 

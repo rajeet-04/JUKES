@@ -286,3 +286,40 @@ fun reached(list: List<Milestone>, value: Int): Milestone? = list.lastOrNull { v
 
 /** The next milestone above [value], or null at the top. */
 fun nextMilestone(list: List<Milestone>, value: Int): Milestone? = list.firstOrNull { value < it.at }
+
+/* ---- Staged count: runs from milestone to milestone, holding at each ---- */
+
+const val COUNT_RUN_MS = 700
+const val COUNT_HOLD_MS = 1000
+
+/** Where a count up to [target] stops: each milestone below it, then the target itself. */
+fun countStops(target: Int, marks: List<Int>): List<Int> = marks.filter { it in 1 until target } + target.coerceAtLeast(0)
+
+/** How long the whole staged count takes: one run per stop, and a hold after every stop but the last. */
+fun stagedDuration(target: Int, marks: List<Int>, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Int {
+    val n = countStops(target, marks).size
+    return n * runMs + (n - 1).coerceAtLeast(0) * holdMs
+}
+
+/** Eases in and out: starts gently, stops gently (cubic). */
+fun cushion(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return if (t < 0.5f) 4 * t * t * t else 1 - (-2 * t + 2).let { it * it * it } / 2
+}
+
+/**
+ * The count's value [ms] after it starts: an eased run to each stop, then [holdMs] still on it, then on to the next.
+ * Lands exactly on each milestone and on [target].
+ */
+fun stagedCount(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Float {
+    if (ms <= 0f) return 0f
+    var from = 0
+    for ((i, stop) in countStops(target, marks).withIndex()) {
+        val start = i * (runMs + holdMs)
+        val into = ms - start
+        if (into < runMs) return from + (stop - from) * cushion(into / runMs)
+        if (into < runMs + holdMs) return stop.toFloat()
+        from = stop
+    }
+    return target.toFloat()
+}

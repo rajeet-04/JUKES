@@ -55,7 +55,7 @@ internal fun ColumnScope.ShareCard(r: WrappedReport, c: Clock, accent: Color, ac
     val persona = remember(r) { personaFor(r) }
 
     Box(
-        Modifier.padding(top = 4.dp).fillMaxWidth().pop(c)
+        Modifier.padding(top = 4.dp).fillMaxWidth().float(4f, 7f).sway(0.6f, 9f).pop(c)
             .drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }
     ) { Poster(r, persona, accent) }
 

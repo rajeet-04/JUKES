@@ -53,6 +53,7 @@ import java.time.format.TextStyle as DateStyle
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal fun accentFor(card: Card): Color = when (card) {
     Card.Open, Card.TopSongs, Card.Share -> W.Coral
@@ -91,7 +92,7 @@ internal fun CardBody(card: Card, r: WrappedReport, clock: Clock, actions: CardA
             Card.Minutes -> Minutes(r, clock, accent, actions)
             Card.Songs -> Songs(r, clock, accent)
             Card.Persona -> PersonaCard(r, clock, accent)
-            Card.TopSongs -> TopSongs(r, clock, accent)
+            Card.TopSongs -> TopSongs(r, clock, accent, actions)
             Card.TopArtists -> TopArtists(r, clock, accent)
             Card.TopAlbums -> TopAlbums(r, clock, accent)
             Card.Sound -> Sound(r, clock, accent, actions)
@@ -123,15 +124,15 @@ private fun ColumnScope.Fill() = Spacer(Modifier.weight(1f))
 private fun ColumnScope.Open(r: WrappedReport, c: Clock, accent: Color) {
     Fill()
     Txt("This was your", 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.rise(c, 100))
-    FitTxt("${r.year}", 100.sp, line = 0.9f, modifier = Modifier.padding(top = 6.dp).rise(c, 250))
-    Txt("so far", 40.sp, style = W.Wide, color = accent, line = 1f, modifier = Modifier.padding(top = 4.dp).rise(c, 400))
+    FitTxt("${r.year}", 100.sp, line = 0.9f, modifier = Modifier.padding(top = 6.dp).rise(c, 250).float(3f, 6f))
+    Txt("so far", 40.sp, style = W.Wide, color = accent, line = 1f, modifier = Modifier.padding(top = 4.dp).rise(c, 400).shimmer(4.5f))
     val note = r.estimatedBefore?.let { "Measured since ${shortDate(it)}, estimated before that from the songs you started. December is still playing." }
         ?: "Counted from ${shortDate(r.firstDay) ?: "your first song"}. December is still playing."
     Txt(note, 16.sp, color = W.Soft, line = 1.5f, modifier = Modifier.padding(top = 22.dp).widthIn(max = 310.dp).rise(c, 550))
     Row(Modifier.fillMaxWidth().padding(top = 28.dp).rise(c, 700), verticalAlignment = Alignment.CenterVertically) {
         Pill("Here until 31 Dec")
         Fill2()
-        Txt("Tap to start", 13.sp, color = W.Muted)
+        Txt("Tap to start", 13.sp, color = W.Muted, modifier = Modifier.float(2f, 2.2f))
     }
 }
 
@@ -142,22 +143,21 @@ private fun androidx.compose.foundation.layout.RowScope.Fill2() = Spacer(Modifie
 
 @Composable
 private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
+    val minutesCount = rememberCount(r.minutes, MinuteMilestones, c, delayMs = 300)
     Txt("You pressed play and kept going.", 26.sp, weight = FontWeight.Bold, line = 1.2f,
         modifier = Modifier.padding(top = 40.dp).widthIn(max = 300.dp).rise(c))
     Column(
-        Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).clip(RoundedCornerShape(22.dp)).background(W.Panel)
+        Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).shimmer(5.5f, strength = 0.12f).clip(RoundedCornerShape(22.dp)).background(W.Panel)
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 18.dp)
             .semantics { contentDescription = "${count(r.minutes)} minutes listened" }
     ) {
         Txt("MINUTES LISTENED", 12.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.06f)
-        val ds = remember(r.minutes) { digits(r.minutes) }
+        val places = remember(r.minutes) { digits(r.minutes).size }
         Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ds.forEachIndexed { i, d -> Wheel(d, spins = i, clock = c, accent = accent, modifier = Modifier.weight(1f)) }
+            repeat(places) { i -> Wheel(place = places - 1 - i, count = minutesCount, accent = accent, modifier = Modifier.weight(1f)) }
         }
     }
-    // Climbs with the wheels: same start, done when the last (fastest-spinning) wheel lands.
-    val wheelsMs = remember(r.minutes) { 1200 + (digits(r.minutes).size - 1) * 150 }
-    MilestoneBadge(MinuteMilestones, r.minutes, "minutes", c, 300, wheelsMs, accent, Modifier.padding(top = 18.dp))
+    MilestoneBadge(minutesCount, "minutes", c, accent, Modifier.padding(top = 18.dp))
     val hours = (r.minutes / 60.0).roundToInt()
     Txt(buildAnnotatedString {
         append("That's about "); withStyle(Bold) { append("${count(hours)} hours") }
@@ -171,16 +171,20 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
     }, 13.sp, color = W.Muted, line = 1.5f, modifier = Modifier.clickable(onClick = actions.howCounted))
 }
 
-/** A tape-counter wheel that rolls from 0 to [digit]; wheels further right spin through more numbers. */
+/**
+ * One tape-counter wheel: the digit at [place] (0 = ones) of the count as it climbs. The ones wheel spins fastest,
+ * higher wheels roll over as the count passes them, and every wheel rests on a whole digit at each milestone stop.
+ */
 @Composable
-private fun Wheel(digit: Int, spins: Int, clock: Clock, accent: Color, modifier: Modifier) {
+private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
+    val unit = remember(place) { (1..place).fold(1f) { acc, _ -> acc * 10f } }
     val measurer = rememberTextMeasurer()
     val style = W.Narrow.merge(TextStyle(fontSize = 54.sp, color = accent))
     Box(
         modifier.height(92.dp).clip(RoundedCornerShape(12.dp)).background(W.Ink).drawWithCache {
             val glyphs = (0..9).map { measurer.measure("$it", style) }
             onDrawBehind {
-                val v = (digit + 10 * spins) * eased(clock, 300, 1200 + spins * 150)
+                val v = count.value() / unit
                 val base = floor(v).toInt()
                 val f = v - base
                 for ((k, dy) in listOf(base to -f, base + 1 to 1 - f)) {
@@ -197,12 +201,14 @@ private fun Wheel(digit: Int, spins: Int, clock: Clock, accent: Color, modifier:
 @Composable
 private fun ColumnScope.Songs(r: WrappedReport, c: Clock, accent: Color) {
     Kicker("You played", c, top = 40)
+    val songsCount = rememberCount(r.distinctSongs, SongMilestones, c, delayMs = 150)
     Ticker(
-        r.distinctSongs, c, delayMs = 150, durMs = 2200, fontSize = 112.sp, color = accent,
-        modifier = Modifier.padding(top = 6.dp).pop(c, 150).semantics { contentDescription = "${count(r.distinctSongs)} different songs" },
+        songsCount, fontSize = 112.sp, color = accent,
+        modifier = Modifier.padding(top = 6.dp).pop(c, 150).float(3f, 6f).shimmer(5f, phase = 0.6f, strength = 0.3f)
+            .semantics { contentDescription = "${count(r.distinctSongs)} different songs" },
     )
     Txt("different songs", 30.sp, style = W.Wide, line = 1f, modifier = Modifier.rise(c, 300))
-    MilestoneBadge(SongMilestones, r.distinctSongs, "songs", c, 150, 2200, accent, Modifier.padding(top = 18.dp))
+    MilestoneBadge(songsCount, "songs", c, accent, Modifier.padding(top = 18.dp))
     Row(
         Modifier.padding(top = 28.dp).fillMaxWidth().rise(c, 500).drawWithCache {
             onDrawBehind { drawLine(W.Rule, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
@@ -235,7 +241,7 @@ private fun ColumnScope.Songs(r: WrappedReport, c: Clock, accent: Color) {
 private fun ColumnScope.PersonaCard(r: WrappedReport, c: Clock, accent: Color) {
     val p = remember(r) { personaFor(r) }
     Kicker("Your listening reads like a", c, top = 64)
-    Txt("${p.first}\n${p.second}", 46.sp, style = W.Wide, color = accent, line = 0.95f, modifier = Modifier.padding(top = 12.dp).rise(c, 200))
+    Txt("${p.first}\n${p.second}", 46.sp, style = W.Wide, color = accent, line = 0.95f, modifier = Modifier.padding(top = 12.dp).rise(c, 200).float(4f, 7f).shimmer(5f))
     Column(Modifier.padding(top = 40.dp)) {
         p.traits.forEachIndexed { i, (axis, value) ->
             Row(
@@ -256,7 +262,7 @@ private fun ColumnScope.PersonaCard(r: WrappedReport, c: Clock, accent: Color) {
 /* ---- 5 Top songs ---- */
 
 @Composable
-private fun ColumnScope.TopSongs(r: WrappedReport, c: Clock, accent: Color) {
+private fun ColumnScope.TopSongs(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
     val songs = r.topSongs
     Kicker(if (songs.size >= 5) "Your top 5 songs" else "Your top songs", c)
     Column(Modifier.padding(top = 12.dp)) {
@@ -280,13 +286,16 @@ private fun ColumnScope.TopSongs(r: WrappedReport, c: Clock, accent: Color) {
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp)) {
         val art = minOf(270.dp, maxWidth - 50.dp, maxHeight - 96.dp).coerceAtLeast(96.dp)
         Column {
-            Box(Modifier.pop(c, 700)) {
+            Box(Modifier.pop(c, 700).breathe(0.025f, 6f)) {
                 Art(top.image, art, accent, top.title, modifier = Modifier.padding(start = 50.dp), description = "Album art of your number one song")
                 Txt("1", 96.sp, style = W.Narrow, color = accent, line = 1f, modifier = Modifier.offset((-6).dp, (-30).dp))
             }
             Column(Modifier.padding(start = 50.dp, top = 16.dp).rise(c, 900)) {
                 Txt(top.title, 26.sp, style = W.Wide, line = 1.05f, maxLines = 2)
-                Txt("${top.artist}, played ${count(top.plays)} times", 15.sp, color = W.Soft, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (actions.playing != null) Equalizer(accent, Modifier.padding(end = 8.dp))
+                    Txt("${top.artist}, played ${count(top.plays)} times", 15.sp, color = W.Soft, maxLines = 2)
+                }
             }
         }
     }
@@ -310,12 +319,13 @@ private fun ColumnScope.TopArtists(r: WrappedReport, c: Clock, accent: Color) {
                 color = accent,
                 modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
                     .offset(x = if (outlined) (-70).dp else 0.dp)
-                    .rise(c, i * 80, fromX = if (outlined) 60f else -60f),
+                    .rise(c, i * 80, fromX = if (outlined) 60f else -60f)
+                    .drift(if (outlined) -26f else 26f, 12f, phase = i * 0.13f), // rows slide past each other
             )
         }
     }
     Row(Modifier.padding(top = 20.dp).rise(c, 600), verticalAlignment = Alignment.CenterVertically) {
-        Art(top.image, 84.dp, accent, name, radius = 42.dp, description = "Photo of $name")
+        Box(Modifier.pulseRing(accent)) { Art(top.image, 84.dp, accent, name, radius = 42.dp, description = "Photo of $name") }
         Column(Modifier.padding(start = 16.dp)) {
             Txt(name, 28.sp, style = W.Wide, line = 1f, maxLines = 2)
             Txt("${count(top.minutes)} minutes", 15.sp, color = W.Soft, modifier = Modifier.padding(top = 6.dp))
@@ -345,7 +355,7 @@ private fun ColumnScope.TopAlbums(r: WrappedReport, c: Clock, accent: Color) {
         val crate = named.take(4).reversed() // back to front, #1 last so it lands on top
         crate.forEachIndexed { i, a ->
             val (x, y, deg) = pos[4 - crate.size + i]
-            Box(Modifier.offset((x * k).dp, y.dp).rotate(deg).pop(c, 100 + i * 120)) {
+            Box(Modifier.offset((x * k).dp, y.dp).rotate(deg).pop(c, 100 + i * 120).float(5f, 7f, phase = i * 0.23f).sway(1.2f, 9f, phase = i * 0.31f)) {
                 Art(a.image, (240 * k).coerceAtMost(260f).dp, accent, a.name!!, modifier = Modifier.shadow(18.dp, RoundedCornerShape(8.dp), ambientColor = Color.Black, spotColor = Color.Black))
             }
         }
@@ -388,7 +398,8 @@ private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color, actions
                 FitTxt(
                     genreName(g.genre), sizes[i].sp, style = W.Medium, line = 1f,
                     color = if (i == lit) accent else W.Paper.copy(alpha = 0.92f - i * 0.13f),
-                    modifier = Modifier.rise(c, 100 + i * 100).then(
+                    modifier = Modifier.rise(c, 100 + i * 100).drift(5f, 9f, phase = i * 0.2f)
+                        .then(if (i == lit) Modifier.shimmer(4f, strength = 0.3f) else Modifier).then(
                         if (play != null && song != null) Modifier.clickable(role = Role.Button, onClickLabel = "Play ${genreName(g.genre)}") { play(song) }
                         else Modifier
                     ),
@@ -396,10 +407,10 @@ private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color, actions
             }
         }
         val now = genres.getOrNull(lit)?.song?.takeIf { play != null && it == actions.playing }
-        if (now != null) Txt(
-            "Playing ${now.title} · ${now.artist.substringBefore(',')}", 13.sp, color = W.Soft, maxLines = 1,
-            modifier = Modifier.padding(top = 18.dp).rise(c, 700),
-        )
+        if (now != null) Row(Modifier.padding(top = 18.dp).rise(c, 700), verticalAlignment = Alignment.CenterVertically) {
+            Equalizer(accent, Modifier.padding(end = 8.dp))
+            Txt("Playing ${now.title} · ${now.artist.substringBefore(',')}", 13.sp, color = W.Soft, maxLines = 1)
+        }
     } else {
         Kicker("Your sound palette", c)
         val artists = r.topArtists.filter { it.name != null }.take(5)
@@ -429,7 +440,8 @@ private fun ColumnScope.Sound(r: WrappedReport, c: Clock, accent: Color, actions
 
 @Composable
 private fun ColumnScope.Days(r: WrappedReport, c: Clock, accent: Color) {
-    Column(Modifier.padding(top = 8.dp).rise(c)) {
+    val t = LocalAmbient.current
+    Column(Modifier.padding(top = 8.dp).rise(c).float(3f, 7f)) {
         Txt("${count(r.activeDays)} days\nwith music", 42.sp, style = W.Wide, line = 0.95f)
         Txt(buildAnnotatedString {
             append("Longest run: "); withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) { append("${count(r.longestStreak)} days") }
@@ -463,7 +475,9 @@ private fun ColumnScope.Days(r: WrappedReport, c: Clock, accent: Color) {
                         mark == DayMark.Quiet -> Color(0xFF3A3A41)
                         else -> Color(0xFF1C1C21)
                     }
-                    val lit = 0.12f + 0.88f * eased(c, 200 + (m * 31 + d) * 4, 400)
+                    // A slow wave of light runs along the longest streak once the calendar has filled in.
+                    val wave = if (iso in streak && t() > 0f) 0.6f + 0.4f * (sin(t() * 2.4f - (m * 31 + d) * 0.3f) + 1f) / 2f else 1f
+                    val lit = (0.12f + 0.88f * eased(c, 200 + (m * 31 + d) * 4, 400)) * wave
                     drawCircle(color.copy(alpha = color.alpha * lit), radius = dot / 2, center = Offset(labelW + d * (dot + gap) + dot / 2, y + dot / 2))
                 }
             }
@@ -480,6 +494,7 @@ private fun ColumnScope.Days(r: WrappedReport, c: Clock, accent: Color) {
 
 @Composable
 private fun ColumnScope.When(r: WrappedReport, c: Clock, accent: Color) {
+    val t = LocalAmbient.current
     val hours = r.byHour.let { if (it.size == 24) it else List(24) { i -> it.getOrElse(i) { 0 } } }
     val peak = peakIndex(hours)
     Kicker("Your hour", c)
@@ -496,6 +511,11 @@ private fun ColumnScope.When(r: WrappedReport, c: Clock, accent: Color) {
         drawPath(drawn, accent, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         val dot = eased(c, 1500, 500)
         if (dot > 0f) drawCircle(accent, radius = 6.dp.toPx() * dot, center = pts[peak])
+        val s = t()
+        if (dot >= 1f && s > 0f) { // the peak keeps pulsing
+            val p = (s / 2.4f) % 1f
+            drawCircle(accent.copy(alpha = (1f - p) * 0.5f), radius = 6.dp.toPx() + p * 16.dp.toPx(), center = pts[peak], style = Stroke(2.dp.toPx()))
+        }
     }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         listOf("12a", "6a", "12p", "6p", "11p").forEach { Txt(it, 11.sp, color = W.Muted) }
@@ -510,6 +530,7 @@ private fun ColumnScope.When(r: WrappedReport, c: Clock, accent: Color) {
         days.forEachIndexed { i, v ->
             Box(
                 Modifier.weight(1f).fillMaxHeight((v.toFloat() / max).coerceAtLeast(0.02f)).grow(c, 1600 + i * 60)
+                    .then(if (i == topDay) Modifier.shimmer(4f, strength = 0.3f) else Modifier)
                     .clip(RoundedCornerShape(6.dp)).background(if (i == topDay) accent else W.Paper.copy(alpha = 0.22f))
             )
         }
@@ -531,7 +552,7 @@ private fun ColumnScope.Sources(r: WrappedReport, c: Clock, accent: Color) {
     val total = list.sumOf { it.second }.coerceAtLeast(1)
     val (topKey, topMin) = list.first()
     Kicker("Where you press play", c, top = 56)
-    Txt(sourceHeadline(topKey), 40.sp, style = W.Wide, line = 0.98f, modifier = Modifier.padding(top = 10.dp).rise(c, 150))
+    Txt(sourceHeadline(topKey), 40.sp, style = W.Wide, line = 0.98f, modifier = Modifier.padding(top = 10.dp).rise(c, 150).float(3f, 7f))
     Txt(sourceSentence(topKey, (topMin * 100f / total).roundToInt()), 17.sp, color = W.Soft, line = 1.45f, modifier = Modifier.padding(top = 12.dp).rise(c, 300))
     Column(Modifier.padding(top = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         list.take(5).forEachIndexed { i, (key, m) ->
@@ -542,7 +563,8 @@ private fun ColumnScope.Sources(r: WrappedReport, c: Clock, accent: Color) {
                     Txt("${count(m)} min", 15.sp, color = W.Muted)
                 }
                 Box(
-                    Modifier.padding(top = 7.dp).fillMaxWidth(m.toFloat() / topMin).height(6.dp).clip(RoundedCornerShape(3.dp))
+                    Modifier.padding(top = 7.dp).fillMaxWidth(m.toFloat() / topMin).height(6.dp)
+                        .shimmer(4.5f, phase = i * 0.12f, strength = 0.45f).clip(RoundedCornerShape(3.dp))
                         .background(if (i == 0) accent else W.Paper.copy(alpha = 0.5f - i * 0.07f))
                 )
             }
@@ -556,7 +578,7 @@ private fun ColumnScope.Sources(r: WrappedReport, c: Clock, accent: Color) {
 
 @Composable
 private fun ColumnScope.HowCounted(r: WrappedReport, c: Clock, actions: CardActions) {
-    Txt("How we\ncounted", 36.sp, style = W.Wide, line = 0.98f, modifier = Modifier.padding(top = 8.dp).rise(c))
+    Txt("How we\ncounted", 36.sp, style = W.Wide, line = 0.98f, modifier = Modifier.padding(top = 8.dp).rise(c).float(3f, 7f))
     val since = shortDate(r.estimatedBefore)
     val rules = buildList {
         add("Your listening only" to "Built from this account's listening. No comparisons with other people.")
@@ -587,7 +609,7 @@ private fun ColumnScope.HowCounted(r: WrappedReport, c: Clock, actions: CardActi
 @Composable
 private fun ColumnScope.Empty(r: WrappedReport, c: Clock, actions: CardActions) {
     Fill()
-    Txt("Your ${r.year}\nstarts with\none song", 46.sp, style = W.Wide, line = 0.95f, modifier = Modifier.rise(c))
+    Txt("Your ${r.year}\nstarts with\none song", 46.sp, style = W.Wide, line = 0.95f, modifier = Modifier.rise(c).float(4f, 7f))
     Txt("Nothing has reached your Wrapped yet. Listening shows up the day after you play.", 17.sp, color = W.Soft, line = 1.5f,
         modifier = Modifier.padding(top = 18.dp).rise(c, 200))
     Row(

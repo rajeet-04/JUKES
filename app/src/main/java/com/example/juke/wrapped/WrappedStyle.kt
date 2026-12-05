@@ -12,6 +12,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -43,7 +51,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.juke.R
 import com.example.juke.ui.theme.Figtree
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.random.Random
 
 internal object W {
@@ -94,8 +104,11 @@ private val grainTile: ImageBitmap by lazy {
     Bitmap.createBitmap(px, GRAIN_PX, GRAIN_PX, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-/** Paints the paper grain over everything drawn before it in this box. */
-internal fun Modifier.grain(alpha: Float = 0.55f) = drawWithCache {
+/**
+ * Paints the paper grain over everything drawn before it in this box. With [time], the grain jumps to a new
+ * spot twelve times a second, like film grain; the size and strength stay the same.
+ */
+internal fun Modifier.grain(alpha: Float = 0.55f, time: Ambient? = null) = drawWithCache {
     val shader = ImageShader(grainTile, TileMode.Repeated, TileMode.Repeated)
     // One tile spans 220 dp, as in the canvas, so each grain is about a device pixel and a half.
     val scale = 220.dp.toPx() / GRAIN_PX
@@ -103,7 +116,11 @@ internal fun Modifier.grain(alpha: Float = 0.55f) = drawWithCache {
     val brush = ShaderBrush(shader)
     onDrawWithContent {
         drawContent()
-        drawRect(brush, alpha = alpha)
+        val step = time?.invoke()?.let { (it * 12).toInt() } ?: 0
+        if (step == 0) { drawRect(brush, alpha = alpha); return@onDrawWithContent }
+        val dx = (step * 73 % GRAIN_PX) * scale
+        val dy = (step * 151 % GRAIN_PX) * scale
+        translate(dx, dy) { drawRect(brush, topLeft = Offset(-dx, -dy), size = size, alpha = alpha) }
     }
 }
 
@@ -115,6 +132,7 @@ internal fun Modifier.grain(alpha: Float = 0.55f) = drawWithCache {
 internal fun Backdrop(image: String?, accent: Color, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val context = LocalContext.current
     val request = remember(image) { image?.let { ImageRequest.Builder(context).data(it).size(24).allowHardware(true).build() } }
+    val t = LocalAmbient.current
     Box(modifier.graphicsLayer(clip = true)) {
         Box(Modifier.fillMaxSize().drawWithCache {
             val glow = Brush.radialGradient(listOf(accent.copy(alpha = 0.42f), Color.Transparent), center = Offset(size.width * 0.25f, 0f), radius = size.width * 1.1f)
@@ -124,7 +142,14 @@ internal fun Backdrop(image: String?, accent: Color, modifier: Modifier = Modifi
             AsyncImage(
                 model = request, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = (-110).dp).fillMaxWidth(1.45f).aspectRatio(1f)
-                    .graphicsLayer { alpha = 0.6f; compositingStrategy = CompositingStrategy.Offscreen }
+                    .graphicsLayer {
+                        alpha = 0.6f; compositingStrategy = CompositingStrategy.Offscreen
+                        // Slow Ken Burns drift: the art breathes in and out and pans, about once every 20 s.
+                        val s = t()
+                        val zoom = 1.04f + 0.04f * sin(s * TAU / 20f)
+                        scaleX = zoom; scaleY = zoom
+                        translationX = sin(s * TAU / 26f) * 14.dp.toPx()
+                    }
                     .drawWithContent {
                         drawContent()
                         // Fade the art out towards its bottom so it never shows an edge, blurred or not.
@@ -136,7 +161,7 @@ internal fun Backdrop(image: String?, accent: Color, modifier: Modifier = Modifi
         Box(Modifier.fillMaxSize().drawWithCache {
             val fade = Brush.verticalGradient(0f to W.Ink.copy(alpha = 0.15f), 0.38f to W.Ink.copy(alpha = 0.72f), 0.64f to W.Ink, 1f to W.Ink)
             onDrawBehind { drawRect(fade) }
-        }.grain())
+        }.grain(time = t))
         content()
     }
 }
@@ -174,3 +199,95 @@ internal fun Modifier.grow(clock: Clock, delayMs: Int = 0) = graphicsLayer {
 
 /** 0 to 1 over [durMs] after [delayMs], eased; for values drawn in Canvas blocks. */
 internal fun eased(clock: Clock, delayMs: Int, durMs: Int) = Out.transform(phase(clock, delayMs, durMs))
+
+/* ---- Ambient motion: keeps moving while a card is on screen ------------------------------------------------ */
+
+/** Seconds since the story opened, for idle motion; always 0 when the system has animations turned off. */
+internal typealias Ambient = () -> Float
+
+internal val LocalAmbient = staticCompositionLocalOf<Ambient> { { 0f } }
+
+private const val TAU = (2 * PI).toFloat()
+
+/** One wave of [period] seconds at the ambient time, -1..1; [phase] (0..1) shifts it. 0 when motion is off. */
+private fun wave(t: Ambient, period: Float, phase: Float = 0f): Float {
+    val s = t()
+    return if (s == 0f) 0f else sin((s / period + phase) * TAU)
+}
+
+/** Bobs up and down by [amp] dp. */
+@Composable
+internal fun Modifier.float(amp: Float = 4f, period: Float = 6f, phase: Float = 0f): Modifier {
+    val t = LocalAmbient.current
+    return graphicsLayer { translationY = wave(t, period, phase) * amp.dp.toPx() }
+}
+
+/** Drifts sideways by [amp] dp (negative to start the other way). */
+@Composable
+internal fun Modifier.drift(amp: Float = 24f, period: Float = 11f, phase: Float = 0f): Modifier {
+    val t = LocalAmbient.current
+    return graphicsLayer { translationX = wave(t, period, phase) * amp.dp.toPx() }
+}
+
+/** Tilts back and forth by [deg] degrees. */
+@Composable
+internal fun Modifier.sway(deg: Float = 1f, period: Float = 7f, phase: Float = 0f): Modifier {
+    val t = LocalAmbient.current
+    return graphicsLayer { rotationZ = wave(t, period, phase) * deg }
+}
+
+/** Grows and shrinks by [amount] (0.02 = 2%) around its centre. */
+@Composable
+internal fun Modifier.breathe(amount: Float = 0.02f, period: Float = 5f, phase: Float = 0f): Modifier {
+    val t = LocalAmbient.current
+    return graphicsLayer { val k = 1f + amount * (wave(t, period, phase) + 1f) / 2f; scaleX = k; scaleY = k }
+}
+
+/** A band of light that sweeps across the content once every [period] seconds, then rests. */
+@Composable
+internal fun Modifier.shimmer(period: Float = 5f, phase: Float = 0f, strength: Float = 0.35f): Modifier {
+    val t = LocalAmbient.current
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val s = t()
+        if (s == 0f) return@drawWithContent
+        val cycle = ((s / period + phase) % 1f + 1f) % 1f
+        if (cycle > 0.3f) return@drawWithContent // sweep for 30% of the period, rest for the rest
+        val band = maxOf(size.width * 0.22f, 48.dp.toPx())
+        val x = cycle / 0.3f * (size.width + 2 * band) - band
+        drawRect(
+            Brush.linearGradient(
+                listOf(Color.Transparent, Color.White.copy(alpha = strength), Color.Transparent),
+                start = Offset(x - band, 0f), end = Offset(x + band, size.height * 0.4f),
+            ),
+            blendMode = BlendMode.SrcAtop,
+        )
+    }
+}
+
+/** A ring that ripples out from the edge and fades, once every [period] seconds (for round art or a dot). */
+@Composable
+internal fun Modifier.pulseRing(color: Color, period: Float = 2.6f, reach: Float = 16f): Modifier {
+    val t = LocalAmbient.current
+    return drawBehind {
+        val s = t()
+        if (s == 0f) return@drawBehind
+        val p = (s / period) % 1f
+        drawCircle(color.copy(alpha = (1f - p) * 0.55f), radius = size.minDimension / 2 + p * reach.dp.toPx(), style = Stroke(2.dp.toPx()))
+    }
+}
+
+/** Four bouncing bars: the "now playing" sign. Still bars at half height when motion is off. */
+@Composable
+internal fun Equalizer(color: Color, modifier: Modifier = Modifier) {
+    val t = LocalAmbient.current
+    Canvas(modifier.size(16.dp, 13.dp)) {
+        val n = 4
+        val w = size.width / (n * 2 - 1)
+        repeat(n) { i ->
+            val s = t()
+            val h = if (s == 0f) 0.5f else 0.25f + 0.75f * abs(sin(s * (3.1f + i * 1.7f) + i * 1.3f))
+            drawRoundRect(color, topLeft = Offset(i * 2 * w, size.height * (1 - h)), size = Size(w, size.height * h), cornerRadius = CornerRadius(w / 2))
+        }
+    }
+}

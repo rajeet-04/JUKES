@@ -181,4 +181,19 @@ class WrappedLogicTest {
         assertEquals(names.size, names.toSet().size) // every tag is unique
         assertTrue(SongMilestones.zipWithNext().all { (a, b) -> a.at < b.at } && MinuteMilestones.zipWithNext().all { (a, b) -> a.at < b.at })
     }
+
+    @Test fun `the count stops at each milestone for a second, easing in and out`() {
+        val marks = SongMilestones.map { it.at }
+        assertEquals(listOf(100, 250, 500, 1_000, 2_000, 3_000, 4_965), countStops(4_965, marks))
+        assertEquals(7 * 700 + 6 * 1000, stagedDuration(4_965, marks))
+        assertEquals(0f, stagedCount(4_965, marks, 0f))
+        assertEquals(50f, stagedCount(4_965, marks, 350f), 0.01f) // half way through the first run
+        assertTrue(stagedCount(4_965, marks, 70f) < 1f) // a gentle start
+        assertEquals(100f, stagedCount(4_965, marks, 700f)) // lands on the mark
+        assertEquals(100f, stagedCount(4_965, marks, 1_699f)) // and holds there for a second
+        assertTrue(stagedCount(4_965, marks, 1_750f) in 100f..110f) // then eases off again
+        assertEquals(4_965f, stagedCount(4_965, marks, 30_000f))
+        assertEquals(listOf(5_000), countStops(5_000, marks.filter { it > 5_000 })) // nothing below: one run
+        assertEquals(700, stagedDuration(42, marks)) // below the first milestone: a single run, no hold
+    }
 }

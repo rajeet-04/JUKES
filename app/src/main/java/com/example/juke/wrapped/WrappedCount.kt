@@ -42,40 +42,47 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /*
- * The counting number and the milestone badge it unlocks on the way up. Both read the card's clock, so they
- * replay with the card; the number is drawn, not composed, so the count costs no recomposition per frame.
+ * The counting number and the milestone badge it unlocks on the way up. The count runs to each milestone, eases
+ * to a stop, holds a second while the badge pops in, then eases off to the next (stagedCount). Everything reads the
+ * card's clock, so it replays with the card; the number is drawn, not composed, so it costs no recomposition.
  */
 
-/** The value shown at this moment of a count from 0 to [target], eased out (fast, then settling on the total). */
-private fun counted(target: Int, c: Clock, delayMs: Int, durMs: Int) = (target * eased(c, delayMs, durMs)).roundToInt()
+/** One staged count on a card: [target] climbing through [list]'s milestones, starting [delayMs] into the card. */
+internal class Count(val target: Int, val list: List<Milestone>, private val c: Clock, val delayMs: Int) {
+    private val marks = list.map { it.at }
+    /** When the count lands on [target], in card time. */
+    val endMs = delayMs + stagedDuration(target, marks)
+    fun value(): Float = stagedCount(target, marks, c() - delayMs)
+}
 
-/** [target] counting up from 0 with tabular digits, so the number doesn't jitter; shrinks to fit the width. */
 @Composable
-internal fun Ticker(target: Int, c: Clock, delayMs: Int, durMs: Int, fontSize: TextUnit, color: Color, modifier: Modifier = Modifier) {
+internal fun rememberCount(target: Int, list: List<Milestone>, c: Clock, delayMs: Int) =
+    remember(target, list, delayMs) { Count(target, list, c, delayMs) }
+
+/** The count with tabular digits, so the number doesn't jitter; shrinks to fit the width. */
+@Composable
+internal fun Ticker(count: Count, fontSize: TextUnit, color: Color, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     val style = W.Narrow.merge(TextStyle(fontSize = fontSize, color = color, fontFeatureSettings = "tnum"))
-    val full = remember(target, style) { measurer.measure(count(target), style) }
+    val full = remember(count.target, style) { measurer.measure(count(count.target), style) }
     val height = with(LocalDensity.current) { full.size.height.toDp() }
     Box(modifier.fillMaxWidth().height(height).drawWithCache {
         val fit = minOf(1f, size.width / full.size.width)
         onDrawBehind {
-            val now = measurer.measure(count(counted(target, c, delayMs, durMs)), style)
+            val now = measurer.measure(count(count.value().roundToInt()), style)
             scale(fit, pivot = Offset.Zero) { drawText(now, topLeft = Offset.Zero) }
         }
     })
 }
 
 /**
- * The milestone the count has passed, popping in each time it passes a new one (with a light tick), then a line
- * with the next one to reach. [unit] is the plural the gap is counted in ("songs", "minutes").
+ * The milestone the count has reached, popping in at each stop (with a light tick), then a line with the next one
+ * to reach once the count has landed. [unit] is the plural the gap is counted in ("songs", "minutes").
  */
 @Composable
-internal fun MilestoneBadge(
-    list: List<Milestone>, target: Int, unit: String, c: Clock, delayMs: Int, durMs: Int, accent: Color,
-    modifier: Modifier = Modifier,
-) {
+internal fun MilestoneBadge(count: Count, unit: String, c: Clock, accent: Color, modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
-    val now by remember(target) { derivedStateOf { reached(list, counted(target, c, delayMs, durMs)) } }
+    val now by remember(count) { derivedStateOf { reached(count.list, count.value().roundToInt()) } }
     LaunchedEffect(now) { if (now != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     Column(modifier) {
         AnimatedContent(
@@ -89,18 +96,19 @@ internal fun MilestoneBadge(
         ) { m ->
             if (m == null) Spacer(Modifier.height(40.dp))
             else Row(
-                Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.shimmer(4f, phase = 0.5f, strength = 0.25f).clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.16f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Txt("UNLOCKED", 10.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.08f)
                 Txt(m.name, 17.sp, style = W.Wide, color = accent, modifier = Modifier.padding(start = 10.dp))
             }
         }
-        val next = remember(target) { nextMilestone(list, target) }
+        val next = remember(count) { nextMilestone(count.list, count.target) }
         Txt(
             if (next == null) "Top of the ladder."
-            else "Next: ${next.name} at ${count(next.at)}, ${count(next.at - target)} $unit to go.",
-            13.sp, color = W.Muted, modifier = Modifier.padding(top = 8.dp).rise(c, delayMs + durMs),
+            else "Next: ${next.name} at ${count(next.at)}, ${count(next.at - count.target)} $unit to go.",
+            13.sp, color = W.Muted, modifier = Modifier.padding(top = 8.dp).rise(c, count.endMs),
         )
     }
 }
