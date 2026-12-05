@@ -101,7 +101,7 @@ internal fun CardBody(card: Card, r: WrappedReport, clock: Clock, actions: CardA
             Card.Songs -> Songs(r, clock, accent)
             Card.Persona -> PersonaCard(r, clock, accent)
             Card.Rank3, Card.Rank2, Card.Rank1 -> RankCard(rankOf(card)!!, r, clock)
-            Card.TopSongs -> Wallbox(r, clock, accent, actions)
+            Card.TopSongs -> TopFive(r, clock, accent, actions)
             Card.TopArtists -> TopArtists(r, clock, accent)
             Card.TopAlbums -> TopAlbums(r, clock, accent)
             Card.Sound -> Sound(r, clock, accent, actions)

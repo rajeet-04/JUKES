@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -32,7 +31,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -64,17 +62,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * The countdown (#3, #2, #1) and the wallbox after it. Each rank card plays its song muffled, as if through a wall,
- * while the card shows only when it was played; the song opens up on its hook, and at that moment the jukebox title
- * strip stamps the name in. Then the hook's words light up as they are sung.
+ * The countdown (#3, #2, #1) and the top five after it. Each rank card plays its song muffled, as if through a wall,
+ * while the card shows only how it was played; the song opens up on its hook, and at that moment the name stamps in
+ * over the cover. Then the hook's words light up as they are sung.
  */
 
 internal val LocalPlayback = staticCompositionLocalOf<WrappedPlayback?> { null }
-
-/** A jukebox title strip: cream card, red selection tab. */
-private val StripCream = Color(0xFFF3ECDC)
-private val StripRed = Color(0xFFC8352B)
-private val StripInk = Color(0xFF15151A)
 
 /** How hot each rank runs: #3 warm, #2 red, #1 white-hot. */
 internal fun rankHeat(rank: Int): Color = when (rank) { 3 -> W.Heat[6]; 2 -> W.Heat[7]; else -> W.Heat[9] }
@@ -91,47 +84,6 @@ internal fun Modifier.rankTint(color: Color) = drawBehind {
     )
 }
 
-/** Swings down into place from its top edge, like a strip dropped into a wallbox. */
-private fun Modifier.flipIn(c: Clock, delayMs: Int) = graphicsLayer {
-    val p = eased(c, delayMs, 560)
-    transformOrigin = TransformOrigin(0.5f, 0f)
-    cameraDistance = 14f * density
-    rotationX = (1 - p) * -100f
-    alpha = (p * 2.5f).coerceAtMost(1f)
-}
-
-/** One jukebox title strip. A null [title] is a blank strip: a song not yet named. */
-@Composable
-private fun TitleStrip(
-    code: String, title: String?, artist: String?, modifier: Modifier = Modifier, big: Boolean = true,
-    trailing: String? = null, stamp: () -> Float = { 1f },
-) {
-    Row(
-        modifier.fillMaxWidth().height(if (big) 96.dp else 60.dp).clip(RoundedCornerShape(3.dp)).background(StripCream),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.fillMaxHeight().width(if (big) 60.dp else 46.dp).background(StripRed), contentAlignment = Alignment.Center) {
-            Txt(code, if (big) 26.sp else 18.sp, style = W.Narrow, color = StripCream)
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (title == null) {
-                // Unprinted: the two ruled lines a strip has before anything is typed on it.
-                Box(Modifier.fillMaxWidth(0.78f).height(2.dp).background(StripRed.copy(alpha = 0.32f)))
-                Box(Modifier.padding(top = 22.dp).fillMaxWidth(0.5f).height(2.dp).background(StripRed.copy(alpha = 0.22f)))
-            } else {
-                Box(Modifier.graphicsLayer { val s = stamp(); alpha = s; scaleX = 1.16f - 0.16f * s; scaleY = scaleX }) {
-                    Txt(title, if (big) 21.sp else 15.sp, style = W.Wide, color = StripInk, maxLines = 1, align = TextAlign.Center)
-                }
-                Box(Modifier.padding(vertical = if (big) 6.dp else 4.dp).fillMaxWidth(0.86f).height(1.5.dp).background(StripRed.copy(alpha = 0.7f)))
-                if (artist != null) Box(Modifier.graphicsLayer { alpha = stamp() }) {
-                    Txt(artist, if (big) 14.sp else 12.sp, weight = FontWeight.SemiBold, color = StripInk.copy(alpha = 0.72f), maxLines = 1, align = TextAlign.Center)
-                }
-            }
-        }
-        if (trailing != null) Txt(trailing, 12.sp, weight = FontWeight.SemiBold, color = StripInk.copy(alpha = 0.55f), modifier = Modifier.padding(end = 12.dp))
-    }
-}
-
 /* ---- #3, #2, #1 ---- */
 
 @Composable
@@ -144,7 +96,8 @@ internal fun ColumnScope.RankCard(rank: Int, r: WrappedReport, c: Clock) {
     val still = remember { Snapshot.withoutReadObservation { c() } >= 29_000f }
     var revealAt by remember { mutableFloatStateOf(if (still) 0f else -1f) }
     val revealed = revealAt >= 0f
-    val since: () -> Float = { if (revealAt < 0f) -1f else c() - revealAt }
+    val since: Clock = { if (revealAt < 0f) -1f else c() - revealAt }
+    val level: () -> Float = { playback?.level(ref) ?: 0f }
     val haptics = LocalHapticFeedback.current
 
     // The name comes when the music opens up on the hook. With the song playing but no hook, after a short listen;
@@ -167,32 +120,61 @@ internal fun ColumnScope.RankCard(rank: Int, r: WrappedReport, c: Clock) {
     }
 
     Kicker(if (rank == 1) "Your number one" else "Your number $rank", c)
-    // The clue first: when it was played, before what it is.
-    if (song.days.isNotEmpty()) DaysRibbon(song.days, r.year, heat, c, Modifier.padding(top = 18.dp).fillMaxWidth().height(58.dp))
-    Txt(factLine(song, r.year), 17.sp, color = W.Soft, line = 1.45f, modifier = Modifier.padding(top = 12.dp).rise(c, 450))
+    // The clue first: how it was played, before what it is.
+    Txt(factLine(song, r.year), 17.sp, color = W.Soft, line = 1.45f, modifier = Modifier.padding(top = 10.dp).rise(c, 250))
+    if (song.days.isNotEmpty()) DaysRibbon(song.days, r.year, heat, c, Modifier.padding(top = 16.dp).fillMaxWidth().height(56.dp))
 
-    Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-        Crossfade(revealed, animationSpec = tween(if (still) 0 else 220), label = "rank-art") { open ->
-            if (!open) Numeral(rank, heat, c) { playback?.level(ref) ?: 0f }
-            else Cover(song, rank, heat, since) { playback?.level(ref) ?: 0f }
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.BottomStart) {
+        val side = minOf(maxWidth - 50.dp, maxHeight - 124.dp, 280.dp).coerceAtLeast(96.dp)
+        Crossfade(revealed, animationSpec = tween(if (still) 0 else 240), label = "rank") { open ->
+            if (!open) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { Numeral(rank, heat, c, level) }
+            else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                Box {
+                    Cover(song, rank, heat, side, since, level, Modifier.padding(start = 50.dp))
+                    Txt("$rank", 96.sp, style = W.Narrow, color = heat, line = 1f, modifier = Modifier.offset((-6).dp, (-30).dp))
+                }
+                // The name stamps in with a knock as the hook opens.
+                Column(
+                    Modifier.padding(start = 50.dp, top = 16.dp).graphicsLayer {
+                        val t = since()
+                        val p = if (still) 1f else eased({ t }, 0, 220)
+                        val k = jolt(t)
+                        alpha = p
+                        scaleX = 1.12f - 0.12f * p; scaleY = scaleX
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        translationX = 8.dp.toPx() * k
+                        translationY = 3.dp.toPx() * abs(k)
+                    }.semantics { contentDescription = "Number $rank: ${song.title} by ${song.artist}" }
+                ) {
+                    Txt(song.title, 30.sp, style = W.Wide, line = 1.02f, maxLines = 2)
+                    Txt(song.artist, 16.sp, color = W.Soft, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
         }
     }
 
-    TitleStrip(
-        code = "A$rank", title = song.title.takeIf { revealed }, artist = song.artist,
-        stamp = { if (still) 1f else eased({ since() }, 0, 200) },
-        modifier = Modifier.flipIn(c, 250).graphicsLayer {
-            val k = jolt(since())
-            translationX = 8.dp.toPx() * k
-            translationY = 3.dp.toPx() * abs(k)
-            val kick = if (revealAt >= 0f && !still) playback?.kick(ref) ?: 0f else 0f
-            scaleX = 1f + 0.03f * kick; scaleY = scaleX
-        }.semantics { contentDescription = if (revealed) "Number $rank: ${song.title} by ${song.artist}" else "Number $rank, not yet named" },
-    )
+    // Under a rule: the hook as it is sung, or (before the name, or with no lyrics) the song's numbers.
     val hook = playback?.hooks?.get(ref)
-    Box(Modifier.padding(top = 18.dp).fillMaxWidth().height(64.dp)) {
-        if (revealed && hook != null) HookLine(hook, ref, playback, heat, c, Modifier.fillMaxWidth().height(64.dp).rise({ since() }, 150))
-        else if (revealed) Txt("${count(song.plays)} plays this year", 15.sp, color = W.Muted, modifier = Modifier.rise({ since() }, 150))
+    Box(
+        Modifier.padding(top = 22.dp).fillMaxWidth().height(92.dp).rise(c, 500).drawWithCache {
+            onDrawBehind { drawLine(W.Rule, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+        }.padding(top = 16.dp)
+    ) {
+        Crossfade(revealed && hook != null, animationSpec = tween(if (still) 0 else 300), label = "rank-foot") { sung ->
+            if (sung && hook != null && playback != null) Column {
+                Txt("A$rank  ·  THE HOOK", 12.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.06f)
+                HookLine(hook, ref, playback, heat, c, Modifier.padding(top = 8.dp).fillMaxWidth().height(56.dp))
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val stats = listOfNotNull(
+                    "Minutes" to count(song.minutes), "Plays" to count(song.plays),
+                    songFacts(song.days)?.let { "Days" to count(it.daysPlayed) },
+                )
+                for ((k, v) in stats) Column(Modifier.weight(1f)) {
+                    Txt(k, 12.sp, weight = FontWeight.SemiBold, color = W.Muted)
+                    FitTxt(v, 34.sp, style = W.Narrow, line = 1.05f, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
     }
 }
 
@@ -200,44 +182,42 @@ internal fun ColumnScope.RankCard(rank: Int, r: WrappedReport, c: Clock) {
 @Composable
 private fun Numeral(rank: Int, heat: Color, c: Clock, level: () -> Float) {
     Txt(
-        "$rank", 230.sp, style = W.Narrow, color = heat, line = 1f,
-        modifier = Modifier.pop(c, 150).graphicsLayer {
+        "$rank", 240.sp, style = W.Narrow, color = heat, line = 0.86f,
+        modifier = Modifier.offset(x = (-8).dp).pop(c, 150).graphicsLayer {
             c() // redraw every frame while the card runs
-            val s = 1f + 0.10f * level()
+            val s = 1f + 0.08f * level()
+            transformOrigin = TransformOrigin(0f, 1f)
             scaleX = s; scaleY = s
         },
     )
 }
 
 @Composable
-private fun Cover(song: TopSong, rank: Int, heat: Color, since: () -> Float, level: () -> Float) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val side = minOf(maxWidth, maxHeight, 300.dp)
-        if (rank == 1) Slices(song, side, heat, since, level)
-        else Art(
-            song.image, side, heat, song.title, description = "Album art of ${song.title}",
-            modifier = Modifier.graphicsLayer {
-                val p = eased({ since() }, 0, 520)
-                val s = (0.88f + 0.12f * p) * (1f + 0.025f * level())
-                alpha = p; scaleX = s; scaleY = s
-            },
-        )
-    }
+private fun Cover(song: TopSong, rank: Int, heat: Color, side: Dp, since: Clock, level: () -> Float, modifier: Modifier) {
+    if (rank == 1) Slices(song, side, heat, since, level, modifier)
+    else Art(
+        song.image, side, heat, song.title, description = "Album art of ${song.title}",
+        modifier = modifier.graphicsLayer {
+            val p = eased(since, 0, 520)
+            val s = (0.9f + 0.1f * p) * (1f + 0.02f * level())
+            alpha = p; scaleX = s; scaleY = s
+        },
+    )
 }
 
 /** #1's cover, cut into strips that drop in one after another and then shift with the music. */
 @Composable
-private fun Slices(song: TopSong, side: Dp, heat: Color, since: () -> Float, level: () -> Float) {
+private fun Slices(song: TopSong, side: Dp, heat: Color, since: Clock, level: () -> Float, modifier: Modifier) {
     val n = 7
     val t = LocalAmbient.current
     val w = side / n
-    Row(Modifier.size(side).semantics { contentDescription = "Album art of ${song.title}" }) {
+    Row(modifier.size(side).clip(RoundedCornerShape(8.dp)).semantics { contentDescription = "Album art of ${song.title}" }) {
         repeat(n) { i ->
             Box(
                 Modifier.width(w).height(side).graphicsLayer {
-                    val p = eased({ since() }, i * 70, 560)
+                    val p = eased(since, i * 70, 560)
                     val drop = (1 - p) * -60.dp.toPx()
-                    val sway = 10.dp.toPx() * level() * sin(t() * 5.3f + i * 1.9f)
+                    val sway = 8.dp.toPx() * level() * sin(t() * 5.3f + i * 1.9f)
                     translationY = drop + sway
                     alpha = p
                     clip = true
@@ -303,31 +283,49 @@ private fun HookLine(hook: Hook, ref: SongRef, playback: WrappedPlayback, color:
     })
 }
 
-/* ---- The wallbox: the top five as strips ---- */
+/* ---- The top five ---- */
 
+/** #1 large, with its number over the cover, then 2 to 5 as rows; minutes on the right, as the list is ranked. */
 @Composable
-internal fun ColumnScope.Wallbox(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
+internal fun ColumnScope.TopFive(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
     val songs = r.topSongs.filter { it.title.isNotBlank() }.take(5)
+    val top = songs.first()
     Kicker(if (songs.size >= 5) "Your top 5 songs" else "Your top songs", c)
-    Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        songs.forEachIndexed { i, s ->
-            TitleStrip(
-                code = "A${i + 1}", title = s.title, artist = s.artist, big = i == 0,
-                trailing = "${count(s.plays)}", modifier = Modifier.flipIn(c, 150 + i * 150),
-            )
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 34.dp)) {
+        val art = minOf(250.dp, maxWidth - 50.dp, maxHeight - 100.dp).coerceAtLeast(96.dp)
+        Column {
+            Box(Modifier.pop(c, 100)) {
+                Art(top.image, art, accent, top.title, modifier = Modifier.padding(start = 50.dp), description = "Album art of your number one song")
+                Txt("1", 96.sp, style = W.Narrow, color = accent, line = 1f, modifier = Modifier.offset((-6).dp, (-30).dp))
+            }
+            Column(Modifier.padding(start = 50.dp, top = 14.dp).rise(c, 300)) {
+                Txt(top.title, 26.sp, style = W.Wide, line = 1.05f, maxLines = 2)
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (actions.playing != null) Equalizer(accent, Modifier.padding(end = 8.dp))
+                    Txt("${top.artist} · ${count(top.minutes)} min", 15.sp, color = W.Soft, maxLines = 1)
+                }
+            }
         }
     }
-    Txt("Plays this year on the right.", 13.sp, color = W.Muted, modifier = Modifier.padding(top = 10.dp).rise(c, 150 + songs.size * 150))
-    Spacer(Modifier.weight(1f))
-    val top = songs.first()
-    Row(Modifier.rise(c, 300 + songs.size * 150), verticalAlignment = Alignment.CenterVertically) {
-        Art(top.image, 64.dp, accent, top.title, radius = 6.dp, description = "Album art of your number one song")
-        Column(Modifier.padding(start = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (actions.playing != null) Equalizer(accent, Modifier.padding(end = 8.dp))
-                Txt(top.title, 17.sp, weight = FontWeight.Bold, maxLines = 1)
+    Column(Modifier.padding(top = 14.dp)) {
+        songs.drop(1).forEachIndexed { i, s ->
+            Row(
+                Modifier.fillMaxWidth().rise(c, 450 + i * 90).drawWithCache {
+                    onDrawBehind { drawLine(W.Rule, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Txt("${i + 2}", 24.sp, style = W.Narrow, color = W.Muted, modifier = Modifier.width(26.dp))
+                Art(s.image, 42.dp, accent, s.title, radius = 6.dp, modifier = Modifier.padding(start = 8.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp)) {
+                    Txt(s.title, 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                    Txt(s.artist, 13.sp, color = W.Muted, maxLines = 1)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Txt(count(s.minutes), 20.sp, style = W.Narrow, line = 1f)
+                    Txt("min", 11.sp, weight = FontWeight.SemiBold, color = W.Muted)
+                }
             }
-            Txt("${top.artist}, ${count(top.minutes)} minutes", 14.sp, color = W.Soft, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
