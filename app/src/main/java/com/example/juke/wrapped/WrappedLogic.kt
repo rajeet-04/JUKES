@@ -355,11 +355,12 @@ fun wheelPosition(s: Stage, place: Int): Float {
     return (a % 10) + travel * s.progress
 }
 
-/* ---- Count impact: the rattle while it runs, the jolt and falling chips at each mark ---- */
+/* ---- Count impact: the rattle while it runs, the jolt and the heat flare at each mark ---- */
 
-/** How long the jolt at each mark lasts, and how long a chip falls before it is gone. */
+/** How long the jolt at each mark lasts. */
 const val JOLT_MS = 380
-const val CHIP_LIFE_MS = 1_100
+/** How long the flare of heat at each mark takes to fade. */
+const val FLARE_MS = 450
 
 /** When (ms into the count) it lands on each of its stops. */
 fun landings(target: Int, marks: List<Int>, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): List<Int> =
@@ -389,27 +390,4 @@ fun rattle(step: Int): Float {
     return ((h and 0xFFFF) / 32767.5f) - 1f
 }
 
-/**
- * One chip knocked off the counter at a mark: where it starts ([x], [y] as 0..1 of the panel), how it flies (dp/s, up
- * is negative), how fast it spins (degrees/s), its size (dp) and shape, and whether it is a pale fleck or the level's
- * colour. The same mark always throws the same chips, so a replay looks the same.
- */
-data class Chip(val x: Float, val y: Float, val vx: Float, val vy: Float, val spin: Float, val size: Float, val aspect: Float, val pale: Boolean)
-
-/** The chips thrown at the [mark]-th landing. */
-fun chips(mark: Int, n: Int = 16): List<Chip> {
-    val r = java.util.Random(mark * 7_919L + 104_729L)
-    fun f(a: Float, b: Float) = a + (b - a) * r.nextFloat()
-    return List(n) {
-        val x = f(0.06f, 0.94f)
-        Chip(
-            x = x, y = f(0.38f, 0.78f),
-            vx = (x - 0.5f) * f(120f, 320f) + f(-40f, 40f), // flung outward from the middle
-            vy = f(-300f, -60f), spin = f(-900f, 900f), size = f(3f, 8.5f), aspect = f(0.35f, 1f), pale = r.nextFloat() < 0.3f,
-        )
-    }
-}
-
-/** Gravity on the chips, dp/s². */
-const val CHIP_GRAVITY = 1_700f
 

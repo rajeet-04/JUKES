@@ -85,10 +85,12 @@ internal fun artFor(card: Card, r: WrappedReport): String? {
 @Composable
 internal fun CardBody(card: Card, r: WrappedReport, clock: Clock, actions: CardActions, modifier: Modifier) {
     val accent = accentFor(card)
-    Column(modifier) {
+    // The minutes count heats the whole screen, so it is made here, under everything the card draws.
+    val heat = if (card == Card.Minutes) rememberCount(r.minutes, MinuteMilestones, clock, delayMs = 300, colors = W.Heat) else null
+    Column(if (heat != null) modifier.heatTint(heat) else modifier) {
         when (card) {
             Card.Open -> Open(r, clock, accent)
-            Card.Minutes -> Minutes(r, clock, accent, actions)
+            Card.Minutes -> Minutes(r, clock, heat!!, actions)
             Card.Songs -> Songs(r, clock, accent)
             Card.Persona -> PersonaCard(r, clock, accent)
             Card.TopSongs -> TopSongs(r, clock, accent, actions)
@@ -141,12 +143,11 @@ private fun androidx.compose.foundation.layout.RowScope.Fill2() = Spacer(Modifie
 /* ---- 2 Minutes ---- */
 
 @Composable
-private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
-    val minutesCount = rememberCount(r.minutes, MinuteMilestones, c, delayMs = 300, accent = accent)
+private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, minutesCount: Count, actions: CardActions) {
     Txt("You pressed play and kept going.", 26.sp, weight = FontWeight.Bold, line = 1.2f,
         modifier = Modifier.padding(top = 40.dp).widthIn(max = 300.dp).rise(c))
     Column(
-        Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).jolt(minutesCount).rattle(minutesCount, 2f).chips(minutesCount)
+        Modifier.padding(top = 36.dp).fillMaxWidth().pop(c, 300).jolt(minutesCount).rattle(minutesCount, 2f)
             .shimmer(5.5f, strength = 0.12f).clip(RoundedCornerShape(22.dp)).background(W.Panel)
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 18.dp)
             .semantics { contentDescription = "${count(r.minutes)} minutes listened" }
@@ -198,7 +199,7 @@ private fun Wheel(place: Int, count: Count, modifier: Modifier) {
 @Composable
 private fun ColumnScope.Songs(r: WrappedReport, c: Clock, accent: Color) {
     Kicker("You played", c, top = 40)
-    val songsCount = rememberCount(r.distinctSongs, SongMilestones, c, delayMs = 150, accent = accent)
+    val songsCount = rememberCount(r.distinctSongs, SongMilestones, c, delayMs = 150, colors = levelColors(accent))
     CountTag(songsCount, Modifier.padding(top = 10.dp))
     Ticker(
         songsCount, fontSize = 112.sp,

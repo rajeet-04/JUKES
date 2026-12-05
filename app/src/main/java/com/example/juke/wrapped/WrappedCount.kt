@@ -13,12 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -45,16 +44,18 @@ import kotlin.math.roundToInt
  */
 
 /** One staged count on a card: [target] climbing through [list]'s milestones, starting [delayMs] into the card. */
-internal class Count(val target: Int, val list: List<Milestone>, private val c: Clock, val delayMs: Int, accent: Color) {
+internal class Count(val target: Int, val list: List<Milestone>, private val c: Clock, val delayMs: Int, private val colors: List<Color>) {
     private val marks = list.map { it.at }
-    /** One colour per level: the card's own below the first milestone, then a new one at each. */
-    private val colors = listOf(accent) + listOf(W.Mint, W.Gold, W.Coral, W.Pink, W.Sky).filter { it != accent }
     /** When the count lands on [target], in card time. */
     val endMs = delayMs + stagedDuration(target, marks)
     fun value(): Float = stagedCount(target, marks, c() - delayMs)
     fun stage(): Stage = stageAt(target, marks, c() - delayMs)
     fun tag(): Milestone? = tagAt(list, stage())
     fun colorOf(level: Int): Color = colors[level % colors.size]
+    /** 0..1, how far up its colours the count is: blends along each run like [color]. */
+    fun heat(): Float = stage().let { levelOf(list, it.from) + (levelOf(list, it.to) - levelOf(list, it.from)) * it.progress } / colors.lastIndex
+    /** A flare at each mark it lands on: 1 at the moment of impact, gone after [FLARE_MS]. */
+    fun flare(): Float = landed().lastOrNull()?.second?.let { (1f - it / FLARE_MS).coerceIn(0f, 1f) } ?: 0f
     /** The number's colour: blending from the level it left to the one it is running to, along the run. */
     fun color(): Color = stage().let { lerp(colorOf(levelOf(list, it.from)), colorOf(levelOf(list, it.to)), it.progress) }
     private val lands = landings(target, marks)
@@ -72,8 +73,33 @@ internal class Count(val target: Int, val list: List<Milestone>, private val c: 
 }
 
 @Composable
-internal fun rememberCount(target: Int, list: List<Milestone>, c: Clock, delayMs: Int, accent: Color) =
-    remember(target, list, delayMs, accent) { Count(target, list, c, delayMs, accent) }
+internal fun rememberCount(target: Int, list: List<Milestone>, c: Clock, delayMs: Int, colors: List<Color>) =
+    remember(target, list, delayMs, colors) { Count(target, list, c, delayMs, colors) }
+
+/** One colour per level: the card's own below the first milestone, then a new one at each. */
+internal fun levelColors(accent: Color): List<Color> = listOf(accent) + listOf(W.Mint, W.Gold, W.Coral, W.Pink, W.Sky).filter { it != accent }
+
+/**
+ * Tints the whole screen with the count's colour, behind everything on the card: a wash plus a glow round the
+ * number, both stronger the hotter the count runs, flaring briefly at each mark. Drawn well past the card's own
+ * bounds; the backdrop clips it to the screen.
+ */
+internal fun Modifier.heatTint(count: Count) = drawBehind {
+    val color = count.color()
+    val heat = count.heat()
+    val flare = count.flare()
+    val big = 4_000f
+    val all = Size(size.width + 2 * big, size.height + 2 * big)
+    val corner = Offset(-big, -big)
+    drawRect(color.copy(alpha = 0.06f + 0.10f * heat + 0.08f * flare), topLeft = corner, size = all)
+    drawRect(
+        Brush.radialGradient(
+            listOf(color.copy(alpha = (0.22f + 0.22f * heat + 0.18f * flare).coerceAtMost(0.7f)), Color.Transparent),
+            center = Offset(size.width / 2, size.height * 0.34f), radius = size.width * (1.0f + 0.25f * flare),
+        ),
+        topLeft = corner, size = all,
+    )
+}
 
 /** Draws [text] in the count's colour, with its landing glow. */
 internal fun DrawScope.drawCount(count: Count, text: TextLayoutResult, topLeft: Offset) {
@@ -141,29 +167,3 @@ internal fun Modifier.jolt(count: Count, reach: Float = 9f) = graphicsLayer {
     translationX = reach.dp.toPx() * k
     translationY = reach.dp.toPx() * 0.35f * kotlin.math.abs(k)
 }
-
-/**
- * Chips that break off at each mark the count lands on and fall: flung out from the middle, spinning, pulled down,
- * fading out over their last third. Drawn over the content and not clipped to it, so they fall past the edge.
- */
-internal fun Modifier.chips(count: Count) = drawWithContent {
-    drawContent()
-    for ((mark, ago, level) in count.landed()) {
-        if (ago >= CHIP_LIFE_MS) continue
-        val t = ago / 1000f
-        val alpha = (3f * (1f - ago / CHIP_LIFE_MS)).coerceIn(0f, 1f)
-        val color = count.colorOf(level)
-        for (chip in chips(mark)) {
-            val x = chip.x * size.width + (chip.vx * t).dp.toPx()
-            val y = chip.y * size.height + (chip.vy * t + 0.5f * CHIP_GRAVITY * t * t).dp.toPx()
-            val w = chip.size.dp.toPx()
-            val h = w * chip.aspect
-            translate(x, y) {
-                rotate(chip.spin * t, pivot = Offset.Zero) {
-                    drawRect(if (chip.pale) W.Paper else color, topLeft = Offset(-w / 2, -h / 2), size = Size(w, h), alpha = alpha)
-                }
-            }
-        }
-    }
-}
-

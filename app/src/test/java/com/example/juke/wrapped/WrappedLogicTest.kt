@@ -244,8 +244,5 @@ class WrappedLogicTest {
         assertTrue(kotlin.math.abs(jolt(16f)) > 0.7f) // hits hard straight away
         assertTrue((0..500).all { rattle(it) in -1f..1f })
         assertEquals(rattle(42), rattle(42))
-        assertEquals(chips(3), chips(3)) // a replay throws the same chips
-        assertTrue(chips(3) != chips(4))
-        assertTrue(chips(0).all { it.vy < 0f && it.x in 0f..1f })
     }
 }

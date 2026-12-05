@@ -72,6 +72,12 @@ internal object W {
     val Amber = Color(0xFFF7B955)
     val Steel = Color(0xFFB8C4D0)
 
+    /** Cold to hot, one colour per minutes level: ice blue below the first mark up to white heat at the top. */
+    val Heat = listOf(
+        Color(0xFF5B8CFF), Color(0xFF4FC3F7), Color(0xFF4FE3C9), Color(0xFF9BE870), Color(0xFFF2DE5C),
+        Color(0xFFF7B04A), Color(0xFFFF8040), Color(0xFFFF4D4D), Color(0xFFFF3D8B), Color(0xFFFFE6D9),
+    )
+
     private fun archivo(width: Float) = FontFamily(
         Font(
             R.font.wrapped_archivo, FontWeight.Black,
