@@ -18,6 +18,8 @@ const EMPTY_FRESH_MS = 3600_000;
 const MIN_REFRESH_MS = 10 * 60_000;
 /** The nightly precompute redoes a snapshot once it is this old: about once a night, wherever in the window it ran. */
 const NIGHTLY_AGE_MS = 20 * 3600_000;
+/** The precompute counts only accounts signed in on a phone that reached us this recently (sessions.seen_at). */
+const ACTIVE_MS = 14 * 86_400_000;
 /** Days of a closed year still arrive after it ends (the app uploads a day only once it is over, and on its next open). */
 const YEAR_SETTLE_MS = 14 * 86_400_000;
 
@@ -568,8 +570,8 @@ export async function wrapped(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * Cron, December nights only: refreshes the snapshot of one account whose copy is missing or older than
- * NIGHTLY_AGE_MS. One per run keeps a run inside the free plan's 50 outside requests (about 22 per account); the
+ * Cron, December nights only: refreshes the snapshot of one active account (a session seen within ACTIVE_MS) whose
+ * copy is missing or older than NIGHTLY_AGE_MS. Signed-out and idle accounts cost no PostHog queries. One per run keeps a run inside the free plan's 50 outside requests (about 22 per account); the
  * pick is random so an account that keeps failing cannot hold up the rest.
  */
 export async function precompute(env: Env, now = Date.now()): Promise<void> {
@@ -578,8 +580,10 @@ export async function precompute(env: Env, now = Date.now()): Promise<void> {
     const year = day.getUTCFullYear();
     const due = await env.DB.prepare(`SELECT u.id, u.email, c.body, c.computed_at FROM users u
         LEFT JOIN wrapped_cache c ON c.user_id = u.id AND c.year = ?
-        WHERE c.computed_at IS NULL OR c.computed_at < ? ORDER BY RANDOM() LIMIT 1`)
-        .bind(year, now - NIGHTLY_AGE_MS).first<{ id: string; email: string; body: string | null; computed_at: number | null }>();
+        WHERE (c.computed_at IS NULL OR c.computed_at < ?)
+          AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.seen_at >= ?)
+        ORDER BY RANDOM() LIMIT 1`)
+        .bind(year, now - NIGHTLY_AGE_MS, now - ACTIVE_MS).first<{ id: string; email: string; body: string | null; computed_at: number | null }>();
     if (!due) return;
     const row = due.body != null && due.computed_at != null ? { body: due.body, computed_at: due.computed_at } : null;
     const out = await refresh(env, due.id, due.email, year, now, row);

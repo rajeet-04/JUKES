@@ -40,7 +40,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.juke.database.MusicDatabase
 import com.example.juke.models.SpotifyTrack
-import com.example.juke.models.trusted
+import com.example.juke.models.LyricsTrust
 import com.example.juke.network.AlexaBackendApi
 import com.example.juke.network.SpotifyApi
 import kotlinx.coroutines.CancellationException
@@ -48,7 +48,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -82,27 +81,26 @@ internal fun hookedClip(c: Clip, hook: Hook?, still: Boolean): Clip {
 
 internal object WrappedLyrics {
     private val found = ConcurrentHashMap<SongRef, Hook>()
-    private val missing = ConcurrentHashMap.newKeySet<SongRef>()
 
     /**
-     * The hook of [song] from the app's own lyrics lookup, or null. Only timed lyrics a person made count: the
-     * YouTube caption and YT Music tiers (id -1) are refused, and so is timing [trusted] rejects.
+     * The hook of [song] from lyrics already cached on this phone (the song's row in the library, saved when it was
+     * played with lyrics), with the user's own timing correction for it. Nothing is fetched: without cached timed
+     * lyrics there is no hook, and the card shows none. Timing [LyricsTrust] rejects is ignored, as in the player.
      */
-    suspend fun hook(song: SongRef, durationSec: Int?): Hook? {
+    suspend fun hook(context: Context, song: SongRef, durationSec: Int?): Hook? {
         found[song]?.let { return it }
-        if (song in missing) return null
-        val res = try {
-            withTimeoutOrNull(8_000) { SpotifyApi.searchLyrics(song.title, song.artist, duration = durationSec) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return null // a network failure is not a miss
+        return withContext(Dispatchers.IO) {
+            val dao = MusicDatabase.getDatabase(context).trackDao()
+            val row = dao.searchTracksLight(song.title, 25)
+                .filter { e -> (song.spotifyId != null && e.spotifyId == song.spotifyId) || sameSong(e.title, e.artist, song) }
+                .firstNotNullOfOrNull { e -> dao.getTrackByUuid(e.uuid)?.takeIf { !it.syncedLyrics.isNullOrBlank() } }
+                ?: return@withContext null
+            val synced = row.syncedLyrics!!
+            val length = (durationSec ?: row.durationSec.takeIf { it > 0 })?.times(1000L)
+            if (!LyricsTrust.hasRenderableLine(synced) || LyricsTrust.timingProblem(LyricsTrust.stampsMs(synced), length) != null) return@withContext null
+            val lines = parseLrc(synced).map { it.copy(ms = (it.ms + row.lyricsOffsetMs).coerceAtLeast(0)) }
+            hookIndex(lines, length)?.let { Hook(lines, it) }?.also { found[song] = it }
         }
-        val synced = res?.takeIf { it.id != -1 }?.trusted(durationSec)?.syncedLyrics
-        val lines = synced?.let(::parseLrc).orEmpty()
-        val hook = hookIndex(lines, durationSec?.times(1000L))?.let { Hook(lines, it) }
-        if (hook != null) found[song] = hook else if (res != null) missing += song
-        return hook
     }
 }
 
@@ -206,9 +204,9 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
         soundtrack(r).forEach { song ->
             launch {
                 val c = WrappedAudio.clipFor(context, song) ?: run { if (song in countdown) playback.hooks[song] = null; return@launch }
-                // A countdown song waits for its lyrics (8 s at most), so its clip starts at the hook.
+                // A countdown song's clip starts at its hook, from lyrics cached on the phone.
                 if (song in countdown) {
-                    val hook = WrappedLyrics.hook(song, c.durationSec)
+                    val hook = WrappedLyrics.hook(context, song, c.durationSec)
                     playback.hooks[song] = hook
                     clips[song] = hookedClip(c, hook, still)
                 } else clips[song] = c
