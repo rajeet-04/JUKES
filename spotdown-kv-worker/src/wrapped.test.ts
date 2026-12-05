@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, it, test } from 'bun:test';
 import { lit } from './posthog';
-import { addSongs, estimateQueries, filterFor, longestStreak, mergeArtists, queries, shape, songPool, weekday, who } from './wrapped';
+import { addSongDays, addSongs, estimateQueries, songDaysQuery, filterFor, longestStreak, mergeArtists, queries, shape, songPool, weekday, who } from './wrapped';
 
 test('an email with quotes or backslashes cannot end the HogQL string', () => {
     expect(lit("o'brien@x.com")).toBe("'o\\'brien@x.com'");
@@ -121,3 +121,22 @@ test('each top artist, album and genre gets its most played song for the backgro
     expect(w.top_genres[2].song).toEqual({ title: 'Other JANI', artist: 'JANI, Talwiinder', spotify_id: 'sp3' });
     expect(w.top_genres[3].song).toBeUndefined();
 });
+
+describe('top song days', () => {
+    const top = [{ title: "Woh", artist: 'Khatth' }, { title: "it's O'K", artist: 'A, B' }];
+    it('matches the top songs by lowercase title and artist, escaping quotes, in both periods', () => {
+        const q = songDaysQuery('me@x.com', 2026, [], top, { tz: 'Asia/Kolkata', until: '2026-11-23' });
+        expect(q).toContain("= 'woh' AND");
+        expect(q).toContain("'it\\'s o\\'k'");
+        expect(q).toContain('UNION ALL');
+        expect(q).toMatch(/LIMIT 2000\s*$/);
+        expect(songDaysQuery('me@x.com', 2026, [], top, null)).not.toContain('UNION ALL');
+    });
+    it('puts [day of year, plays] pairs on each song, merging both periods and skipping bad dates', () => {
+        const w = { year: 2026, top_songs: [{ title: 'Woh' }, { title: 'x' }] } as any;
+        addSongDays(w, [[0, '2026-01-01', 2], [0, '2026-01-03', 1], [0, '2026-01-03', 3], [1, '2026-12-31', 1], [0, 'bad', 9], [5, '2026-02-01', 1], [1, '2025-12-31', 4]]);
+        expect(w.top_songs[0].days).toEqual([[0, 2], [2, 4]]);
+        expect(w.top_songs[1].days).toEqual([[364, 1]]);
+    });
+});
+

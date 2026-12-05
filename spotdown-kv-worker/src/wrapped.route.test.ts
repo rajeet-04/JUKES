@@ -45,6 +45,7 @@ function stubPostHog(opts: { fail?: boolean; days?: unknown[][]; est?: { small?:
             sent.push(sql);
             const est = opts.est ?? {};
             const rows =
+                sql.includes('multiIf(') ? [[0, '2026-12-01', 5], [0, '2026-12-03', 2]] :
                 sql.includes('uniq(lt, la)') ? [[3]] :
                 sql.includes("event = 'song_played'") ? (
                     sql.includes("'d' AS kind") ? (est.small ?? []) :
@@ -105,11 +106,12 @@ test('computes from PostHog, adds Spotify names, then serves the cache', async (
     expect(w.top_artists[0].image).toBe('ar1-320'); // closest to 300 px
     expect(w.top_songs[0].image).toBe('al-300'); // from the song's album id
     expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie']);
-    expect(sent.length).toBe(9); // 5 report queries, 3 for the estimate before the first report, distinct songs
+    expect(sent.length).toBe(10); // 5 report queries, 3 for the estimate before the first report, distinct songs, song days
+    expect(w.top_songs[0].days).toEqual([[334, 5], [336, 2]]);
     expect(sent.every(s => s.includes("distinct_id = 'me@x.com'"))).toBe(true); // the account's own lowercased email
     expect(w.estimated_before).toBeNull(); // no song_played rows: nothing was estimated
     await get(env, t, `?year=${year}`);
-    expect(sent.length).toBe(9); // second request came from the cache
+    expect(sent.length).toBe(10); // second request came from the cache
 });
 
 test('a failing Spotify token fetch only skips the names', async () => {
@@ -169,7 +171,7 @@ test('a stale snapshot is served at once and flagged; refresh=1 replaces it', as
     const fresh = await (await get(env, t, '?refresh=1')).json() as any;
     expect(fresh.plays).toBe(5);
     expect(fresh.stale).toBeUndefined();
-    expect(sent.length).toBe(9);
+    expect(sent.length).toBe(10);
     const again = await (await get(env, t)).json() as any;
     expect(again.plays).toBe(5); // the replaced snapshot, now fresh
     expect(again.stale).toBeUndefined();
@@ -197,14 +199,14 @@ test('the December precompute fills one due account per run, and only in Decembe
 
     const dec = Date.UTC(2026, 11, 6, 20);
     await precompute(env, dec);
-    expect(sent.length).toBe(9);
+    expect(sent.length).toBe(10);
     const row = await env.DB.prepare('SELECT year, computed_at FROM wrapped_cache').first() as any;
     expect(row).toEqual({ year: 2026, computed_at: dec });
 
     await precompute(env, dec + 3600_000); // done tonight: nothing due
-    expect(sent.length).toBe(9);
+    expect(sent.length).toBe(10);
     await precompute(env, dec + 24 * 3600_000); // the next night redoes it
-    expect(sent.length).toBe(18);
+    expect(sent.length).toBe(20);
     expect((await env.DB.prepare('SELECT computed_at FROM wrapped_cache').first() as any).computed_at).toBe(dec + 24 * 3600_000);
 });
 
@@ -278,7 +280,7 @@ test('a rate limit stops the query sequence and honors Retry-After', async () =>
     setSystemTime(new Date(now.getTime() + 15_000));
     const sent = stubPostHog();
     expect((await get(env, token)).status).toBe(200);
-    expect(sent).toHaveLength(9);
+    expect(sent).toHaveLength(10);
 });
 
 test('listening before the first report is estimated from song_played, claimed install ids included', async () => {
@@ -299,7 +301,7 @@ test('listening before the first report is estimated from song_played, claimed i
     const w = await (await get(env, t, '?year=2026')).json() as any;
     expect(sent.every(s => s.includes(`'${claim}'`))).toBe(true);
     const est = sent.filter(s => s.includes("event = 'song_played'"));
-    expect(est.length).toBe(4); // 3 estimate queries and the distinct-songs union
+    expect(est.length).toBe(5); // 3 estimate queries, the distinct-songs union and the song days
     expect(est.every(s => s.includes("toTimeZone(timestamp, 'Asia/Calcutta')") && s.includes("day < toDate('2026-11-23')"))).toBe(true);
     expect(w.estimated_before).toBe('2026-11-23');
     expect(w.plays).toBe(19);
@@ -355,5 +357,5 @@ test('a PostHog 504 is retried once, so one slow query does not fail the whole c
     expect(res.status).toBe(200);
     expect((await res.json() as any).plays).toBe(5);
     expect(timeouts).toBe(1);
-    expect(sent.length).toBe(9); // the retried query, then the other eight
+    expect(sent.length).toBe(10); // the retried query, then the other nine
 });

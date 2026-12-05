@@ -122,6 +122,42 @@ export function playsBase(email: string, year: number, claimed: string[], tz: st
             ) WHERE day >= toDate('${year}-01-01') AND day < toDate('${until}'))`;
 }
 
+/**
+ * Plays per day of each of the top songs ([top], matched by lowercase title and artist), as rows [index, local date,
+ * plays]: measured from the daily reports' track lists, plus the estimated period's song starts when there is one.
+ */
+export function songDaysQuery(email: string, year: number, claimed: string[], top: { title: string; artist: string }[],
+                              est: { tz: string; until: string } | null): string {
+    const which = (t: string, a: string) => `multiIf(${top.map((s, i) =>
+        `${t} = ${lit(s.title.trim().toLowerCase())} AND ${a} = ${lit(s.artist.trim().toLowerCase())}, ${i}`).join(', ')}, -1)`;
+    const measured = `SELECT ${which("lower(trimBoth(JSONExtractString(t, 'title')))", "lower(trimBoth(JSONExtractString(t, 'artist')))")} AS i,
+                        day, toFloat(JSONExtractInt(t, 'plays')) AS p
+                      FROM (SELECT JSONExtractString(properties, 'date') AS day, arrayJoin(JSONExtractArrayRaw(properties, 'tracks')) AS t
+                            FROM events WHERE ${filterFor(email, year, claimed)})`;
+    const estimated = est ? `
+                    UNION ALL
+                    SELECT ${which('lower(trimBoth(title))', 'lower(trimBoth(artist))')} AS i, toString(day) AS day, toFloat(1) AS p
+                    FROM ${playsBase(email, year, claimed, est.tz, est.until)}` : '';
+    // The outer SELECT carries the LIMIT: after a bare UNION ALL it would bind to the last branch only.
+    return `SELECT i, day, sum(p) AS plays FROM (${measured}${estimated}) WHERE i >= 0 AND p > 0
+            GROUP BY i, day ORDER BY i, day LIMIT 2000`;
+}
+
+/** Puts [rows] from songDaysQuery on the top songs as [day of the year, plays] pairs, skipping dates outside [w.year]. */
+export function addSongDays(w: Wrapped, rows: unknown[][]): void {
+    const start = Date.UTC(w.year, 0, 1);
+    const per = new Map<number, Map<number, number>>();
+    for (const [i, day, plays] of rows) {
+        const idx = num(i), d = String(day);
+        if (!DATE.test(d) || !w.top_songs[idx] || d.slice(0, 4) !== String(w.year)) continue;
+        const doy = Math.round((Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) - start) / 86_400_000);
+        const m = per.get(idx) ?? new Map<number, number>();
+        m.set(doy, (m.get(doy) ?? 0) + Math.round(num(plays)));
+        per.set(idx, m);
+    }
+    for (const [idx, m] of per) w.top_songs[idx].days = [...m.entries()].sort((a, b) => a[0] - b[0]);
+}
+
 export const estimateQueries = (email: string, year: number, claimed: string[], tz: string, until: string) => {
     const b = playsBase(email, year, claimed, tz, until);
     return {
@@ -183,7 +219,11 @@ export interface Wrapped {
     first_day: string | null; last_day: string | null; distinct_songs: number;
     /** Every local date with listening, sorted (estimated and measured), for the calendar. */
     active_dates: string[];
-    top_songs: { song_key: string; title: string; artist: string; spotify_id: string; album_id: string; minutes: number; plays: number; image?: string }[];
+    top_songs: {
+        song_key: string; title: string; artist: string; spotify_id: string; album_id: string; minutes: number; plays: number; image?: string;
+        /** [day of the year from 0, plays that day] for every day the song was played, sorted. Measured and estimated. */
+        days?: [number, number][];
+    }[];
     top_artists: Ranked[]; top_albums: Ranked[];
     /** song: the most played song of the top artist with this genre. */
     top_genres: { genre: string; minutes: number; song?: SongRef }[];
@@ -437,6 +477,11 @@ async function compute(env: Env, userId: string, email: string, year: number, no
     if (!distinct) return null;
 
     const w = shape(year, now, { days, small, songs, artists, albums, distinct }, est);
+    // The days each top song was played, for the countdown's ribbon and facts. Optional: a failure leaves them out.
+    if (w.top_songs.length) {
+        const rows = await hogql(env, songDaysQuery(email, year, claimed, w.top_songs, est ? { tz, until } : null));
+        if (rows) addSongDays(w, rows);
+    }
     if (w.plays) addSongs(w, songPool(songs, est), await addNames(env, w));
     const coverage: Coverage = Object.fromEntries(days.map(([day, ms, plays]) => [String(day), { ms: num(ms), plays: num(plays) }]));
     for (const [kind, day, ms, plays] of est?.small ?? []) if (kind === 'd') coverage[String(day)] = { ms: num(ms), plays: num(plays) };
