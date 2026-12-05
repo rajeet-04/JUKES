@@ -36,6 +36,12 @@ bunx wrangler d1 execute jukes-shares --remote --command \
 
 Install IDs rotated from now on need no claim: they are anonymous, and `PostHog.identify` merges them into the account at the next login.
 
+## The app screen
+
+`app/src/main/java/com/example/juke/wrapped/` holds the whole screen. Its only public surface is `WrappedHomeCard()`, called once from `HomeScreen`. The card shows from 5 to 31 December (local date) when logged in, and makes no network call until it is opened. The story is a full-screen dialog over the app. Everything before `estimated_before` is labelled as estimated, and skips, sources and albums carry "from <date>".
+
+To remove Wrapped from the app, delete that package, `res/font/wrapped_archivo.ttf` (Archivo, OFL) and the one `WrappedHomeCard` line in `HomeScreen`.
+
 ## Privacy
 
 - Analytics can be turned off in Power Tools. That stops capture and reports and clears the saved rows.

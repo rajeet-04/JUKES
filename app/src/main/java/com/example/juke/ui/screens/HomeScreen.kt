@@ -209,6 +209,7 @@ private fun HomeFeed(
             if (state.moods.isEmpty()) MoodChipsPlaceholder()
             else MoodChips(state.moods, state.selectedMood, onMoodClick)
         }
+        item(key = "wrapped", contentType = "wrapped") { com.example.juke.wrapped.WrappedHomeCard(Modifier.padding(top = 4.dp, bottom = 24.dp)) }
 
         if (emptyLibrary) {
             item(key = "empty", contentType = "empty") {

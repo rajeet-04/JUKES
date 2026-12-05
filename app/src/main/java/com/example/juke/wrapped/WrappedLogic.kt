@@ -1,0 +1,192 @@
+package com.example.juke.wrapped
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+/*
+ * Plain logic for the Wrapped story: the response model, the date window, which cards to show and their copy.
+ * Nothing here touches Android, so it is unit tested on the JVM (WrappedLogicTest).
+ */
+
+/** `GET /account/wrapped?year=` (spotdown-kv-worker/src/wrapped.ts). Every field has a default so older snapshots still parse. */
+@Serializable
+data class WrappedReport(
+    val year: Int,
+    val plays: Int = 0,
+    val skips: Int = 0,
+    @SerialName("skip_rate") val skipRate: Double = 0.0,
+    val minutes: Int = 0,
+    @SerialName("active_days") val activeDays: Int = 0,
+    @SerialName("longest_streak") val longestStreak: Int = 0,
+    @SerialName("first_day") val firstDay: String? = null,
+    @SerialName("last_day") val lastDay: String? = null,
+    @SerialName("distinct_songs") val distinctSongs: Int = 0,
+    @SerialName("active_dates") val activeDates: List<String> = emptyList(),
+    @SerialName("top_songs") val topSongs: List<TopSong> = emptyList(),
+    @SerialName("top_artists") val topArtists: List<Ranked> = emptyList(),
+    @SerialName("top_albums") val topAlbums: List<Ranked> = emptyList(),
+    @SerialName("top_genres") val topGenres: List<Genre> = emptyList(),
+    @SerialName("by_hour_minutes") val byHour: List<Int> = emptyList(),
+    @SerialName("by_weekday_minutes") val byWeekday: List<Int> = emptyList(),
+    @SerialName("by_source_minutes") val bySource: Map<String, Int> = emptyMap(),
+    /** First measured local date; everything before it is estimated. Null when the whole year is measured. */
+    @SerialName("estimated_before") val estimatedBefore: String? = null,
+)
+
+@Serializable
+data class TopSong(
+    val title: String = "",
+    val artist: String = "",
+    val minutes: Int = 0,
+    val plays: Int = 0,
+    val image: String? = null,
+)
+
+@Serializable
+data class Ranked(val id: String? = null, val name: String? = null, val minutes: Int = 0, val image: String? = null)
+
+@Serializable
+data class Genre(val genre: String = "", val minutes: Int = 0)
+
+/** Wrapped is shown from 5 December to 31 December, local time, and never outside it. */
+object WrappedWindow {
+    const val FIRST_DAY = 5
+    fun isOpen(today: LocalDate): Boolean = today.monthValue == 12 && today.dayOfMonth >= FIRST_DAY
+}
+
+enum class Card { Open, Minutes, Songs, Persona, TopSongs, TopArtists, TopAlbums, Sound, Days, When, Sources, Share, HowCounted, Empty }
+
+/** The story for a report: cards without enough data are left out rather than shown half empty. */
+fun cardsFor(r: WrappedReport): List<Card> {
+    if (r.minutes <= 0 && r.plays <= 0) return listOf(Card.Empty)
+    return buildList {
+        add(Card.Open)
+        add(Card.Minutes)
+        add(Card.Songs)
+        if (r.plays >= 20) add(Card.Persona)
+        if (r.topSongs.isNotEmpty()) add(Card.TopSongs)
+        if (r.topArtists.any { it.name != null }) add(Card.TopArtists)
+        if (r.topAlbums.any { it.name != null }) add(Card.TopAlbums)
+        add(Card.Sound)
+        add(Card.Days)
+        if (r.byHour.sum() > 0) add(Card.When)
+        if (sources(r).isNotEmpty()) add(Card.Sources)
+        add(Card.Share)
+        add(Card.HowCounted)
+    }
+}
+
+private val whole = NumberFormat.getIntegerInstance(Locale.getDefault())
+fun count(n: Int): String = whole.format(n)
+
+fun shortDate(iso: String?): String? = iso?.let {
+    runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())) }.getOrNull()
+}
+
+/** "11 pm", "12 am". */
+fun hourLabel(h: Int): String = when (val x = ((h % 24) + 24) % 24) {
+    0 -> "12 am"; 12 -> "12 pm"
+    in 1..11 -> "$x am"
+    else -> "${x - 12} pm"
+}
+
+fun peakIndex(values: List<Int>): Int = values.indices.maxByOrNull { values[it] } ?: 0
+
+fun weekdayName(index: Int): String =
+    java.time.DayOfWeek.of(index.coerceIn(0, 6) + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())
+
+/** Skips exist only from the first measured day: true when the skip numbers cover less than the year. */
+fun skipsPartial(r: WrappedReport) = r.estimatedBefore != null
+
+/** Plays in the measured period, which the skip rate is over (recovered from skips and the rounded rate). */
+fun measuredPlays(r: WrappedReport): Int? = if (r.skipRate > 0) kotlin.math.round(r.skips / r.skipRate).toInt() else null
+
+data class Persona(val first: String, val second: String, val traits: List<Pair<String, String>>)
+
+/** Two words from the account's own listening: time of day, then repeats versus new songs. */
+fun personaFor(r: WrappedReport): Persona {
+    val peak = peakIndex(r.byHour)
+    val first = when (peak) { in 5..11 -> "Morning"; in 12..16 -> "Afternoon"; in 17..21 -> "Evening"; else -> "Night" }
+    val repeats = if (r.distinctSongs > 0) r.plays.toDouble() / r.distinctSongs else 0.0
+    val second = when { repeats >= 6 -> "Loyalist"; repeats >= 3 -> "Regular"; else -> "Explorer" }
+    val traits = buildList {
+        add("When" to "Mostly around ${hourLabel(peak)}")
+        add("What" to if (repeats >= 3) "Old favourites over new finds" else "New finds over old favourites")
+        if (r.skips > 0) add("How" to skipTrait(r.skipRate))
+    }
+    return Persona(first, second, traits)
+}
+
+private fun skipTrait(rate: Double) = when { rate < 0.15 -> "Rarely skips"; rate < 0.35 -> "Skips now and then"; else -> "Skips to find the one" }
+
+fun skipLine(r: WrappedReport): String = when {
+    r.skips == 0 -> "Every song got its chance."
+    r.skipRate < 0.15 -> "You know what you want."
+    r.skipRate < 0.35 -> "Picky, in a good way."
+    else -> "Always hunting for the next one."
+}
+
+private val sourceNames = linkedMapOf(
+    "search" to "Search", "library" to "Library", "playlist" to "Playlists", "album" to "Albums",
+    "artist" to "Artist pages", "home" to "Home", "radio" to "Radio", "jam" to "Jams", "direct" to "Direct plays",
+)
+
+fun sourceName(key: String): String = sourceNames[key] ?: key.replaceFirstChar { it.uppercase() }
+
+/** Sources with minutes, most first; blank keys (no source recorded) are dropped. */
+fun sources(r: WrappedReport): List<Pair<String, Int>> =
+    r.bySource.filter { it.key.isNotBlank() && it.value > 0 }.toList().sortedByDescending { it.second }
+
+fun sourceHeadline(key: String): String = when (key) {
+    "search" -> "You came\nlooking."
+    "radio" -> "You let the\nmusic lead."
+    "library" -> "You stuck\nwith yours."
+    "playlist" -> "You came\nwith a plan."
+    "album" -> "Front to\nback."
+    "artist" -> "Deep\ndives."
+    "home" -> "You took the\nhint."
+    "jam" -> "Better\ntogether."
+    else -> "Straight to\nthe song."
+}
+
+fun sourceSentence(key: String, percent: Int): String = when (key) {
+    "search" -> "$percent% of your minutes started with a search."
+    "direct" -> "$percent% of your minutes started from a single song."
+    else -> "$percent% of your minutes started from ${sourceName(key).lowercase()}."
+}
+
+fun genreName(g: String) = g.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(Locale.getDefault()) } }
+
+/** The digits of [n], for the rolling counter. */
+fun digits(n: Int): List<Int> = n.coerceAtLeast(0).toString().map { it - '0' }
+
+/** Each day of [year] up to [today]: listened, not listened, or still to come. */
+enum class DayMark { Listened, Quiet, Future }
+
+fun calendar(year: Int, activeDates: List<String>, today: LocalDate): List<List<DayMark>> {
+    val on = activeDates.toHashSet()
+    return (1..12).map { m ->
+        val first = LocalDate.of(year, m, 1)
+        (1..first.lengthOfMonth()).map { d ->
+            val day = first.withDayOfMonth(d)
+            when { day.isAfter(today) -> DayMark.Future; day.toString() in on -> DayMark.Listened; else -> DayMark.Quiet }
+        }
+    }
+}
+
+/** The dates of the longest run of consecutive days (the earliest run on a tie); empty when there are none. */
+fun streakDates(activeDates: List<String>): Set<String> {
+    val days = activeDates.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
+    var best = emptyList<LocalDate>(); var run = mutableListOf<LocalDate>()
+    for (d in days) {
+        if (run.isNotEmpty() && run.last().plusDays(1) != d) run = mutableListOf()
+        run.add(d)
+        if (run.size > best.size) best = run.toList()
+    }
+    return best.map { it.toString() }.toSet()
+}
