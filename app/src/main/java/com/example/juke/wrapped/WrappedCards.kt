@@ -51,7 +51,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle as DateStyle
 import java.util.Locale
-import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -177,16 +176,13 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
  */
 @Composable
 private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
-    val unit = remember(place) { (1..place).fold(1f) { acc, _ -> acc * 10f } }
     val measurer = rememberTextMeasurer()
     val style = W.Narrow.merge(TextStyle(fontSize = 54.sp, color = accent))
     Box(
         modifier.height(92.dp).clip(RoundedCornerShape(12.dp)).background(W.Ink).drawWithCache {
             val glyphs = (0..9).map { measurer.measure("$it", style) }
             onDrawBehind {
-                val v = count.value() / unit
-                val base = floor(v).toInt()
-                val f = v - base
+                val (base, f) = odometer(count.value(), place)
                 for ((k, dy) in listOf(base to -f, base + 1 to 1 - f)) {
                     val g = glyphs[((k % 10) + 10) % 10]
                     drawText(g, topLeft = Offset((size.width - g.size.width) / 2f, (size.height - g.size.height) / 2f + dy * size.height))

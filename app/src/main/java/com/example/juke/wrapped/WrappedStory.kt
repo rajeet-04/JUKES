@@ -100,8 +100,8 @@ private val SlideEase = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 /** Per-card time on screen before the story moves on by itself. The last card stays. */
 private fun durationOf(card: Card, r: WrappedReport) = when (card) {
     // The staged counts stop at every milestone: stay until they land, then a few seconds to read.
-    Card.Minutes -> maxOf(7_000, 300 + stagedDuration(r.minutes, MinuteMilestones.map { it.at }) + 3_500)
-    Card.Songs -> maxOf(7_000, 150 + stagedDuration(r.distinctSongs, SongMilestones.map { it.at }) + 3_500)
+    Card.Minutes -> maxOf(7_000, 300 + stagedDuration(r.minutes, MinuteMilestones.map { it.at }) + 2_500)
+    Card.Songs -> maxOf(7_000, 150 + stagedDuration(r.distinctSongs, SongMilestones.map { it.at }) + 2_500)
     Card.TopSongs, Card.Days, Card.When -> 9_000
     Card.Share -> 12_000
     else -> 7_000

@@ -289,8 +289,8 @@ fun nextMilestone(list: List<Milestone>, value: Int): Milestone? = list.firstOrN
 
 /* ---- Staged count: runs from milestone to milestone, holding at each ---- */
 
-const val COUNT_RUN_MS = 700
-const val COUNT_HOLD_MS = 1000
+const val COUNT_RUN_MS = 450
+const val COUNT_HOLD_MS = 666
 
 /** Where a count up to [target] stops: each milestone below it, then the target itself. */
 fun countStops(target: Int, marks: List<Int>): List<Int> = marks.filter { it in 1 until target } + target.coerceAtLeast(0)
@@ -322,4 +322,20 @@ fun stagedCount(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN
         from = stop
     }
     return target.toFloat()
+}
+
+/**
+ * One odometer wheel at [place] (0 = ones) for a count at [value]: its digit, and how far (0..1) it has rolled
+ * toward the next. Only the ones wheel turns continuously; a higher wheel turns only while every wheel to its right
+ * shows 9 and is rolling over, so on a whole number every wheel rests squarely on its digit.
+ */
+fun odometer(value: Float, place: Int): Pair<Int, Float> {
+    val v = value.coerceAtLeast(0f)
+    val whole = kotlin.math.floor(v).toLong()
+    val frac = v - whole
+    var unit = 1L
+    repeat(place) { unit *= 10 }
+    val digit = ((whole / unit) % 10).toInt()
+    val rolling = place == 0 || whole % unit == unit - 1 // everything to the right is 9
+    return digit to if (rolling) frac else 0f
 }
