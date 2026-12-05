@@ -312,7 +312,7 @@ test('listening before the first report is estimated from song_played, claimed i
     expect(w.by_hour_minutes[9]).toBe(30);
     expect(w.top_songs[0]).toMatchObject({ title: 'x', spotify_id: 'sp', minutes: 30, plays: 11 }); // same song in both periods
     expect(w.top_artists[0]).toEqual({ id: 'ar1', name: 'Artist One', minutes: 30, image: 'ar1-320' }); // id from reports, name from the estimate
-    expect(w.top_artists[1]).toEqual({ id: 'ar2', name: 'Old Artist', minutes: 5, image: 'ar2' }); // found by exact name
+    expect(w.top_artists[1]).toEqual({ id: 'ar2', name: 'Old Artist', minutes: 5, image: 'ar2', song: { title: 'Only Old', artist: 'Old Artist' } }); // found by exact name; its song comes from the estimate
     expect(w.top_songs[1]).toMatchObject({ title: 'Only Old', image: 'old-cover' }); // no album id: found by exact title
     expect(w.top_genres.map((g: any) => g.genre)).toEqual(['pop', 'indie', 'folk']);
 });

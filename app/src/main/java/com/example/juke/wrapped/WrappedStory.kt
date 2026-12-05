@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -129,6 +131,10 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
 
     fun go(to: Int) { page = to.coerceIn(0, last) }
     LaunchedEffect(page) { onPage(page) }
+
+    val hasMusic = remember(r) { soundtrack(r).isNotEmpty() }
+    var muted by remember { mutableStateOf(loadMuted(context)) }
+    if (hasMusic) Soundtrack(r, card, muted)
     BackHandler(enabled = page > 0) { go(page - 1) }
 
     // One progress value per card; previous cards read as full, later ones as empty.
@@ -144,7 +150,7 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
     Backdrop(image = artFor(card, r), accent = accentFor(card), modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (card != Card.Empty) Segments(count = cards.size, page = page, progress = { progress.value })
-            Header(r.year, onClose)
+            Header(r.year, onClose, muted = muted.takeIf { hasMusic }, onMute = { muted = !muted; saveMuted(context, muted) })
             Box(
                 Modifier.weight(1f).fillMaxWidth().pointerInput(last) {
                     detectTapGestures(
@@ -199,10 +205,16 @@ private fun Segments(count: Int, page: Int, progress: () -> Float) {
 }
 
 @Composable
-private fun Header(year: Int, onClose: () -> Unit) {
+private fun Header(year: Int, onClose: () -> Unit, muted: Boolean? = null, onMute: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Txt("Wrapped $year", 13.sp, weight = FontWeight.SemiBold, color = W.Soft)
         Spacer(Modifier.weight(1f))
+        if (muted != null) IconButton(onClick = onMute, modifier = Modifier.size(44.dp)) {
+            Icon(
+                if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                contentDescription = if (muted) "Turn Wrapped music on" else "Turn Wrapped music off", tint = W.Paper,
+            )
+        }
         IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Rounded.Close, contentDescription = "Close Wrapped", tint = W.Paper)
         }

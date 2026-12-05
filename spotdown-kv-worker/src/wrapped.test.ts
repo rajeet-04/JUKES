@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { lit } from './posthog';
-import { estimateQueries, filterFor, longestStreak, mergeArtists, queries, shape, weekday, who } from './wrapped';
+import { addSongs, estimateQueries, filterFor, longestStreak, mergeArtists, queries, shape, songPool, weekday, who } from './wrapped';
 
 test('an email with quotes or backslashes cannot end the HogQL string', () => {
     expect(lit("o'brien@x.com")).toBe("'o\\'brien@x.com'");
@@ -99,4 +99,22 @@ test('shape of an empty year is all zeros, not an error', () => {
     expect(w.skip_rate).toBe(0);
     expect(w.first_day).toBeNull();
     expect(w.longest_streak).toBe(0);
+});
+
+test('each top artist, album and genre gets its most played song for the background music', () => {
+    const pool = songPool([
+        ['k1', 'Jhol', 'Maanu, Annural Khalid', 'sp1', 'alA', 900000, 30],
+        ['k2', 'Bad Habits', 'JANI', 'sp2', 'alB', 600000, 20],
+        ['k3', 'Other JANI', 'JANI, Talwiinder', 'sp3', 'alB', 300000, 9],
+    ], { until: '2026-11-23', small: [], artists: [], songs: [['Old One', 'JANI', 700000, 40]] });
+    const w = shape(2026, 0, { days: [], small: [], songs: [], artists: [], albums: [], distinct: [] });
+    w.top_artists = [{ id: 'j', name: 'JANI', minutes: 30 }, { id: 'n', name: 'Nobody', minutes: 3 }];
+    w.top_albums = [{ id: 'alB', name: 'B', minutes: 20 }];
+    w.top_genres = [{ genre: 'desi hip hop', minutes: 30 }, { genre: 'jazz', minutes: 1 }];
+    addSongs(w, pool, new Map([['j', ['desi hip hop']]]));
+    expect(w.top_artists[0].song).toEqual({ title: 'Old One', artist: 'JANI' }); // estimated minutes count too; no id
+    expect(w.top_artists[1].song).toBeUndefined();
+    expect(w.top_albums[0].song).toEqual({ title: 'Bad Habits', artist: 'JANI', spotify_id: 'sp2' });
+    expect(w.top_genres[0].song).toEqual({ title: 'Old One', artist: 'JANI' });
+    expect(w.top_genres[1].song).toBeUndefined();
 });

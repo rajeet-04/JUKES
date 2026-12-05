@@ -50,6 +50,8 @@ Install IDs rotated from now on need no claim: they are anonymous, and `PostHog.
 
 `app/src/main/java/com/example/juke/wrapped/` holds the whole screen. Its only public surface is `WrappedHomeCard()`, called once from `HomeScreen`. The card shows from 5 to 31 December (local date) when logged in, and makes no network call until it is opened. The story is a full-screen dialog over the app. Everything before `estimated_before` is labelled as estimated, and skips, sources and albums carry "from <date>".
 
+**Music.** The story plays 30 s of a song behind its cards (`WrappedSound.kt`): the top song from the opener, then the top artist's, top album's and top genre's most played song on those cards, and the top song again on the share card. Cards without a song keep the one playing. The Worker picks those songs from the 50 most played (`song` on `top_artists`, `top_albums`, `top_genres`). Audio comes from the user's own download or cached stream first, otherwise from the song's Spotify entry (in the market set in Settings) and the JUKES backend's YouTube audio. It plays in its own small player, never the app's queue, so it is not counted as listening; it takes transient audio focus, so the app's player pauses and resumes after. A speaker button mutes it, remembered on the device.
+
 To remove Wrapped from the app, delete that package, `res/font/wrapped_archivo.ttf` (Archivo, OFL) and the one `WrappedHomeCard` line in `HomeScreen`.
 
 ## Privacy

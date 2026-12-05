@@ -47,13 +47,18 @@ data class TopSong(
     val minutes: Int = 0,
     val plays: Int = 0,
     val image: String? = null,
+    @SerialName("spotify_id") val spotifyId: String? = null,
 )
 
 @Serializable
-data class Ranked(val id: String? = null, val name: String? = null, val minutes: Int = 0, val image: String? = null)
+data class Ranked(val id: String? = null, val name: String? = null, val minutes: Int = 0, val image: String? = null, val song: SongRef? = null)
 
 @Serializable
-data class Genre(val genre: String = "", val minutes: Int = 0)
+data class Genre(val genre: String = "", val minutes: Int = 0, val song: SongRef? = null)
+
+/** A song to play behind a card: the top song, or the most played song of an artist, album or genre. */
+@Serializable
+data class SongRef(val title: String = "", val artist: String = "", @SerialName("spotify_id") val spotifyId: String? = null)
 
 /** Wrapped is shown from 5 December to 31 December, local time, and never outside it. */
 object WrappedWindow {
@@ -191,4 +196,57 @@ fun streakDates(activeDates: List<String>): Set<String> {
         if (run.size > best.size) best = run.toList()
     }
     return best.map { it.toString() }.toSet()
+}
+
+/* ---- Background music ---- */
+
+/**
+ * The song behind [card], or null to keep whatever is already playing. The top song opens the story and returns
+ * for the share card; the artist, album and genre cards play their own most played song.
+ */
+fun soundtrackFor(card: Card, r: WrappedReport): SongRef? {
+    val top = r.topSongs.firstOrNull { it.title.isNotBlank() }?.let { SongRef(it.title, it.artist, it.spotifyId?.ifBlank { null }) }
+    return when (card) {
+        Card.Open, Card.TopSongs, Card.Share -> top
+        Card.TopArtists -> r.topArtists.firstOrNull { it.name != null }?.song
+        Card.TopAlbums -> r.topAlbums.firstOrNull { it.name != null }?.song
+        Card.Sound -> r.topGenres.firstOrNull()?.song
+        else -> null
+    }
+}
+
+/** Every song the story will play, in order, without repeats: what to look up as soon as it opens. */
+fun soundtrack(r: WrappedReport): List<SongRef> = cardsFor(r).mapNotNull { soundtrackFor(it, r) }.distinct()
+
+private val BRACKETS = Regex("\\([^)]*\\)|\\[[^]]*]")
+private val FEATURING = Regex("\\b(feat|ft|featuring)\\b.*")
+private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+private val ARTIST_SPLIT = Regex("\\s*(,|&|;|/|\\bx\\b|\\band\\b|\\bfeat\\b\\.?|\\bft\\b\\.?)\\s*", RegexOption.IGNORE_CASE)
+
+private fun words(text: String) =
+    text.lowercase().replace(BRACKETS, " ").substringBefore(" - ").replace(FEATURING, " ").replace(NOT_WORD, " ").trim()
+
+private fun artists(text: String) = text.split(ARTIST_SPLIT).map(::words).filter { it.isNotEmpty() }.toSet()
+
+private val VERSION = Regex("\\b(acoustic|unplugged|remix|mix|lofi|lo fi|slowed|reverb|sped|live|instrumental|karaoke|cover|remake|version|edit|mashup|reprise)\\b")
+
+/** Version words in [title] (its brackets and " - " tail included), as lowercase words. */
+private fun versions(title: String) = VERSION.findAll(title.lowercase().replace(NOT_WORD, " ")).map { it.value }.toSet()
+
+/**
+ * True when [title] by [artist] (a download, or a Spotify search result) is [song]: same title words, one shared
+ * artist, and no version the song doesn't name (a search for "Jhol" ranks "Jhol (Acoustic)" first).
+ */
+fun sameSong(title: String, artist: String, song: SongRef): Boolean {
+    val a = words(title); val b = words(song.title)
+    if (a.isEmpty() || b.isEmpty()) return false
+    if (!versions(song.title).containsAll(versions(title))) return false
+    val titleOk = a == b || (minOf(a.length, b.length) >= 4 && (a.startsWith("$b ") || b.startsWith("$a ")))
+    return titleOk && artists(artist).any { it in artists(song.artist) }
+}
+
+/** Where a full local song is cut for its 30 s turn: a third of the way in (past the intro), never past the end. */
+fun clipStartMs(durationSec: Int): Long {
+    val total = durationSec * 1000L
+    return if (total <= 40_000) 0 else minOf(total / 3, total - 30_000)
 }

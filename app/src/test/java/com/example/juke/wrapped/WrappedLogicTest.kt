@@ -121,4 +121,44 @@ class WrappedLogicTest {
     @Test fun `genre names are title cased`() {
         assertEquals("Desi Hip Hop", genreName("desi hip hop"))
     }
+
+    @Test fun `each card plays its own most played song, or keeps the one playing`() {
+        val jani = SongRef("Old One", "JANI")
+        val album = SongRef("Bad Habits", "JANI", "sp2")
+        val r = full.copy(
+            topSongs = listOf(TopSong("Jhol", "Maanu, Annural Khalid", 300, 90, "img", "sp1")),
+            topArtists = listOf(Ranked("ar1", "JANI", 900, null, jani)),
+            topAlbums = listOf(Ranked("al1", "Album", 400, null, album)),
+            topGenres = listOf(Genre("desi hip hop", 900, jani)),
+        )
+        val top = SongRef("Jhol", "Maanu, Annural Khalid", "sp1")
+        assertEquals(top, soundtrackFor(Card.Open, r))
+        assertNull(soundtrackFor(Card.Minutes, r)) // keeps the top song going
+        assertEquals(jani, soundtrackFor(Card.TopArtists, r))
+        assertEquals(album, soundtrackFor(Card.TopAlbums, r))
+        assertEquals(jani, soundtrackFor(Card.Sound, r))
+        assertEquals(top, soundtrackFor(Card.Share, r))
+        assertEquals(listOf(top, jani, album), soundtrack(r)) // looked up once each, in story order
+        assertTrue(soundtrack(WrappedReport(year = 2026)).isEmpty())
+        assertNull(soundtrackFor(Card.TopArtists, full)) // an older snapshot without songs: keep playing
+    }
+
+    @Test fun `a download or search result matches on title words and one shared artist`() {
+        val song = SongRef("Jhol", "Maanu, Annural Khalid")
+        assertTrue(sameSong("Jhol (feat. Annural Khalid)", "Maanu & Annural Khalid", song))
+        assertTrue(sameSong("JHOL", "Annural Khalid", song))
+        assertFalse(sameSong("Jhol", "Someone Else", song))
+        assertFalse(sameSong("Jholi", "Maanu", song))
+        assertFalse(sameSong("", "Maanu", song))
+        assertFalse(sameSong("Jhol (Acoustic)", "Maanu, Annural Khalid", song)) // a search ranks it first
+        assertFalse(sameSong("Majboor - Lost Frequencies Remix", "Sheheryar Rehan", SongRef("Majboor", "Sheheryar Rehan")))
+        assertTrue(sameSong("Majboor (Unplugged)", "Sheheryar Rehan", SongRef("Majboor (Unplugged)", "Sheheryar Rehan")))
+        assertTrue(sameSong("OBVIOUS (feat. Hasan Raheem)", "Umair", SongRef("OBVIOUS (feat. Hasan Raheem)", "Umair, Hasan Raheem")))
+    }
+
+    @Test fun `a full song is cut a third in, and never past its end`() {
+        assertEquals(60_000L, clipStartMs(180)) // a 3 min song starts at 1:00
+        assertEquals(0L, clipStartMs(35))
+        assertEquals(15_000L, clipStartMs(45)) // the 30 s window still fits
+    }
 }

@@ -171,7 +171,12 @@ export function longestStreak(dates: string[]): number {
 export const weekday = (date: string) => (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;
 
 
-export interface Ranked { id?: string; name: string | null; minutes: number; /** Spotify artwork URL, about 300 px. */ image?: string }
+/** A song the app plays behind a card. */
+export interface SongRef { title: string; artist: string; spotify_id?: string }
+export interface Ranked {
+    id?: string; name: string | null; minutes: number; /** Spotify artwork URL, about 300 px. */ image?: string;
+    /** The artist's or album's most played song, when it is among the 50 most played. */ song?: SongRef;
+}
 export interface Wrapped {
     year: number; generated_at: number;
     plays: number; skips: number; skip_rate: number; minutes: number; active_days: number; longest_streak: number;
@@ -179,7 +184,9 @@ export interface Wrapped {
     /** Every local date with listening, sorted (estimated and measured), for the calendar. */
     active_dates: string[];
     top_songs: { song_key: string; title: string; artist: string; spotify_id: string; album_id: string; minutes: number; plays: number; image?: string }[];
-    top_artists: Ranked[]; top_albums: Ranked[]; top_genres: { genre: string; minutes: number }[];
+    top_artists: Ranked[]; top_albums: Ranked[];
+    /** song: the most played song of the top artist with this genre. */
+    top_genres: { genre: string; minutes: number; song?: SongRef }[];
     by_hour_minutes: number[]; by_weekday_minutes: number[]; by_source_minutes: Record<string, number>;
     /**
      * Listening before this local date is estimated from when songs started, not measured. Skips, the skip rate,
@@ -238,21 +245,7 @@ export function shape(year: number, now: number, r: {
     }
     dates.sort();
 
-    type Song = Wrapped['top_songs'][number] & { ms: number };
-    const songs = new Map<string, Song>();
-    for (const [song_key, title, artist, spotify_id, album_id, m, p] of r.songs) {
-        songs.set(songKey(title, artist), {
-            song_key: String(song_key), title: String(title), artist: String(artist),
-            spotify_id: String(spotify_id), album_id: String(album_id), ms: num(m), minutes: 0, plays: num(p),
-        });
-    }
-    for (const [title, artist, m, p] of est?.songs ?? []) {
-        const k = songKey(title, artist), hit = songs.get(k);
-        if (hit) { hit.ms += num(m); hit.plays += num(p); }
-        else songs.set(k, { song_key: k, title: String(title), artist: String(artist), spotify_id: '', album_id: '', ms: num(m), minutes: 0, plays: num(p) });
-    }
-    const topSongs = [...songs.values()].sort((a, b) => b.ms - a.ms).slice(0, 5)
-        .map(({ ms: m, ...song }) => ({ ...song, minutes: minutes(m) }));
+    const topSongs = songPool(r.songs, est).slice(0, 5).map(({ ms: m, ...song }) => ({ ...song, minutes: minutes(m) }));
 
     return {
         year, generated_at: now, plays, skips, skip_rate: measuredPlays ? Math.round((skips / measuredPlays) * 1000) / 1000 : 0,
@@ -272,6 +265,48 @@ export function shape(year: number, now: number, r: {
     };
 }
 
+export type PoolSong = Wrapped['top_songs'][number] & { ms: number };
+
+/** The measured and estimated song rows as one list, most listened first (up to 50 measured plus the estimate's). */
+export function songPool(rows: unknown[][], est: Estimate | null): PoolSong[] {
+    const songs = new Map<string, PoolSong>();
+    for (const [song_key, title, artist, spotify_id, album_id, m, p] of rows) {
+        songs.set(songKey(title, artist), {
+            song_key: String(song_key), title: String(title), artist: String(artist),
+            spotify_id: String(spotify_id), album_id: String(album_id), ms: num(m), minutes: 0, plays: num(p),
+        });
+    }
+    for (const [title, artist, m, p] of est?.songs ?? []) {
+        const k = songKey(title, artist), hit = songs.get(k);
+        if (hit) { hit.ms += num(m); hit.plays += num(p); }
+        else songs.set(k, { song_key: k, title: String(title), artist: String(artist), spotify_id: '', album_id: '', ms: num(m), minutes: 0, plays: num(p) });
+    }
+    return [...songs.values()].sort((a, b) => b.ms - a.ms);
+}
+
+const artistsOf = (artist: string) => artist.split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
+const refOf = (s: PoolSong): SongRef => ({ title: s.title, artist: s.artist, ...(s.spotify_id ? { spotify_id: s.spotify_id } : {}) });
+
+/**
+ * The song the app plays behind each top artist, album and genre: the most played song in [pool] by that artist
+ * (matched by name, so it runs after addNames), on that album, or by the highest top artist with that genre.
+ */
+export function addSongs(w: Wrapped, pool: PoolSong[], genres: Map<string, string[]>): void {
+    for (const a of w.top_artists) {
+        const name = a.name?.trim().toLowerCase();
+        const hit = name ? pool.find(s => artistsOf(s.artist).includes(name)) : undefined;
+        if (hit) a.song = refOf(hit);
+    }
+    for (const al of w.top_albums) {
+        const hit = al.id ? pool.find(s => s.album_id === al.id) : undefined;
+        if (hit) al.song = refOf(hit);
+    }
+    for (const g of w.top_genres) {
+        const by = w.top_artists.find(a => a.song && a.id && genres.get(a.id)?.includes(g.genre));
+        if (by?.song) g.song = by.song;
+    }
+}
+
 type SpotifyImage = { url: string; width?: number | null };
 type SpotifyArtist = { id: string; name: string; genres?: string[]; images?: SpotifyImage[] };
 
@@ -287,11 +322,11 @@ export function pickImage(images: SpotifyImage[] | undefined): string | undefine
  * Artwork comes from the same calls; a top song without an album id is looked up once by exact title.
  * Spotify is optional: on any failure the names stay null and the lists are still cut to 5.
  */
-async function addNames(env: Env, w: Wrapped): Promise<void> {
+async function addNames(env: Env, w: Wrapped): Promise<Map<string, string[]>> {
     const finish = () => { w.top_artists = mergeArtists(w.top_artists).slice(0, 5); };
     let tok: Awaited<ReturnType<typeof spotifyToken>> = null;
     try { tok = await spotifyToken(env); } catch { /* the names are optional: a failed token fetch must not fail the route */ }
-    if (!tok) return finish();
+    if (!tok) { finish(); return new Map(); }
     const get = async <T>(path: string): Promise<T | null> => {
         try {
             const res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + tok.token } });
@@ -337,6 +372,7 @@ async function addNames(env: Env, w: Wrapped): Promise<void> {
     const genreMinutes: Record<string, number> = {};
     for (const row of w.top_artists) for (const g of (row.id && genres.get(row.id)) || []) genreMinutes[g] = (genreMinutes[g] ?? 0) + row.minutes;
     w.top_genres = Object.entries(genreMinutes).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([genre, m]) => ({ genre, minutes: m }));
+    return genres;
 }
 
 type Coverage = Record<string, { plays: number; ms: number }>;
@@ -394,7 +430,7 @@ async function compute(env: Env, userId: string, email: string, year: number, no
     if (!distinct) return null;
 
     const w = shape(year, now, { days, small, songs, artists, albums, distinct }, est);
-    if (w.plays) await addNames(env, w);
+    if (w.plays) addSongs(w, songPool(songs, est), await addNames(env, w));
     const coverage: Coverage = Object.fromEntries(days.map(([day, ms, plays]) => [String(day), { ms: num(ms), plays: num(plays) }]));
     for (const [kind, day, ms, plays] of est?.small ?? []) if (kind === 'd') coverage[String(day)] = { ms: num(ms), plays: num(plays) };
     return { report: w, coverage };
