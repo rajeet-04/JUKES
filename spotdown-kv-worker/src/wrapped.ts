@@ -19,7 +19,7 @@ const MIN_REFRESH_MS = 10 * 60_000;
 /** The nightly precompute redoes a snapshot once it is this old: about once a night, wherever in the window it ran. */
 const NIGHTLY_AGE_MS = 20 * 3600_000;
 /** The precompute counts only accounts signed in on a phone that reached us this recently (sessions.seen_at). */
-const ACTIVE_MS = 14 * 86_400_000;
+const ACTIVE_MS = 30 * 86_400_000;
 /** Days of a closed year still arrive after it ends (the app uploads a day only once it is over, and on its next open). */
 const YEAR_SETTLE_MS = 14 * 86_400_000;
 

@@ -210,12 +210,12 @@ test('the December precompute fills one due account per run, and only in Decembe
     expect((await env.DB.prepare('SELECT computed_at FROM wrapped_cache').first() as any).computed_at).toBe(dec + 24 * 3600_000);
 });
 
-test('the precompute skips accounts not seen on a phone in the last 14 days', async () => {
+test('the precompute skips accounts not seen on a phone in the last 30 days', async () => {
     const env = fakeEnv(configured);
     await login(env);
     const sent = stubPostHog();
     const dec = Date.UTC(2026, 11, 6, 20);
-    await env.DB.prepare('UPDATE sessions SET seen_at = ?').bind(dec - 15 * 86_400_000).run();
+    await env.DB.prepare('UPDATE sessions SET seen_at = ?').bind(dec - 31 * 86_400_000).run();
     await precompute(env, dec);
     expect(sent.length).toBe(0);
     await env.DB.prepare('DELETE FROM sessions').run(); // signed out everywhere
