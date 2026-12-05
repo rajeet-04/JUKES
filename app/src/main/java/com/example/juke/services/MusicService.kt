@@ -146,6 +146,7 @@ class MusicService(private val context: Context) {
         // Spotsaver is primary; keep the existing legacy provider preference for fallback.
         val useGamepvzFirst = !forceSpotmateFirst && (System.currentTimeMillis() % 2L) == 0L
         var queuedSpotmateTaskId: String? = null
+        var fetchedUrl = ""
 
         suspend fun downloadToTempFile(source: Source, lastSource: Boolean) {
             if (tempFile.exists()) {
@@ -166,6 +167,7 @@ class MusicService(private val context: Context) {
                 throw Exception("Stream payload is too small")
             }
             verifyLength(tempFile, SpotifyApi.parseDuration(song.duration), lastSource)
+            fetchedUrl = request.url
         }
 
         val streamKey = RecommenderApi.songKey(song.title, song.artist)
@@ -189,6 +191,8 @@ class MusicService(private val context: Context) {
                 if (e is WrongLengthException) sourceMemory.avoid(streamKey, source)
             }
         }
+        // Which backend video this file is (none for other sources), for its server-measured loudness.
+        com.example.juke.network.JukesApi.noteAudioSource(stableUuid, if (fetched) fetchedUrl else "")
         if (!fetched) {
             val queuedTaskId = queuedSpotmateTaskId
             if (queuedTaskId.isNullOrBlank()) {
@@ -413,6 +417,7 @@ class MusicService(private val context: Context) {
                 "Downloading '${song.title}' — primary: ${if (AlexaBackendApi.isConfigured) "backend" else "Spotsaver"}"
             )
             var queuedSpotmateTaskId: String? = null
+            var fetchedUrl = ""
 
             suspend fun trySource(source: Source, lastSource: Boolean = false) {
                 if (audioFile.exists()) {
@@ -433,6 +438,7 @@ class MusicService(private val context: Context) {
                     throw Exception("Downloaded file is too small to be valid audio")
                 }
                 verifyLength(audioFile, durationSec, lastSource)
+                fetchedUrl = request.url
             }
 
             val songKey = RecommenderApi.songKey(song.title, song.artist)
@@ -467,8 +473,11 @@ class MusicService(private val context: Context) {
                 audioFile.writeBytes(queuedData)
                 verifyLength(audioFile, durationSec, lenient = true)
                 usedSource = Source.SPOTMATE
+                fetchedUrl = ""
             }
             sourceMemory.recordUsed(uuid, usedSource)
+            // Which backend video this file is (none for other sources), for its server-measured loudness.
+            com.example.juke.network.JukesApi.noteAudioSource(uuid, fetchedUrl)
 
             Log.d(tag, "Downloaded ${audioFile.length()} bytes — wrote to ${audioFile.absolutePath}")
 
@@ -704,6 +713,7 @@ class MusicService(private val context: Context) {
         }
         Log.d(tag, "Stream URL resolved in ${android.os.SystemClock.elapsedRealtime() - resolveStarted}ms via $resolvedSource")
         sourceMemory.recordUsed(uuid, resolvedSource)
+        com.example.juke.network.JukesApi.noteAudioSource(uuid, resolvedRequest.url)
 
         // Build a Track with the HTTP URL as localUri — ExoPlayer's CacheDataSource
         // will stream it directly from the network while caching chunks in its 256 MB

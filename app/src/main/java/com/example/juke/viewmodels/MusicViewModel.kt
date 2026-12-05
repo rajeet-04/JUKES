@@ -2071,6 +2071,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playbackManager.audioEffectController.setNormalizationEnabled(enabled)
     }
 
+    val loudnessLevel = playbackManager.audioEffectController.loudnessLevel
+    val allowLoudnessBoost = playbackManager.audioEffectController.allowLoudnessBoost
+    val loudnessTargetLufs = playbackManager.audioEffectController.targetLufs
+    val measuredTrackCount = playbackManager.audioEffectController.measuredTrackCount
+    val isEvenOutEnabled = playbackManager.audioEffectController.isEvenOutEnabled
+
+    fun setLoudnessLevel(level: com.example.juke.audio.LoudnessLevel) =
+        playbackManager.audioEffectController.setLoudnessLevel(level)
+
+    fun setAllowLoudnessBoost(allow: Boolean) =
+        playbackManager.audioEffectController.setAllowLoudnessBoost(allow)
+
+    fun toggleEvenOut(enabled: Boolean) =
+        playbackManager.audioEffectController.setEvenOutEnabled(enabled)
+
+    val loudnessMode = playbackManager.audioEffectController.loudnessMode
+
+    fun setLoudnessMode(mode: com.example.juke.audio.LoudnessMode) =
+        playbackManager.audioEffectController.setLoudnessMode(mode)
+
+    fun songOffsetDb(mediaId: String): Float = playbackManager.audioEffectController.songOffsetDb(mediaId)
+
+    fun setSongOffsetDb(mediaId: String, db: Float) =
+        playbackManager.audioEffectController.setSongOffsetDb(mediaId, db)
+
     // Recommendation Settings
     private val settingsPrefs = getApplication<Application>().getSharedPreferences(
         "music_settings_prefs",

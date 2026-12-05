@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adaptive Loudness Session</title>
+<style>
+:root{
+  --bg:#f3efe6; --panel:#fbf8f1; --panel-2:#ece6d8; --ink:#1f1d1a; --ink-2:#55504a; --ink-3:#8a8379;
+  --rule:#d6cfbf; --groove:#c9c1b0; --cap:#2a2724;
+  --ok:#2f8f4e; --warn:#c07a12; --clip:#c0392b; --target:#2c6fb3; --ghost:#b9b1a1;
+  --c1:#c0392b; --c2:#c07a12; --c3:#8a8a1e; --c4:#2f8f4e; --c5:#1f8a8a; --c6:#2c6fb3; --c7:#7a4fb0;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#141518; --panel:#1c1e22; --panel-2:#24272c; --ink:#ebe7df; --ink-2:#b5afa5; --ink-3:#7e786f;
+    --rule:#33363c; --groove:#0d0e10; --cap:#e9e4da;
+    --ok:#4cc072; --warn:#e6a23c; --clip:#ef5b4c; --target:#5aa2e8; --ghost:#3c4047;
+    --c1:#ef5b4c; --c2:#e6a23c; --c3:#c6c64a; --c4:#4cc072; --c5:#43c2c2; --c6:#5aa2e8; --c7:#a983de;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+a{color:var(--target)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px}
+.mono{font-family:var(--mono)}
+.label{font:600 11px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+h1,h2,h3{font-family:var(--serif);font-weight:600;line-height:1.2;margin:0}
+p{margin:0 0 .8em}
+
+/* ---------- header / tape ---------- */
+header{padding:48px 0 24px}
+.tape-meta{display:flex;flex-wrap:wrap;gap:8px 24px;margin-bottom:18px}
+.tape-meta span{font:12px/1.4 var(--mono);color:var(--ink-2)}
+.tape-meta b{color:var(--ink);font-weight:600}
+h1{font-size:clamp(34px,6vw,60px);letter-spacing:-.01em}
+h1 em{font-style:italic;color:var(--target)}
+.goal{font-family:var(--serif);font-size:clamp(18px,2.4vw,22px);color:var(--ink-2);max-width:44ch;margin-top:12px}
+.banner{margin-top:28px;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px 12px 6px;position:relative}
+.banner svg{display:block;width:100%;height:120px}
+.banner .legend{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:4px 4px 2px}
+.banner .legend span{font:11px var(--mono);color:var(--ink-3)}
+
+section{padding:40px 0}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+.sec-head h2{font-size:clamp(24px,3.4vw,32px)}
+.sec-head .label{flex:none}
+.lede{color:var(--ink-2);max-width:68ch}
+
+/* ---------- grounding: spec plate ---------- */
+.plate{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:20px;display:grid;grid-template-columns:1.1fr 1fr;gap:24px}
+@media (max-width:760px){.plate{grid-template-columns:1fr}}
+.specs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:420px){.specs{grid-template-columns:repeat(2,1fr)}}
+.spec{border:1px solid var(--rule);border-radius:6px;padding:10px;background:var(--panel-2)}
+.spec .v{font:600 20px/1.1 var(--mono);color:var(--ink)}
+.spec .k{font:11px/1.3 var(--mono);color:var(--ink-3);margin-top:4px}
+.screws{display:flex;justify-content:space-between;margin-bottom:10px}
+.screws i{width:9px;height:9px;border-radius:50%;background:var(--groove);display:block;box-shadow:inset 0 0 0 2px var(--rule)}
+.ground-list{list-style:none;margin:0;padding:0}
+.ground-list li{padding:10px 0 10px 22px;border-top:1px dashed var(--rule);position:relative;font-size:15px}
+.ground-list li:first-child{border-top:0}
+.ground-list li::before{content:"";position:absolute;left:2px;top:17px;width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.talkback{margin-top:16px;border-left:3px solid var(--target);padding:10px 14px;background:var(--panel-2);border-radius:0 6px 6px 0}
+.talkback .label{color:var(--target)}
+.talkback p{margin:.3em 0 0;font-family:var(--serif);font-size:18px}
+
+/* ---------- squash vs preserve ---------- */
+.scope{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.lane{margin-bottom:18px}
+.lane:last-child{margin-bottom:0}
+.lane-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.lane-head h3{font-size:19px}
+.lane-head .read{font:12px var(--mono);color:var(--ink-2)}
+.lane-head .read b{font-weight:700}
+.lane svg{display:block;width:100%;height:150px;background:var(--panel-2);border-radius:6px}
+.lane svg.gain{height:46px;margin-top:4px}
+.scope-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font:12px var(--mono);color:var(--ink-2)}
+.scope-key i{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle}
+
+/* ---------- channel strips (techniques) ---------- */
+.strip{background:var(--panel);border:1px solid var(--rule);border-radius:10px;margin:0 0 28px;overflow:hidden;display:grid;grid-template-columns:86px 1fr}
+@media (max-width:640px){.strip{grid-template-columns:1fr}}
+.strip-side{background:var(--panel-2);border-right:1px solid var(--rule);padding:16px 10px;display:flex;flex-direction:column;align-items:center;gap:10px}
+@media (max-width:640px){.strip-side{flex-direction:row;border-right:0;border-bottom:1px solid var(--rule);justify-content:flex-start;padding:10px 16px}}
+.chnum{font:700 26px/1 var(--mono)}
+.capdot{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25)}
+.vlabel{writing-mode:vertical-rl;transform:rotate(180deg);font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+@media (max-width:640px){.vlabel{writing-mode:horizontal-tb;transform:none}}
+.strip-body{padding:20px 22px 22px}
+@media (max-width:640px){.strip-body{padding:16px}}
+.strip-body h3{font-size:24px;margin-bottom:4px}
+.strip-body .why{color:var(--ink-2);font-size:15px;margin-bottom:16px;max-width:68ch}
+
+/* ch1 meter ladder */
+.ladder{list-style:none;margin:0;padding:0 0 0 64px;position:relative}
+.ladder::before{content:"";position:absolute;left:44px;top:6px;bottom:6px;width:8px;border-radius:4px;background:linear-gradient(to bottom,var(--clip) 0 8%,var(--warn) 8% 24%,var(--ok) 24% 100%);opacity:.85}
+.ladder li{position:relative;padding:6px 0 10px;font-size:15px}
+.ladder li::before{content:attr(data-db);position:absolute;left:-64px;top:7px;width:36px;text-align:right;font:11px var(--mono);color:var(--ink-3)}
+.ladder li::after{content:"";position:absolute;left:-14px;top:15px;width:10px;height:2px;background:var(--ink-2)}
+.ladder li.key{font-weight:600}
+.ladder li.key::after{width:14px;left:-18px;background:var(--c1)}
+
+/* ch2 lufs ruler */
+.ruler{position:relative;height:118px;margin:4px 6px 22px}
+.ruler .bar{position:absolute;left:0;right:0;top:56px;height:2px;background:var(--ink-3)}
+.ruler .tick{position:absolute;top:50px;width:1px;height:14px;background:var(--ink-3)}
+.ruler .tick span{position:absolute;top:18px;left:-14px;width:28px;text-align:center;font:10px var(--mono);color:var(--ink-3)}
+.ruler .mk{position:absolute;transform:translateX(-50%);text-align:center;font:11px/1.25 var(--mono);color:var(--ink);white-space:nowrap}
+.ruler .mk.up{bottom:68px}
+.ruler .mk.up::after{content:"";display:block;margin:3px auto 0;width:2px;height:14px;background:var(--c2)}
+.ruler .mk.dn{top:80px}
+.ruler .mk.dn::before{content:"";display:block;margin:0 auto 3px;width:2px;height:14px;background:var(--c2)}
+@media (max-width:560px){.ruler .mk{font-size:9.5px}}
+.crate{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.rec{border:1px solid var(--rule);border-radius:8px;padding:12px;background:var(--panel-2);position:relative}
+.rec .who{font:600 12px var(--mono);color:var(--c2);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}
+.rec p{margin:0;font-size:14.5px}
+
+/* ch3 scamper pads */
+.pads{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:16px}
+@media (max-width:520px){.pads{grid-template-columns:repeat(4,1fr)}}
+.pad{aspect-ratio:1/1;border-radius:8px;background:var(--panel-2);border:1px solid var(--rule);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.pad b{font:700 26px/1 var(--mono);color:var(--c3)}
+.pad small{font:10px var(--mono);color:var(--ink-3)}
+.pad .leds{display:flex;gap:3px;margin-top:3px}
+.pad .leds i{width:6px;height:6px;border-radius:50%;background:var(--c3)}
+.scamper{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+@media (max-width:640px){.scamper{grid-template-columns:1fr}}
+.sc{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-size:15px;padding:8px 0;border-top:1px solid var(--rule)}
+.sc b{font:700 18px/1.3 var(--mono);color:var(--c3)}
+
+/* ch4 modulation matrix */
+.matrix{display:grid;grid-template-columns:1fr 200px 1fr;gap:16px;align-items:center}
+@media (max-width:820px){.matrix{grid-template-columns:1fr}}
+.dial{width:200px;height:200px;margin:0 auto}
+.dial svg{width:100%;height:100%}
+.srcgroup{margin-bottom:14px}
+.srcgroup .label{color:var(--c4);margin-bottom:6px;display:block}
+.src{display:grid;grid-template-columns:14px 1fr;gap:8px;font-size:14.5px;padding:4px 0}
+.src i{width:10px;height:10px;border-radius:50%;border:2px solid var(--c4);margin-top:6px}
+.src.chosen i{background:var(--c4)}
+.matrix-note{font:12px var(--mono);color:var(--ink-3);margin-top:12px}
+
+/* ch5 clip pairs */
+.clips{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:720px){.clips{grid-template-columns:1fr}}
+.clip{border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--panel-2)}
+.clip .w,.clip .f{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:9px 12px;font-size:14.5px}
+.clip .w{border-bottom:1px dashed var(--rule);color:var(--ink-2)}
+.led{width:10px;height:10px;border-radius:50%;margin-top:6px}
+.led.r{background:var(--clip);box-shadow:0 0 6px var(--clip)}
+.led.g{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+
+/* ch6 signal chain */
+.chain{display:flex;align-items:stretch;gap:0;margin-bottom:18px;overflow-x:auto;padding-bottom:4px}
+.node{flex:1 1 0;min-width:150px;border:1px solid var(--rule);border-radius:8px;background:var(--panel-2);padding:10px 12px}
+.node h4{margin:0 0 6px;font:700 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--c6)}
+.node ul{margin:0;padding-left:16px;font-size:13.5px}
+.node li{margin-bottom:5px}
+.arrow{flex:none;width:22px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);font:16px var(--mono)}
+@media (max-width:760px){.chain{flex-direction:column}.arrow{width:auto;height:20px;transform:rotate(90deg)}.node{min-width:0}}
+.ui-mock{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:720px){.ui-mock{grid-template-columns:1fr}}
+.phone{border:1px solid var(--rule);border-radius:16px;padding:14px;background:var(--panel-2)}
+.phone .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--rule);font-size:14px;flex-wrap:wrap}
+.phone .row:first-of-type{border-top:0}
+.seg{display:flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.seg span{font:11px var(--mono);padding:4px 7px;color:var(--ink-2)}
+.seg span.on{background:var(--c6);color:var(--panel)}
+.tog{width:32px;height:18px;border-radius:9px;background:var(--c6);position:relative;flex:none}
+.tog::after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--panel)}
+.tog.off{background:var(--ghost)}
+.tog.off::after{right:auto;left:2px}
+.chip{display:inline-block;font:600 12px var(--mono);border:1px solid var(--c6);color:var(--c6);border-radius:999px;padding:2px 9px}
+.plain{list-style:none;margin:0;padding:0}
+.plain li{padding:7px 0 7px 18px;border-top:1px solid var(--rule);position:relative;font-size:14.5px}
+.plain li::before{content:"";position:absolute;left:0;top:15px;width:8px;height:2px;background:var(--c6)}
+
+/* ch7 wild cards */
+.aux{display:flex;flex-wrap:wrap;gap:10px}
+.card{flex:1 1 210px;border:1px dashed var(--c7);border-radius:10px;padding:12px 14px;font-size:14.5px;background:var(--panel-2);position:relative}
+.card:nth-child(3n+1){transform:rotate(-.6deg)}
+.card:nth-child(3n+2){transform:rotate(.5deg)}
+.card .n{font:700 11px var(--mono);color:var(--c7);letter-spacing:.1em}
+.card.parked{opacity:.62;border-style:dotted}
+.stamp{position:absolute;right:10px;top:8px;font:700 10px var(--mono);letter-spacing:.12em;color:var(--clip);border:1.5px solid var(--clip);border-radius:3px;padding:1px 5px;transform:rotate(4deg)}
+
+/* ---------- console (moscow) ---------- */
+.console{background:var(--panel-2);border:1px solid var(--rule);border-radius:12px;padding:16px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media (max-width:900px){.console{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.console{grid-template-columns:1fr}}
+.ch{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px;display:flex;flex-direction:column}
+.ch-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.ch-top b{font:700 15px var(--mono);letter-spacing:.08em}
+.fader-row{display:flex;gap:12px;height:150px;margin-bottom:12px}
+.fader{position:relative;width:34px;flex:none}
+.fader::before{content:"";position:absolute;left:15px;top:0;bottom:0;width:4px;border-radius:2px;background:var(--groove)}
+.fader .knob{position:absolute;left:3px;width:28px;height:18px;border-radius:3px;background:var(--cap);box-shadow:0 2px 0 rgba(0,0,0,.3)}
+.fader .knob::after{content:"";position:absolute;left:4px;right:4px;top:8px;height:2px;background:var(--panel)}
+.meter{display:flex;flex-direction:column-reverse;gap:3px;width:10px;flex:none}
+.meter i{flex:1;border-radius:1px;background:var(--groove)}
+.meter i.on{background:var(--ok)}
+.meter i.on.w{background:var(--warn)}
+.meter i.on.c{background:var(--clip)}
+.scale{display:flex;flex-direction:column;justify-content:space-between;font:10px var(--mono);color:var(--ink-3)}
+.scribble{list-style:none;margin:0;padding:0;font-size:13.5px}
+.scribble li{padding:7px 0;border-top:1px solid var(--rule)}
+.ch.wont{opacity:.72}
+
+/* ---------- master / synthesis ---------- */
+.master{background:var(--panel);border:2px solid var(--ink);border-radius:14px;padding:26px;display:grid;grid-template-columns:70px 1fr;gap:26px}
+@media (max-width:640px){.master{grid-template-columns:1fr;padding:18px}}
+.stereo{display:flex;gap:6px;height:100%;min-height:260px}
+@media (max-width:640px){.stereo{min-height:0;height:60px;flex-direction:column}}
+.stereo .bar{flex:1;border-radius:4px;background:var(--groove);position:relative;overflow:hidden}
+.stereo .fill{position:absolute;left:0;right:0;bottom:0;height:78%;background:linear-gradient(to top,var(--ok) 0 70%,var(--warn) 70% 92%,var(--clip) 92%)}
+.stereo .tgt{position:absolute;left:-2px;right:-2px;bottom:62%;height:2px;background:var(--target)}
+@media (max-width:640px){.stereo .fill{top:0;bottom:0;left:0;right:auto;width:78%;height:auto;background:linear-gradient(to right,var(--ok) 0 70%,var(--warn) 70% 92%,var(--clip) 92%)}.stereo .tgt{top:-2px;bottom:-2px;left:62%;right:auto;width:2px;height:auto}}
+.headline{font-family:var(--serif);font-size:clamp(22px,3.2vw,30px);line-height:1.3;margin-bottom:20px}
+.headline mark{background:none;color:var(--clip);font-weight:600}
+.readouts{list-style:none;margin:0;padding:0;counter-reset:r}
+.readouts li{counter-increment:r;display:grid;grid-template-columns:44px 1fr;gap:12px;padding:12px 0;border-top:1px solid var(--rule);font-size:15.5px}
+.readouts li::before{content:"0" counter(r);font:700 13px/1.9 var(--mono);color:var(--target)}
+.coda{margin-top:22px}
+.coda svg{width:100%;height:90px;display:block}
+
+footer{padding:30px 0 60px;color:var(--ink-3);font:12px/1.6 var(--mono)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;border-top:1px solid var(--rule);padding-top:16px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="tape-meta">
+      <span>SESSION <b>2026-12-01</b></span>
+      <span>MODE <b>autonomous</b></span>
+      <span>STATUS <b>complete</b></span>
+      <span>PROJECT <b>Juke (Android)</b></span>
+    </div>
+    <h1>Adaptive loudness,<br><em>without the squash</em></h1>
+    <p class="goal">Even out the level between songs, leave the loud and quiet parts inside a song alone, and let the target adapt instead of sitting at one fixed number.</p>
+    <div class="banner" aria-hidden="true">
+      <svg id="banner" viewBox="0 0 1000 120" preserveAspectRatio="none"></svg>
+      <div class="legend"><span>track A</span><span>track B</span><span>track C</span><span>track D</span><span>- - - adaptive target</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ================= GROUNDING ================= -->
+<section id="input">
+  <div class="wrap">
+    <div class="sec-head"><span class="label">Input signal</span><h2>What the code does today</h2></div>
+    <p class="lede">Before any ideas, the session read the existing playback path. The thing called "normalization" in Juke turned out to be an automatic gain control in <span class="mono">BoostAudioProcessor</span>, with these settings:</p>
+    <div class="plate">
+      <div>
+        <div class="screws"><i></i><i></i></div>
+        <div class="specs">
+          <div class="spec"><div class="v">400 ms</div><div class="k">RMS window</div></div>
+          <div class="spec"><div class="v">60 ms</div><div class="k">attack</div></div>
+          <div class="spec"><div class="v">1.5 s</div><div class="k">release</div></div>
+          <div class="spec"><div class="v">0.158</div><div class="k">TARGET_RMS (-16 dBFS RMS), fixed</div></div>
+          <div class="spec"><div class="v">&plusmn;12 dB</div><div class="k">gain range</div></div>
+          <div class="spec"><div class="v">0.8</div><div class="k">soft-clip threshold</div></div>
+        </div>
+        <div class="screws" style="margin:10px 0 0"><i></i><i></i></div>
+      </div>
+      <div>
+        <ul class="ground-list">
+          <li>With those time constants it is a slow compressor, so it does squash dynamics inside a song.</li>
+          <li><span class="mono">PlaybackService</span> saves the AGC gain per track in the <span class="mono">agc_gains</span> prefs and seeds it on the next play, but the AGC keeps riding the level afterwards.</li>
+          <li>No loudness metadata is used anywhere: not YouTube <span class="mono">loudnessDb</span>, not ReplayGain, not R128.</li>
+        </ul>
+        <div class="talkback">
+          <span class="label">Talkback / user direction</span>
+          <p>Normalization must not change the loud and quiet parts within a song. The target should be dynamic, not fixed.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SQUASH VS PRESERVE ================= -->
+<section id="scope">
+  <div class="wrap">
+    <div class="sec-head"><span class="label">Scope</span><h2>Squashed versus preserved</h2></div>
+    <p class="lede">The same imagined song (quiet intro, verse, loud chorus, hushed bridge, last chorus, fade) run through two gain stages. The pale shape behind each is the original. The thin lane underneath shows the gain being applied over time.</p>
+    <div class="scope">
+      <div class="lane">
+        <div class="lane-head"><h3>Today: running AGC (60 ms / 1.5 s)</h3><span class="read" id="readAgc"></span></div>
+        <svg id="wAgc" viewBox="0 0 960 150" preserveAspectRatio="none" role="img" aria-label="Waveform after the running AGC: quiet and loud sections end up at nearly the same level"></svg>
+        <svg id="gAgc" class="gain" viewBox="0 0 960 46" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="lane">
+        <div class="lane-head"><h3>Proposed: one static gain per track</h3><span class="read" id="readStatic"></span></div>
+        <svg id="wStatic" viewBox="0 0 960 150" preserveAspectRatio="none" role="img" aria-label="Waveform after one constant gain: the song keeps its quiet and loud sections"></svg>
+        <svg id="gStatic" class="gain" viewBox="0 0 960 46" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="scope-key">
+        <span><i style="background:var(--ghost)"></i>original</span>
+        <span><i style="background:var(--clip)"></i>after running AGC</span>
+        <span><i style="background:var(--ok)"></i>after static gain</span>
+        <span><i style="background:var(--target)"></i>target level</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CHANNELS ================= -->
+<section id="channels">
+  <div class="wrap">
+    <div class="sec-head"><span class="label">Seven channels</span><h2>The techniques</h2></div>
+    <p class="lede" style="margin-bottom:24px">Each technique is a channel on the desk. Every idea the session produced is on its strip.</p>
+
+    <!-- CH1 -->
+    <article class="strip" style="--c:var(--c1)">
+      <div class="strip-side"><span class="chnum" style="color:var(--c1)">01</span><span class="capdot" style="background:var(--c1)"></span><span class="vlabel">First principles</span></div>
+      <div class="strip-body">
+        <h3>First Principles</h3>
+        <p class="why">Strip the problem to what normalization actually is. Each idea is a tick on the meter, from the most fundamental at the top.</p>
+        <ol class="ladder">
+          <li class="key" data-db="0">Normalization is a per-track constant gain, never a time-varying one. Delete the AGC from the normalize path.</li>
+          <li class="key" data-db="-3">Measure integrated loudness (ITU-R BS.1770 / EBU R128, K-weighted, gated) once per track; gain = target &minus; integrated.</li>
+          <li data-db="-6">Separate the two products: "Normalize" (static, per-track) and "Night mode / compressor" (dynamic, opt-in). Today they are fused.</li>
+          <li data-db="-9">Peak safety: limit gain so true peak stays under &minus;1 dBTP; prefer reducing boost over limiting.</li>
+          <li data-db="-12">Album mode: one gain per album, so quiet interludes stay quiet relative to the album.</li>
+          <li data-db="-18">The "target" is only a reference. What the user hears is target plus system volume, so the target matters mostly for headroom.</li>
+          <li data-db="-24">Pick the target from headroom math: the quietest allowed boost and the peak ceiling define a feasible range per track.</li>
+          <li data-db="-30">Never boost more than the track's peak headroom. If a quiet track cannot reach target without clipping, leave it slightly quiet.</li>
+        </ol>
+      </div>
+    </article>
+
+    <!-- CH2 -->
+    <article class="strip">
+      <div class="strip-side"><span class="chnum" style="color:var(--c2)">02</span><span class="capdot" style="background:var(--c2)"></span><span class="vlabel">Analogies</span></div>
+      <div class="strip-body">
+        <h3>Analogies: who already solved this</h3>
+        <p class="why">Reference targets laid on one LUFS ruler, then the rest of the crate.</p>
+        <div class="ruler" aria-label="LUFS ruler with reference targets">
+          <div class="bar"></div>
+          <div id="rulerTicks"></div>
+          <div class="mk up" style="left:7.1%">EBU R128<br>&minus;23</div>
+          <div class="mk dn" style="left:35.7%">Spotify Quiet<br>&minus;19</div>
+          <div class="mk up" style="left:42.9%">ReplayGain 2.0<br>&minus;18</div>
+          <div class="mk up" style="left:71.4%">Spotify default<br>&minus;14</div>
+          <div class="mk dn" style="left:92.9%">Spotify Loud<br>&minus;11</div>
+        </div>
+        <div class="crate">
+          <div class="rec"><div class="who">YouTube</div><p>The player response carries <span class="mono">playerConfig.audioConfig.loudnessDb</span> (and <span class="mono">perceptualLoudnessDb</span>): free per-track loudness, no analysis needed. YouTube only turns down, never up.</p></div>
+          <div class="rec"><div class="who">Spotify</div><p>&minus;14 LUFS default, Loud &minus;11 (with a limiter), Quiet &minus;19. Album versus track mode is picked by context: playing an album uses album gain.</p></div>
+          <div class="rec"><div class="who">Apple Sound Check</div><p>Per-track gain from analysis, stored as metadata. No dynamics processing.</p></div>
+          <div class="rec"><div class="who">ReplayGain 2.0</div><p>&minus;18 LUFS reference, track and album gain, peak tags, and a "prevent clipping" flag.</p></div>
+          <div class="rec"><div class="who">Broadcast EBU R128</div><p>&minus;23 LUFS, with loudness range (LRA) as a separate number. LRA can be used to recognize dynamic tracks.</p></div>
+          <div class="rec"><div class="who">Tidal / Qobuz</div><p>Album normalization by default, to respect artistic intent.</p></div>
+          <div class="rec"><div class="who">Car stereos</div><p>Speed-dependent volume: the context adapts the target, not the music.</p></div>
+          <div class="rec"><div class="who">DJ software</div><p>rekordbox auto-gain analyzes on import and stores the gain in the library database.</p></div>
+          <div class="rec"><div class="who">Podcast apps</div><p>"Voice boost" is the compressor; normalization is separate. Juke should make the same split.</p></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CH3 -->
+    <article class="strip">
+      <div class="strip-side"><span class="chnum" style="color:var(--c3)">03</span><span class="capdot" style="background:var(--c3)"></span><span class="vlabel">SCAMPER</span></div>
+      <div class="strip-body">
+        <h3>SCAMPER on the current AGC</h3>
+        <p class="why">Seven pads, one per verb. The dots under each pad count the ideas it triggered.</p>
+        <div class="pads" aria-hidden="true">
+          <div class="pad"><b>S</b><small>substitute</small><span class="leds"><i></i></span></div>
+          <div class="pad"><b>C</b><small>combine</small><span class="leds"><i></i><i></i></span></div>
+          <div class="pad"><b>A</b><small>adapt</small><span class="leds"><i></i></span></div>
+          <div class="pad"><b>M</b><small>modify</small><span class="leds"><i></i><i></i></span></div>
+          <div class="pad"><b>P</b><small>other use</small><span class="leds"><i></i></span></div>
+          <div class="pad"><b>E</b><small>eliminate</small><span class="leds"><i></i><i></i></span></div>
+          <div class="pad"><b>R</b><small>reverse</small><span class="leds"><i></i></span></div>
+        </div>
+        <div class="scamper">
+          <div class="sc"><b>S</b><span>Replace the running RMS with a whole-track integrated LUFS from metadata or analysis.</span></div>
+          <div class="sc"><b>C</b><span>Use YouTube <span class="mono">loudnessDb</span> on first play, then refine with on-device measured LUFS after the first full play.</span></div>
+          <div class="sc"><b>C</b><span>Keep the existing <span class="mono">agc_gains</span> prefs store, but store the final integrated LUFS instead of a gain.</span></div>
+          <div class="sc"><b>A</b><span>Borrow Spotify's three presets (Quiet / Normal / Loud), but make Normal adaptive.</span></div>
+          <div class="sc"><b>M</b><span>If still measuring live on first play, make the time constant very long (whole song), apply only after about 20 s, then freeze.</span></div>
+          <div class="sc"><b>M</b><span>Ramp gain changes only at track boundaries, or over 2&ndash;3 s at the start; never mid-song.</span></div>
+          <div class="sc"><b>P</b><span>The measured LUFS also powers smart crossfade (matched levels during fades) and lyrics or visualizer intensity.</span></div>
+          <div class="sc"><b>E</b><span>Drop the soft clip at 0.8 from the normalize path (it colors loud masters); use a true-peak lookahead limiter only when boosting.</span></div>
+          <div class="sc"><b>E</b><span>No boost at all by default (YouTube-style turn-down only), so nothing ever clips.</span></div>
+          <div class="sc"><b>R</b><span>Instead of pushing quiet songs up, pull loud songs down to the quietest common level in the queue.</span></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CH4 -->
+    <article class="strip">
+      <div class="strip-side"><span class="chnum" style="color:var(--c4)">04</span><span class="capdot" style="background:var(--c4)"></span><span class="vlabel">Dynamic target</span></div>
+      <div class="strip-body">
+        <h3>"Dynamic target": what can it adapt to?</h3>
+        <p class="why">The target as a dial, with every candidate modulation source patched in around it. The filled jack is the one the session chose as a must; the dial shows its clamp.</p>
+        <div class="matrix">
+          <div>
+            <div class="srcgroup"><span class="label">What you listen to</span>
+              <div class="src"><i></i><span><b>Queue-relative:</b> target = median integrated LUFS of the current queue or playlist. Each queue sounds like itself.</span></div>
+              <div class="src"><i></i><span><b>Session-relative:</b> target follows a slow EMA of recent tracks' LUFS, so a classical session stays quieter than an EDM session.</span></div>
+              <div class="src chosen"><i></i><span><b>Library-relative:</b> target = the user's library median LUFS, learned, so it matches what they mostly listen to.</span></div>
+              <div class="src"><i></i><span><b>Match-the-previous chain:</b> each new track matches the last track's perceived loudness, with drift correction toward the library median.</span></div>
+            </div>
+            <div class="srcgroup"><span class="label">The track itself</span>
+              <div class="src"><i></i><span><b>Genre-aware:</b> wider-dynamics genres (classical, jazz, OST, ghazal) get a lower target so peaks are not limited.</span></div>
+              <div class="src"><i></i><span><b>LRA-aware:</b> high loudness-range tracks get less boost (peak headroom); low-LRA tracks can sit at target.</span></div>
+              <div class="src"><i></i><span><b>Peak-aware:</b> target = min(user target, track true-peak headroom).</span></div>
+            </div>
+          </div>
+          <div class="dial" aria-hidden="true">
+            <svg viewBox="0 0 200 200" id="dial"></svg>
+          </div>
+          <div>
+            <div class="srcgroup"><span class="label">Where and when</span>
+              <div class="src"><i></i><span><b>Output-aware:</b> speaker, headphones, Bluetooth or car (Android <span class="mono">AudioDeviceInfo</span>) shift the target.</span></div>
+              <div class="src"><i></i><span><b>Volume-aware:</b> at low system volume the ear loses bass and quiet detail (Fletcher&ndash;Munson); raise the target slightly.</span></div>
+              <div class="src"><i></i><span><b>Time-aware:</b> night hours default a few dB quieter.</span></div>
+              <div class="src"><i></i><span><b>Ambient-aware:</b> the app already has <span class="mono">ambient/AmbientLevels.kt</span>; a noisy environment gives a small target bump (not compression).</span></div>
+            </div>
+            <div class="srcgroup"><span class="label">People and context</span>
+              <div class="src"><i></i><span><b>Context-aware album mode:</b> an album or playlist from an artist page gets album gain; shuffle or radio gets track gain (Spotify's automatic rule).</span></div>
+              <div class="src"><i></i><span><b>User-taught:</b> when the user nudges system volume right after a track starts, learn a per-artist or per-genre offset.</span></div>
+              <div class="src"><i></i><span><b>Per-track user offset:</b> long-press "this song is too loud / quiet" stores &plusmn;dB on top of normalization.</span></div>
+              <div class="src"><i></i><span><b>Jam mode:</b> everyone in a jam hears the same normalized gain; the target travels with the room.</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CH5 -->
+    <article class="strip">
+      <div class="strip-side"><span class="chnum" style="color:var(--c5)">05</span><span class="capdot" style="background:var(--c5)"></span><span class="vlabel">Reverse</span></div>
+      <div class="strip-body">
+        <h3>Reverse Brainstorming: how would we make it worse?</h3>
+        <p class="why">Each failure lights the clip LED. The fix under it is what turns it green.</p>
+        <div class="clips">
+          <div class="clip"><div class="w"><span class="led r"></span><span>Gain moves mid-song.</span></div><div class="f"><span class="led g"></span><span>Freeze gain after the start; no mid-track changes unless the measurement was wrong by more than 3 dB.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>The first seconds jump while the AGC settles.</span></div><div class="f"><span class="led g"></span><span>Know the gain before audio starts (metadata or cache).</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>A quiet intro gets boosted, then the whole song is too loud.</span></div><div class="f"><span class="led g"></span><span>Integrated, gated loudness ignores quiet intros.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Boosting clips loud masters.</span></div><div class="f"><span class="led g"></span><span>Headroom cap, plus a lookahead limiter only on boosted tracks.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Live recordings with crowd noise are misread.</span></div><div class="f"><span class="led g"></span><span>K-weighting and gating handle most of it; allow a per-track override.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>The same song gets different gain from different sources (video vs song, cache vs stream).</span></div><div class="f"><span class="led g"></span><span>Key by videoId and store measured LUFS from the actual file played.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Downloaded and offline tracks lose normalization.</span></div><div class="f"><span class="led g"></span><span>Analyze at download time and store the result in Room.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Analysis drains the battery.</span></div><div class="f"><span class="led g"></span><span>Measure LUFS inline during playback (cheap, every sample is already touched); no separate decode pass.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Crossfades mix mismatched gains.</span></div><div class="f"><span class="led g"></span><span>Apply each track's gain before mixing.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>The user cannot tell it is on.</span></div><div class="f"><span class="led g"></span><span>Show a "&minus;4.2 dB" chip in now playing or audio settings.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Toggling the setting causes a jump.</span></div><div class="f"><span class="led g"></span><span>A 300 ms ramp on toggle.</span></div></div>
+          <div class="clip"><div class="w"><span class="led r"></span><span>Bad data pollutes a shared database (the LRCLIB lesson).</span></div><div class="f"><span class="led g"></span><span>Share only measurements from full plays of the exact stream; never write estimates back.</span></div></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CH6 -->
+    <article class="strip">
+      <div class="strip-side"><span class="chnum" style="color:var(--c6)">06</span><span class="capdot" style="background:var(--c6)"></span><span class="vlabel">Constraints</span></div>
+      <div class="strip-body">
+        <h3>Constraint Storming: zero-cost backend, Android, the existing pipeline</h3>
+        <p class="why">The ideas pinned to the signal path they would live in, then the controls a user would see.</p>
+        <div class="chain">
+          <div class="node"><h4>VM resolver</h4><ul>
+            <li>Take <span class="mono">loudnessDb</span> from the YouTube player response the resolver already fetches; pass it through the resolve response. No new compute.</li>
+            <li>Optional, later: a crowd-sourced LUFS table in D1 keyed by videoId, written only after full plays, read on resolve.</li>
+          </ul></div>
+          <div class="arrow">&rarr;</div>
+          <div class="node"><h4>Room</h4><ul>
+            <li>Columns <span class="mono">loudnessLufs</span>, <span class="mono">truePeakDb</span>, <span class="mono">loudnessSource</span> (yt / measured / manual) on the track entity; replaces the <span class="mono">agc_gains</span> prefs.</li>
+            <li>Migration: drop <span class="mono">agc_gains</span> (they are gains, not loudness). Do not convert; re-measure.</li>
+          </ul></div>
+          <div class="arrow">&rarr;</div>
+          <div class="node"><h4>BoostAudioProcessor</h4><ul>
+            <li>On-device BS.1770 meter: biquad K-weighting, 400 ms blocks, gating. A few hundred lines, no dependencies.</li>
+            <li>Media3 has no built-in R128; keep it in our processor to avoid vendor audio-effect issues (already seen on vivo/iQOO).</li>
+            <li>Unit-test the meter against EBU Tech 3341 test signals (1 kHz sine at &minus;23 LUFS, etc.).</li>
+          </ul></div>
+          <div class="arrow">&rarr;</div>
+          <div class="node"><h4>ExoPlayer</h4><ul>
+            <li>Apply gain through the existing processor's gain stage (linear multiplier), set at media-item transition.</li>
+            <li>Gapless: compute the next track's gain ahead from metadata so the transition is clean.</li>
+          </ul></div>
+        </div>
+        <div class="ui-mock">
+          <div class="phone" aria-label="Sketch of the proposed audio settings">
+            <div class="label" style="margin-bottom:6px">Audio settings (sketch)</div>
+            <div class="row"><span>Normalize</span><span class="seg"><span>Off</span><span>Track</span><span>Album</span><span class="on">Auto</span></span></div>
+            <div class="row"><span>Target</span><span class="seg"><span>Quiet</span><span class="on">Balanced</span><span>Loud</span></span></div>
+            <div class="row"><span>Allow boost</span><span class="tog"></span></div>
+            <div class="row"><span>Night mode</span><span class="tog off"></span></div>
+            <div class="row"><span>Your library</span><span class="mono" style="font-size:13px">&minus;11.8 LUFS</span></div>
+            <div class="row"><span>Now playing</span><span class="chip">&minus;4.2 dB &middot; yt</span></div>
+          </div>
+          <ul class="plain">
+            <li>Settings UI: Normalize Off / Track / Album / Auto; Target Quiet / Balanced (adaptive) / Loud; an "Allow boost" toggle.</li>
+            <li>Advanced: show the learned adaptive target value (for example "Your library: &minus;11.8 LUFS").</li>
+            <li>A separate "Night mode" switch keeps the old AGC for people who want compression.</li>
+            <li>Debug overlay: integrated LUFS, applied gain, peak, and source for the current track.</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <!-- CH7 -->
+    <article class="strip">
+      <div class="strip-side"><span class="chnum" style="color:var(--c7)">07</span><span class="capdot" style="background:var(--c7)"></span><span class="vlabel">Wild cards</span></div>
+      <div class="strip-body">
+        <h3>Wild Cards</h3>
+        <p class="why">Aux sends: loose ideas, some kept for later. The stamped ones were explicitly set aside in the decisions.</p>
+        <div class="aux">
+          <div class="card parked"><span class="stamp">WON'T NOW</span><div class="n">AUX 1</div>Perceptual loudness (Zwicker / ISO 532) instead of LUFS, for the bass-heavy Bollywood/EDM mismatch.</div>
+          <div class="card"><div class="n">AUX 2</div>Per-section awareness only for transitions: match the outro level of track A to the intro of track B during a crossfade, not the whole song.</div>
+          <div class="card"><div class="n">AUX 3</div>A "respect the master" score: low-LRA brickwalled tracks get turned down harder; dynamic masters are left alone and rewarded.</div>
+          <div class="card"><div class="n">AUX 4</div>Learn the target from the user's own manual volume history with a tiny on-device regression.</div>
+          <div class="card"><div class="n">AUX 5</div>A loudness fingerprint shown as a mini waveform or LRA bar in song details.</div>
+          <div class="card parked"><span class="stamp">WON'T NOW</span><div class="n">AUX 6</div>Share Juke's measured LUFS table publicly as a dataset (only after the pollution rules above).</div>
+          <div class="card parked"><span class="stamp">PARKED</span><div class="n">AUX 7</div>Headphone-profile-aware target (AutoEq style). Out of scope.</div>
+          <div class="card"><div class="n">AUX 8</div>Let the jam host pick a room target.</div>
+          <div class="card"><div class="n">AUX 9</div>Normalization "preview": an A/B button in settings that plays the current song with and without.</div>
+          <div class="card parked"><span class="stamp">WON'T NOW</span><div class="n">AUX 10</div>Smart "ear-safe" mode: cap integrated loudness &times; system volume against WHO dose guidance.</div>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ================= CONSOLE ================= -->
+<section id="console">
+  <div class="wrap">
+    <div class="sec-head"><span class="label">Converge</span><h2>The mix: MoSCoW decisions</h2></div>
+    <p class="lede" style="margin-bottom:18px">Four group faders. How high each one sits is how firmly it is in the plan; the scribble strip below each fader lists what it carries.</p>
+    <div class="console">
+      <div class="ch" data-level="0.92">
+        <div class="ch-top"><b style="color:var(--clip)">MUST</b><span class="label">5</span></div>
+        <div class="fader-row"><div class="scale"><span>+6</span><span>0</span><span>&minus;10</span><span>&minus;30</span><span>&minus;&infin;</span></div><div class="fader"><span class="knob"></span></div><div class="meter"></div></div>
+        <ul class="scribble">
+          <li>Normalization becomes one static gain per track, set before audio starts, never changed mid-song. The running AGC leaves the normalize path.</li>
+          <li>Loudness source chain: cached measured LUFS (Room) &rarr; YouTube <span class="mono">loudnessDb</span> from the resolver &rarr; on-device live measurement on first play (applied at the next play, or once after ~20 s if there is no other source, ramped over 2 s).</li>
+          <li>On-device BS.1770 integrated-loudness and sample-peak meter inside <span class="mono">BoostAudioProcessor</span>; result stored per videoId after a full (&gt;80%) play.</li>
+          <li>Adaptive target = the user's library median LUFS (EMA over played tracks), clamped to [&minus;18, &minus;10]; preset offsets Quiet &minus;4 / Balanced 0 / Loud +3.</li>
+          <li>Boost capped by peak headroom (peak &le; &minus;1 dBFS after gain); limiter only when boosting.</li>
+        </ul>
+      </div>
+      <div class="ch" data-level="0.68">
+        <div class="ch-top"><b style="color:var(--warn)">SHOULD</b><span class="label">3</span></div>
+        <div class="fader-row"><div class="scale"><span>+6</span><span>0</span><span>&minus;10</span><span>&minus;30</span><span>&minus;&infin;</span></div><div class="fader"><span class="knob"></span></div><div class="meter"></div></div>
+        <ul class="scribble">
+          <li>Album mode automatically when playing an album or playlist in order; track mode on shuffle or radio.</li>
+          <li>Keep the old AGC as an opt-in "Night mode / Even out quiet parts" switch.</li>
+          <li>A per-track &plusmn;dB user offset; a gain chip in Audio settings and the now-playing debug view.</li>
+        </ul>
+      </div>
+      <div class="ch" data-level="0.42">
+        <div class="ch-top"><b style="color:var(--ok)">COULD</b><span class="label">1</span></div>
+        <div class="fader-row"><div class="scale"><span>+6</span><span>0</span><span>&minus;10</span><span>&minus;30</span><span>&minus;&infin;</span></div><div class="fader"><span class="knob"></span></div><div class="meter"></div></div>
+        <ul class="scribble">
+          <li>Output-device and low-volume target offsets; a queue-median target; a crowd D1 table of measured LUFS.</li>
+        </ul>
+      </div>
+      <div class="ch wont" data-level="0.04">
+        <div class="ch-top"><b style="color:var(--ink-3)">WON'T (NOW)</b><span class="label">1</span></div>
+        <div class="fader-row"><div class="scale"><span>+6</span><span>0</span><span>&minus;10</span><span>&minus;30</span><span>&minus;&infin;</span></div><div class="fader"><span class="knob"></span></div><div class="meter"></div></div>
+        <ul class="scribble">
+          <li>ISO 532 perceptual loudness, headphone EQ profiles, ear-dose mode, a public dataset.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= MASTER ================= -->
+<section id="master">
+  <div class="wrap">
+    <div class="sec-head"><span class="label">Master bus</span><h2>Synthesis</h2></div>
+    <div class="master">
+      <div class="stereo" aria-hidden="true">
+        <div class="bar"><div class="fill"></div><div class="tgt"></div></div>
+        <div class="bar"><div class="fill" style="height:74%"></div><div class="tgt"></div></div>
+      </div>
+      <div>
+        <p class="headline">The complaint was never about the target number. It was the <mark>time constant</mark>.</p>
+        <ol class="readouts">
+          <li><span>60 ms attack and 1.5 s release is compression. Making the gain static per track fixes the aesthetic problem by itself; the adaptive target is a second, smaller win.</span></li>
+          <li><span>"Dynamic target" is best read as a target learned from what this user listens to (the library median), not a target that moves during a song. That meets the user's wish without touching the dynamics of any song.</span></li>
+          <li><span>YouTube's <span class="mono">loudnessDb</span> plus a cheap meter already in the pipeline means no backend cost and no separate decode pass. It fits the free-tier constraint.</span></li>
+          <li><span>Capping boost by peak headroom is what makes boost safe enough to keep. Without it, an adaptive target above a track's ceiling quietly turns back into limiting, which is compression again.</span></li>
+          <li><span>The same stored LUFS later gives level-matched crossfades and consistent levels across a jam room, at no extra cost.</span></li>
+        </ol>
+        <div class="coda" aria-hidden="true">
+          <svg id="coda" viewBox="0 0 1000 90" preserveAspectRatio="none"></svg>
+          <div class="label" style="margin-top:4px">Four tracks, each moved by one constant, each keeping its own shape.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>7 techniques</span><span>77 ideas</span><span>10 decisions</span><span>5 closing insights</span><span>source: .memlog.md, 2026-12-01</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var NS="http://www.w3.org/2000/svg";
+  function el(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+  function rng(seed){var s=seed>>>0;return function(){s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+  var db2lin=function(d){return Math.pow(10,d/20);}, lin2db=function(l){return 20*Math.log10(Math.max(l,1e-6));};
+
+  /* ---------- the imagined song ---------- */
+  var N=240, R=rng(7);
+  var plan=[[0,-30],[18,-21],[60,-16],[78,-9],[120,-26],[150,-12],[166,-8],[212,-27],[240,-34]];
+  function base(i){for(var k=0;k<plan.length-1;k++){var a=plan[k],b=plan[k+1];if(i>=a[0]&&i<=b[0]){var t=(i-a[0])/(b[0]-a[0]);return a[1]+(b[1]-a[1])*Math.min(1,Math.max(0,(t-.85)/.15));}}return -34;}
+  var src=[];for(var i=0;i<N;i++){src.push(base(i)+ (R()-.5)*4 + (i%8===0?2:0));}
+
+  var TARGET=lin2db(0.158); // about -16
+  // running AGC: dt ~ 0.875 s per column
+  var dt=0.875, aA=1-Math.exp(-dt/0.06), aR=1-Math.exp(-dt/1.5);
+  var g=0, agcOut=[], agcGain=[];
+  for(i=0;i<N;i++){var want=Math.max(-12,Math.min(12,TARGET-src[i]));var a=want<g?aA:aR;g+= (want-g)*a;var o=src[i]+g; if(o>lin2db(0.8)){o=lin2db(0.8)+ (o-lin2db(0.8))*0.3;} agcOut.push(o);agcGain.push(g);}
+  // static: integrated, gated at -10 relative
+  function integ(arr){var m=0;arr.forEach(function(d){m+=Math.pow(10,d/10);});m=10*Math.log10(m/arr.length);var gated=arr.filter(function(d){return d>m-10;});var s=0;gated.forEach(function(d){s+=Math.pow(10,d/10);});return 10*Math.log10(s/gated.length);}
+  var I=integ(src), peak=Math.max.apply(null,src)+6; // crest allowance
+  var sg=Math.min(TARGET-I, -1-peak); // headroom cap
+  var stOut=src.map(function(d){return d+sg;});
+
+  function spread(arr){ // chorus avg minus bridge avg
+    function avg(a,b){var s=0;for(var j=a;j<b;j++)s+=arr[j];return s/(b-a);}
+    return avg(166,206)-avg(122,148);
+  }
+  function drawWave(svg,arr,color){
+    var H=150,W=960,bw=W/N;
+    var y=function(d){var v=Math.max(0,Math.min(1,(d+40)/40));return v*(H/2-6);};
+    el("line",{x1:0,x2:W,y1:H/2,y2:H/2,stroke:"var(--rule)","stroke-width":1},svg);
+    for(var j=0;j<N;j++){var h0=y(src[j]);el("rect",{x:j*bw+.5,y:H/2-h0,width:bw-1,height:h0*2,fill:"var(--ghost)",opacity:.75},svg);}
+    for(j=0;j<N;j++){var h=y(arr[j]);el("rect",{x:j*bw+bw*.25,y:H/2-h,width:bw*.5,height:h*2,fill:color},svg);}
+    var ty=y(TARGET);
+    [H/2-ty,H/2+ty].forEach(function(yy){el("line",{x1:0,x2:W,y1:yy,y2:yy,stroke:"var(--target)","stroke-width":1.2,"stroke-dasharray":"6 5"},svg);});
+    var lbls=[[0,"intro"],[18,"verse"],[78,"chorus"],[120,"bridge"],[166,"chorus"],[212,"outro"]];
+    lbls.forEach(function(l){var t=el("text",{x:l[0]*bw+4,y:12,"font-size":10,"font-family":"ui-monospace,Menlo,monospace",fill:"var(--ink-3)"},svg);t.textContent=l[1];});
+  }
+  function drawGain(svg,arr,color){
+    var H=46,W=960,bw=W/N;var y=function(d){return H/2-d*(H/2-4)/12;};
+    el("line",{x1:0,x2:W,y1:H/2,y2:H/2,stroke:"var(--rule)"},svg);
+    var p="";for(var j=0;j<N;j++){p+=(j?"L":"M")+(j*bw+bw/2).toFixed(1)+" "+y(arr[j]).toFixed(1);}
+    el("path",{d:p,fill:"none",stroke:color,"stroke-width":2,"vector-effect":"non-scaling-stroke"},svg);
+    var t=el("text",{x:4,y:10,"font-size":9,"font-family":"ui-monospace,Menlo,monospace",fill:"var(--ink-3)"},svg);t.textContent="gain +12";
+    var t2=el("text",{x:4,y:H-3,"font-size":9,"font-family":"ui-monospace,Menlo,monospace",fill:"var(--ink-3)"},svg);t2.textContent="-12 dB";
+  }
+  drawWave(document.getElementById("wAgc"),agcOut,"var(--clip)");
+  drawGain(document.getElementById("gAgc"),agcGain,"var(--clip)");
+  drawWave(document.getElementById("wStatic"),stOut,"var(--ok)");
+  drawGain(document.getElementById("gStatic"),src.map(function(){return sg;}),"var(--ok)");
+  document.getElementById("readAgc").innerHTML="chorus vs bridge: <b style='color:var(--clip)'>"+spread(agcOut).toFixed(1)+" dB</b> (was "+spread(src).toFixed(1)+")";
+  document.getElementById("readStatic").innerHTML="chorus vs bridge: <b style='color:var(--ok)'>"+spread(stOut).toFixed(1)+" dB</b> &middot; gain "+(sg>0?"+":"")+sg.toFixed(1)+" dB, constant";
+
+  /* ---------- banner: four tracks, uneven, target line ---------- */
+  function tracks(svg,levels,normalized,seed){
+    var W=1000,H=svg.viewBox.baseVal.height,r=rng(seed),cols=200,bw=W/cols;
+    var tgtDb=-14;
+    for(var j=0;j<cols;j++){
+      var tr=Math.floor(j/50), local=j%50;
+      if(local<2)continue;
+      var shape=Math.sin(local/50*Math.PI)*0.6+0.4;
+      var d=levels[tr]+lin2db(shape)+(r()-.5)*5;
+      if(normalized)d=d-levels[tr]+tgtDb;
+      var v=Math.max(0,Math.min(1,(d+40)/40))*(H/2-4);
+      el("rect",{x:j*bw+.6,y:H/2-v,width:bw-1.2,height:v*2,fill:"var(--c"+(tr*2+1)+")",opacity:.85},svg);
+    }
+    var ty=Math.max(0,Math.min(1,(tgtDb+40)/40))*(H/2-4);
+    [H/2-ty,H/2+ty].forEach(function(yy){el("line",{x1:0,x2:W,y1:yy,y2:yy,stroke:"var(--target)","stroke-width":1.2,"stroke-dasharray":"6 5","vector-effect":"non-scaling-stroke"},svg);});
+  }
+  tracks(document.getElementById("banner"),[-24,-8,-17,-11],false,3);
+  tracks(document.getElementById("coda"),[-24,-8,-17,-11],true,3);
+
+  /* ---------- ruler ticks ---------- */
+  var rt=document.getElementById("rulerTicks");
+  for(var v=-24;v<=-10;v+=2){var p=((v+24)/14*100);var d=document.createElement("div");d.className="tick";d.style.left=p+"%";d.innerHTML="<span>"+v+"</span>";rt.appendChild(d);}
+
+  /* ---------- target dial ---------- */
+  var dial=document.getElementById("dial");
+  var cx=100,cy=100,rad=78,a0=-225,a1=45; // degrees, sweep 270
+  function pt(deg,r){var t=deg*Math.PI/180;return [cx+r*Math.cos(t),cy+r*Math.sin(t)];}
+  function angFor(l){return a0+(l+24)/(-6+24)*(a1-a0);} // scale -24..-6
+  function arc(f,t,r){var s=pt(f,r),e=pt(t,r);var large=(t-f)>180?1:0;return "M"+s[0]+" "+s[1]+" A"+r+" "+r+" 0 "+large+" 1 "+e[0]+" "+e[1];}
+  el("circle",{cx:cx,cy:cy,r:rad+12,fill:"var(--panel-2)",stroke:"var(--rule)"},dial);
+  el("path",{d:arc(a0,a1,rad),fill:"none",stroke:"var(--groove)","stroke-width":8,"stroke-linecap":"round"},dial);
+  el("path",{d:arc(angFor(-18),angFor(-10),rad),fill:"none",stroke:"var(--c4)","stroke-width":8},dial);
+  for(var l=-24;l<=-6;l+=2){var q1=pt(angFor(l),rad-10),q2=pt(angFor(l),rad-16);el("line",{x1:q1[0],y1:q1[1],x2:q2[0],y2:q2[1],stroke:"var(--ink-3)","stroke-width":1},dial);
+    if(l%6===0){var q3=pt(angFor(l),rad-27);var tx=el("text",{x:q3[0],y:q3[1]+3,"text-anchor":"middle","font-size":9,"font-family":"ui-monospace,Menlo,monospace",fill:"var(--ink-3)"},dial);tx.textContent=l;}}
+  var nd=pt(angFor(-11.8),rad-6);
+  el("line",{x1:cx,y1:cy,x2:nd[0],y2:nd[1],stroke:"var(--cap)","stroke-width":3,"stroke-linecap":"round"},dial);
+  el("circle",{cx:cx,cy:cy,r:9,fill:"var(--cap)"},dial);
+  var t1=el("text",{x:cx,y:cy+34,"text-anchor":"middle","font-size":12,"font-weight":700,"font-family":"ui-monospace,Menlo,monospace",fill:"var(--ink)"},dial);t1.textContent="-11.8";
+  var t2=el("text",{x:cx,y:cy+47,"text-anchor":"middle","font-size":8.5,"font-family":"ui-monospace,Menlo,monospace",fill:"var(--ink-3)"},dial);t2.textContent="LUFS · clamp -18..-10";
+
+  /* ---------- console faders + meters ---------- */
+  document.querySelectorAll(".ch").forEach(function(ch){
+    var lv=parseFloat(ch.getAttribute("data-level"));
+    var knob=ch.querySelector(".knob");knob.style.top=((1-lv)*(150-18))+"px";
+    var m=ch.querySelector(".meter");var n=14,on=Math.round(lv*n);
+    for(var k=0;k<n;k++){var c=document.createElement("i");if(k<on){c.className="on"+(k>=12?" c":k>=9?" w":"");}m.appendChild(c);}
+  });
+})();
+</script>
+</body>
+</html>

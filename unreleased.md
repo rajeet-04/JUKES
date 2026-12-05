@@ -1,6 +1,6 @@
 # Unreleased
 
-## Since 3.2.4-stable (2026-11-26)
+## Since 3.3.0-stable (2026-12-05)
 
 Nothing yet.
 

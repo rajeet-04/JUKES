@@ -32,6 +32,11 @@ class AnalyticsManager private constructor(context: Context) {
         private const val KEY_LINKED_EMAIL = "linked_email"
         /** Set once an install has a fresh, never-identified PostHog id (older builds identified the install id, which blocks merging into an account later). */
         private const val KEY_IDENTITY_V2 = "identity_v2"
+        /** Install ids this phone used before its current one, while the same person kept using it (not across a logout). */
+        private const val KEY_PAST_IDS = "past_install_ids"
+        /** Install ids the Worker has already accepted for the logged-in account. */
+        private const val KEY_CLAIMED_IDS = "claimed_install_ids"
+        private const val MAX_PAST_IDS = 10
 
         @SuppressLint("StaticFieldLeak")
         @Volatile
@@ -140,6 +145,8 @@ class AnalyticsManager private constructor(context: Context) {
     private val telephonyManager =
         context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
 
+    /** Declared before init, which can already claim ids. */
+    private val claimScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @Volatile private var userId: String = installId(context)
     private val isNewUser: Boolean = prefs.getBoolean(KEY_IS_NEW_USER, false)
     private var sessionStartTime: Long = 0
@@ -153,6 +160,7 @@ class AnalyticsManager private constructor(context: Context) {
             userPropertiesToSetOnce = mapOf(EventProperty.FIRST_INSTALL_TIME to prefs.getLong(KEY_FIRST_INSTALL_TIME, System.currentTimeMillis()))
         )
         reconcileIdentity()
+        claimInstallIds()
         startSession()
     }
 
@@ -186,6 +194,9 @@ class AnalyticsManager private constructor(context: Context) {
     private fun migrateIdentity() {
         if (prefs.getBoolean(KEY_IDENTITY_V2, false)) return
         if (!isEnabled(appContext)) return // PostHog ignores reset() while opted out; retried when it is turned back on
+        // Same phone, same person: keep the old id, so its listening can still be claimed for the account at login.
+        // Throwing it away left a year of listening unlinked on every phone that took this migration.
+        keepPastId(userId)
         startFreshIdentity()
         prefs.edit {
             remove(KEY_LINKED_EMAIL)
@@ -207,16 +218,43 @@ class AnalyticsManager private constructor(context: Context) {
         if (!isEnabled(appContext)) return // PostHog ignores identify() and reset() while opted out; retried when it is turned back on
         try {
             if (now != null) {
-                if (before != null) startFreshIdentity() // switched account without logging out first
+                if (before != null) { forgetPastIds(); startFreshIdentity() } // switched account without logging out first
                 // The install's anonymous person is not identified, so PostHog can merge it into the account's
                 PostHog.identify(now, userProperties = mapOf("email" to now, EventProperty.APP_VERSION to BuildConfig.VERSION_NAME))
                 PostHog.register(EventProperty.USER_ID, now)
             } else {
+                forgetPastIds() // the next person on this phone must not claim them
                 startFreshIdentity()
             }
             prefs.edit { if (now != null) putString(KEY_LINKED_EMAIL, now) else remove(KEY_LINKED_EMAIL) }
+            claimInstallIds()
         } catch (e: Exception) {
             Log.w(TAG, "Could not sync the account to PostHog", e)
+        }
+    }
+
+    private fun keepPastId(id: String) {
+        val past = prefs.getStringSet(KEY_PAST_IDS, emptySet()).orEmpty()
+        if (id in past || past.size >= MAX_PAST_IDS) return
+        prefs.edit { putStringSet(KEY_PAST_IDS, past + id) }
+    }
+
+    private fun forgetPastIds() = prefs.edit { remove(KEY_PAST_IDS); remove(KEY_CLAIMED_IDS) }
+
+    /**
+     * While logged in, tells the Worker this phone's install ids (the current one and those kept by [keepPastId]),
+     * so listening under them counts toward the account's Wrapped even where PostHog never linked them. Each id is
+     * sent until the Worker accepts it once. Nothing is sent while analytics is off.
+     */
+    fun claimInstallIds() {
+        if (prefs.getString(KEY_LINKED_EMAIL, null) == null || !isEnabled(appContext)) return
+        val claimed = prefs.getStringSet(KEY_CLAIMED_IDS, emptySet()).orEmpty()
+        val ids = (prefs.getStringSet(KEY_PAST_IDS, emptySet()).orEmpty() + userId).filter { it !in claimed }
+        if (ids.isEmpty()) return
+        claimScope.launch {
+            if (com.example.juke.account.Account.claimInstalls(ids)) {
+                prefs.edit { putStringSet(KEY_CLAIMED_IDS, prefs.getStringSet(KEY_CLAIMED_IDS, emptySet()).orEmpty() + ids) }
+            }
         }
     }
 

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,6 +84,7 @@ import com.example.juke.ui.components.player.QueueBottomSheetContent
 import com.example.juke.ui.components.playerStage
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.theme.GlassBackdrop
+import com.example.juke.ui.components.playerBackdrop
 import com.example.juke.ui.theme.GlassCard
 import com.example.juke.ui.theme.GlassShapes
 import com.example.juke.ui.theme.JUKETheme
@@ -245,6 +247,8 @@ fun PlayerScreen(
     val playbackSpeed by musicViewModel.playbackSpeed.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showSongVolume by remember { mutableStateOf(false) }
+    val normalizationOn by musicViewModel.isNormalizationEnabled.collectAsStateWithLifecycle()
     var showArtistSelectionSheet by remember { mutableStateOf(false) }
     var showBlacklistPicker by remember { mutableStateOf(false) }
     val romanizeLyrics by musicViewModel.isRomanizedLyricsEnabled.collectAsStateWithLifecycle()
@@ -368,11 +372,12 @@ fun PlayerScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             if (stagePlayer) ArtBackdrop(
                 uiState.extractedColors, stage,
-                Modifier.hazeSource(playerHaze, zIndex = -1f),
+                // Fade before hazeSource: the player's glass keeps sampling the full backdrop.
+                Modifier.playerBackdrop().hazeSource(playerHaze, zIndex = -1f),
                 artwork = currentTrack.thumbnailUri
             )
             // Plain black backdrop; the artwork is the only color on the screen.
-            else Box(Modifier.fillMaxSize().background(GlassBackdrop.color(isGlassDark())))
+            else Box(Modifier.fillMaxSize().playerBackdrop().background(GlassBackdrop.color(isGlassDark())))
             // Content — fully responsive, adapts to screen height
             BoxWithConstraints(
                 modifier = Modifier
@@ -417,6 +422,7 @@ fun PlayerScreen(
                     onRefreshLyrics = { musicViewModel.refreshLyrics(currentTrack) },
                     onRefetchSong = { musicViewModel.refetchTrack(currentTrack) },
                     canRefetchSong = currentTrack.spotifyId != null,
+                    onSongVolume = if (normalizationOn) ({ showSongVolume = true }) else null,
                     onToggleRomanizedLyrics = { musicViewModel.toggleRomanizedLyrics() },
                     isRomanizedLyricsEnabled = romanizeLyrics,
                     showMenuOption = true,
@@ -722,6 +728,7 @@ fun PlayerScreen(
                             onRefreshLyrics = { musicViewModel.refreshLyrics(currentTrack) },
                             onRefetchSong = { musicViewModel.refetchTrack(currentTrack) },
                             canRefetchSong = currentTrack.spotifyId != null,
+                            onSongVolume = if (normalizationOn) ({ showSongVolume = true }) else null,
                             onToggleRomanizedLyrics = { musicViewModel.toggleRomanizedLyrics() },
                             isRomanizedLyricsEnabled = romanizeLyrics,
                             showMenuOption = true,
@@ -995,6 +1002,34 @@ fun PlayerScreen(
     }
 
     // Sleep Timer Dialog
+    if (showSongVolume) {
+        val songId = currentTrack.uuid
+        var db by remember(songId) { mutableFloatStateOf(musicViewModel.songOffsetDb(songId)) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSongVolume = false },
+            title = { Text("Song Volume") },
+            text = {
+                Column {
+                    Text(
+                        "Adjust this song on top of normalization: %+.1f dB".format(db),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = db,
+                        onValueChange = { db = kotlin.math.round(it * 2f) / 2f },
+                        onValueChangeFinished = { musicViewModel.setSongOffsetDb(songId, db) },
+                        valueRange = -6f..6f,
+                        steps = 23
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSongVolume = false }) { Text("Done") } },
+            dismissButton = {
+                TextButton(onClick = { db = 0f; musicViewModel.setSongOffsetDb(songId, 0f) }) { Text("Reset") }
+            }
+        )
+    }
+
     if (showSleepTimerDialog) {
         SleepTimerDialog(
             currentTimerRemaining = sleepTimerRemaining,
@@ -1119,6 +1154,8 @@ fun PlayerHeader(
     onRefreshLyrics: () -> Unit,
     onRefetchSong: () -> Unit = {},
     canRefetchSong: Boolean = false,
+    /** Per-song volume (shown while volume normalization is on). */
+    onSongVolume: (() -> Unit)? = null,
     onToggleRomanizedLyrics: () -> Unit,
     isRomanizedLyricsEnabled: Boolean,
     showMenuOption: Boolean,
@@ -1238,6 +1275,18 @@ fun PlayerHeader(
                                 onClick = {
                                     showMenu = false
                                     onRefetchSong()
+                                }
+                            )
+                        }
+                        if (onSongVolume != null) {
+                            DropdownMenuItem(
+                                text = { Text("Song Volume") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onSongVolume()
                                 }
                             )
                         }

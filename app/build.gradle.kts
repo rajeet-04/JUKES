@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.juke"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "3.2.4"
+        versionCode = 36
+        versionName = "3.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -92,8 +92,11 @@ android {
             // AGP 9.3+ DSL: R8 code + resource optimization with the optimize defaults.
             optimization {
                 enable = true
+                // PostHog's rules keep its whole Session Replay and Surveys packages, which the app
+                // never uses; posthog-rules.pro is the same file without those two keeps.
+                keepRules { ignoreFrom("com.posthog:posthog-android") }
             }
-            proguardFiles("proguard-rules.pro")
+            proguardFiles("proguard-rules.pro", "posthog-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
@@ -116,7 +119,12 @@ android {
                 "/*.proto",
                 // Six identical copies of the Apache-2.0 text; one copy
                 // (META-INF/org/jetbrains/...) stays in the APK.
-                "META-INF/androidx/**/LICENSE.txt"
+                "META-INF/androidx/**/LICENSE.txt",
+                // OkHttp 4.x reads the public suffix list only to check cookie domains (when a
+                // CookieJar is set) and in HttpUrl.topPrivateDomain(); the app does neither. If that
+                // changes, OkHttp throws IllegalStateException, so drop this exclude first.
+                "okhttp3/internal/publicsuffix/publicsuffixes.gz",
+                "okhttp3/internal/publicsuffix/NOTICE"
             )
         }
         jniLibs {

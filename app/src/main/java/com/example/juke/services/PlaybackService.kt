@@ -101,7 +101,8 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         /** Audio prefs that decide whether offloaded (battery saver) playback can engage. */
         private val OFFLOAD_KEYS = setOf(
-            "battery_saver_playback", "skip_silence_enabled", "booster_enabled", "normalization_enabled"
+            "battery_saver_playback", "skip_silence_enabled", "booster_enabled", "normalization_enabled",
+            "even_out_enabled"
         )
         private const val CUSTOM_COMMAND_TOGGLE_FAVORITE_ACTION_ID =
             "CUSTOM_COMMAND_TOGGLE_FAVORITE"
@@ -317,7 +318,8 @@ class PlaybackService : MediaLibraryService() {
             prefs.getBoolean("battery_saver_playback", false) &&
             !prefs.getBoolean("skip_silence_enabled", false) &&
             !prefs.getBoolean("booster_enabled", false) &&
-            !prefs.getBoolean("normalization_enabled", false)
+            !prefs.getBoolean("normalization_enabled", false) &&
+            !prefs.getBoolean("even_out_enabled", false)
         val offload = TrackSelectionParameters.AudioOffloadPreferences.Builder()
             .setAudioOffloadMode(
                 if (allowed) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
@@ -584,6 +586,8 @@ class PlaybackService : MediaLibraryService() {
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
+            // Lets normalization treat an album played in order as one (album gain).
+            .setExtras(track.albumSpotifyId?.let { android.os.Bundle().apply { putString(BoostAudioProcessor.EXTRA_ALBUM_KEY, it) } })
 
         applyArtwork(metadataBuilder, track.thumbnailUri)
 
@@ -728,6 +732,10 @@ class PlaybackService : MediaLibraryService() {
     private val playerListener = object : Player.Listener {
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = preloadArtwork()
 
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            audioEffectController.shuffleEnabled = shuffleModeEnabled
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_ENDED -> {
@@ -736,6 +744,8 @@ class PlaybackService : MediaLibraryService() {
                     playLog.end(completed = true)?.let {
                         AnalyticsManager.getIfInitialized()?.songTransition(true, it)
                     }
+                    // No next track will flush the processor: keep the last track's loudness measurement.
+                    audioEffectController.boostProcessor.finishTrack()
                     Log.d(tag, "Playback ended")
                 }
                 Player.STATE_READY -> Log.d(tag, "Player ready")
@@ -770,18 +780,6 @@ class PlaybackService : MediaLibraryService() {
 
             mediaItem?.let {
                 val trackId = it.mediaId
-                // Stable Volume memory: store where the AGC settled for the track that just ended and
-                // start the next one at its own learned gain (no first-seconds loudness jump).
-                // ponytail: one float per played track in prefs; prune if it ever matters.
-                if (audioEffectController.isNormalizationEnabled.value) {
-                    val gains = getSharedPreferences("agc_gains", MODE_PRIVATE)
-                    currentPlayingTrackId?.let { prev ->
-                        gains.edit { putFloat(prev, audioEffectController.boostProcessor.currentAgcGain) }
-                    }
-                    if (gains.contains(trackId)) {
-                        audioEffectController.boostProcessor.seedAgc(gains.getFloat(trackId, 1f))
-                    }
-                }
                 currentPlayingTrackId = trackId
                 Log.d(tag, "Media item transition: $trackId, reason: $reason")
 
@@ -986,6 +984,32 @@ class PlaybackService : MediaLibraryService() {
                     JukeAudioChain(audioEffectController.edgeSilence, audioEffectController.boostProcessor, com.example.juke.ambient.LevelMeterProcessor())
                 )
                 .build()
+
+            // Audio only: no video, subtitle, metadata, image or 360-video renderers, so R8 drops them.
+            override fun buildVideoRenderers(
+                context: Context, extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean, eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) = Unit
+            override fun buildTextRenderers(
+                context: Context, output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper, extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) = Unit
+            override fun buildMetadataRenderers(
+                context: Context, output: androidx.media3.exoplayer.metadata.MetadataOutput,
+                outputLooper: android.os.Looper, extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) = Unit
+            override fun buildCameraMotionRenderers(
+                context: Context, extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) = Unit
+            override fun buildImageRenderers(
+                context: Context, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) = Unit
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
             .setEnableDecoderFallback(true)
@@ -1103,6 +1127,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         player.addListener(playerListener)
+        audioEffectController.shuffleEnabled = player.shuffleModeEnabled
 
         val sessionActivityPendingIntent = packageManager
             ?.getLaunchIntentForPackage(packageName)
@@ -1953,6 +1978,8 @@ class PlaybackManager private constructor(private val context: Context) {
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
+            // Lets normalization treat an album played in order as one (album gain).
+            .setExtras(track.albumSpotifyId?.let { android.os.Bundle().apply { putString(BoostAudioProcessor.EXTRA_ALBUM_KEY, it) } })
 
         PlaybackService.applyArtwork(metadataBuilder, track.thumbnailUri)
 

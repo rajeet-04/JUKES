@@ -84,6 +84,12 @@ fun AudioSettingsScreen(
     val boosterLevel by musicViewModel.boosterLevel.collectAsStateWithLifecycle()
     val bassLevel by musicViewModel.bassLevel.collectAsStateWithLifecycle()
     val isNormalizationEnabled by musicViewModel.isNormalizationEnabled.collectAsStateWithLifecycle()
+    val loudnessLevel by musicViewModel.loudnessLevel.collectAsStateWithLifecycle()
+    val allowLoudnessBoost by musicViewModel.allowLoudnessBoost.collectAsStateWithLifecycle()
+    val loudnessTarget by musicViewModel.loudnessTargetLufs.collectAsStateWithLifecycle()
+    val measuredTracks by musicViewModel.measuredTrackCount.collectAsStateWithLifecycle()
+    val isEvenOutEnabled by musicViewModel.isEvenOutEnabled.collectAsStateWithLifecycle()
+    val loudnessMode by musicViewModel.loudnessMode.collectAsStateWithLifecycle()
     val isStreamMode by musicViewModel.isStreamMode.collectAsStateWithLifecycle()
     val isSkipSilenceEnabled by musicViewModel.isSkipSilenceEnabled.collectAsStateWithLifecycle()
     val isMiniPlayerLyricsEnabled by musicViewModel.isMiniPlayerLyricsEnabled.collectAsStateWithLifecycle()
@@ -166,13 +172,13 @@ fun AudioSettingsScreen(
                             CompactItem(
                                 headlineContent = {
                                     Text(
-                                        "Stable Volume",
+                                        "Volume Normalization",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 },
                                 supportingContent = {
-                                    Text("Keep loudness steady across tracks")
+                                    Text("Same level across songs; each song keeps its own loud and quiet parts")
                                 },
                                 leadingContent = {
                                     Icon(JukeIcons.Equalizer, contentDescription = null)
@@ -183,6 +189,102 @@ fun AudioSettingsScreen(
                                         onCheckedChange = {
                                             haptic.toggle()
                                             musicViewModel.toggleVolumeNormalization(it)
+                                        }
+                                    )
+                                }
+                            )
+
+                            AnimatedVisibility(
+                                visible = isNormalizationEnabled,
+                                enter = expandVertically(),
+                                exit = shrinkVertically()
+                            ) {
+                                Column(Modifier.padding(start = 48.dp, end = 12.dp, bottom = 8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        com.example.juke.audio.LoudnessLevel.entries.forEach { level ->
+                                            com.example.juke.ui.components.GlassFilterChip(
+                                                selected = loudnessLevel == level,
+                                                onClick = {
+                                                    haptic.click()
+                                                    musicViewModel.setLoudnessLevel(level)
+                                                },
+                                                label = { Text(level.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        com.example.juke.audio.LoudnessMode.entries.forEach { mode ->
+                                            com.example.juke.ui.components.GlassFilterChip(
+                                                selected = loudnessMode == mode,
+                                                onClick = {
+                                                    haptic.click()
+                                                    musicViewModel.setLoudnessMode(mode)
+                                                },
+                                                label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        when (loudnessMode) {
+                                            com.example.juke.audio.LoudnessMode.AUTO -> "Albums played in order keep their quiet and loud songs; shuffle evens every song"
+                                            com.example.juke.audio.LoudnessMode.TRACK -> "Every song at the same level"
+                                            com.example.juke.audio.LoudnessMode.ALBUM -> "Songs from one album in a row share one level"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Raise quiet songs (only as far as their peaks allow)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Switch(
+                                            checked = allowLoudnessBoost,
+                                            onCheckedChange = {
+                                                haptic.toggle()
+                                                musicViewModel.setAllowLoudnessBoost(it)
+                                            }
+                                        )
+                                    }
+                                    Text(
+                                        if (measuredTracks < com.example.juke.audio.GainPlanner.MIN_SAMPLES_FOR_MEDIAN)
+                                            "Target %.1f LUFS. Learning your library: %d of %d songs measured. Until a song is measured, YouTube's loudness turns down loud ones."
+                                                .format(loudnessTarget, measuredTracks, com.example.juke.audio.GainPlanner.MIN_SAMPLES_FOR_MEDIAN)
+                                        else "Target %.1f LUFS, learned from %d songs you played".format(loudnessTarget, measuredTracks),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                            CompactItem(
+                                headlineContent = {
+                                    Text(
+                                        "Even Out Quiet Parts",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                supportingContent = {
+                                    Text("Night mode: lifts quiet passages and tames loud ones inside a song")
+                                },
+                                leadingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                                },
+                                trailingContent = {
+                                    Switch(
+                                        checked = isEvenOutEnabled,
+                                        onCheckedChange = {
+                                            haptic.toggle()
+                                            musicViewModel.toggleEvenOut(it)
                                         }
                                     )
                                 }
@@ -219,7 +321,7 @@ fun AudioSettingsScreen(
 
                             // Offloaded playback bypasses the in-app audio processing, so it only
                             // engages while boost, stable volume and skip silence are off.
-                            val effectsActive = isBoosterEnabled || isNormalizationEnabled || isSkipSilenceEnabled
+                            val effectsActive = isBoosterEnabled || isNormalizationEnabled || isEvenOutEnabled || isSkipSilenceEnabled
                             CompactItem(
                                 headlineContent = {
                                     Text(
@@ -230,7 +332,7 @@ fun AudioSettingsScreen(
                                 },
                                 supportingContent = {
                                     Text(
-                                        if (batterySaver && effectsActive) "Paused while boost, stable volume or skip silence is on"
+                                        if (batterySaver && effectsActive) "Paused while boost, normalization, even out or skip silence is on"
                                         else "Decode on the audio chip so the CPU can sleep"
                                     )
                                 },

@@ -131,6 +131,7 @@ export async function account(request: Request, env: Env, action: string): Promi
                 env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
                 env.DB.prepare('DELETE FROM libraries WHERE user_id = ?').bind(user.id),
                 env.DB.prepare('DELETE FROM wrapped_cache WHERE user_id = ?').bind(user.id),
+                env.DB.prepare('DELETE FROM wrapped_claims WHERE user_id = ?').bind(user.id),
                 env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
             ]);
             await deletePerson(env, user.email); // their listening reports in PostHog go too; best effort

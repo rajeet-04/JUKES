@@ -64,6 +64,54 @@ object JukesApi {
      */
     @Volatile var progressiveEnabled = true
 
+    /**
+     * Receives a video's loudness as the server reports it; set by the audio effects. [peak] (dBTP) is
+     * there only when the server measured the file itself; YouTube's figure comes without one.
+     */
+    @Volatile var onLoudness: ((videoId: String, lufs: Float, peak: Float?) -> Unit)? = null
+
+    /**
+     * Receives (media id, backend video id) when a song's audio comes from [url]; the video id is
+     * null when another source supplied it. Set by the audio effects, which then look the saved file's
+     * loudness up by that video.
+     */
+    @Volatile var onAudioSource: ((mediaId: String, videoId: String?) -> Unit)? = null
+
+    fun noteAudioSource(mediaId: String, url: String) = onAudioSource?.invoke(mediaId, videoIdOf(url))
+
+    @Serializable
+    private data class LoudnessBatch(val loudness: Map<String, Figure> = emptyMap()) {
+        @Serializable
+        data class Figure(val lufs: Float, val peak: Float? = null)
+    }
+
+    /**
+     * Ask the server for its measurements of [videoIds] (100 per request) and pass each one found to
+     * [onLoudness]. Returns how many it had; videos it hasn't measured yet are left out.
+     */
+    suspend fun refreshLoudness(videoIds: List<String>, client: HttpClient = ApiClient.httpClient): Int {
+        if (!AlexaBackendApi.isConfigured || !BuildConfig.JUKE_BACKEND_V1) return 0
+        var found = 0
+        for (chunk in videoIds.filter { VIDEO_ID.matches(it) }.chunked(100)) {
+            val batch = try {
+                call<LoudnessBatch>(client, HttpMethod.Get, "/v1/loudness?ids=${chunk.joinToString(",")}")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.d(TAG, "Loudness refresh failed: ${e.message}")
+                break
+            }
+            for ((id, f) in batch.loudness) { noteLoudness(id, f.lufs, f.peak); found++ }
+        }
+        return found
+    }
+
+    private val VIDEO_ID = Regex("[\\w-]{11}")
+
+    private fun noteLoudness(videoId: String, lufs: Float?, peak: Float?) {
+        if (lufs != null && lufs.isFinite() && videoId.isNotBlank())
+            onLoudness?.invoke(videoId, lufs, peak?.takeIf { it.isFinite() })
+    }
+
     @Serializable
     data class Prepared(
         @SerialName("video_id") val videoId: String,
@@ -81,6 +129,12 @@ object JukesApi {
         @SerialName("length_relaxed") val lengthRelaxed: Boolean = false,
         /** Right song and length, but the singer is credited instead of the composer (or vice versa): skip our artist check. */
         @SerialName("artist_relaxed") val artistRelaxed: Boolean = false,
+        /** The song's loudness (LUFS): the server's own measurement, or YouTube's figure. */
+        @SerialName("loudness_lufs") val loudnessLufs: Float? = null,
+        /** True peak (dBTP); only with the server's own measurement. */
+        @SerialName("loudness_peak") val loudnessPeak: Float? = null,
+        /** Why the server could not prepare the song (set when [status] is "failed"). */
+        val error: JobError? = null,
     )
 
     @Serializable
@@ -91,6 +145,8 @@ object JukesApi {
         val error: JobError? = null,
         val streamable: Boolean = false,
         @SerialName("stream_url") val streamUrl: String? = null,
+        @SerialName("loudness_lufs") val loudnessLufs: Float? = null,
+        @SerialName("loudness_peak") val loudnessPeak: Float? = null,
     )
 
     @Serializable
@@ -267,10 +323,11 @@ object JukesApi {
         val prepareQuery = "?" + listOfNotNull(opt.ifEmpty { null }, "wait=$PREPARE_WAIT_SEC").joinToString("&")
         val started = System.nanoTime()
         fun elapsed() = (System.nanoTime() - started) / 1_000_000
-        // Title + main artist: every featured artist in the query pulls in their other songs.
+        // Every artist: Bollywood credits list the composer first, while YouTube Music credits the
+        // singer. The server searches with the first and accepts a match on any of them.
         // A known video id skips the server's 1.5-2 s title search and starts the download at once.
         val body = if (videoId != null) buildJsonObject { put("video_id", videoId) }
-        else track(title, artist.split(", ").first(), durationSec?.let { it * 1000L })
+        else track(title, artist, durationSec?.let { it * 1000L })
         val deadline = System.currentTimeMillis() + PREPARE_BUDGET_MS
         if (showPreparing) { _preparing.value = title; foreground.update { it + 1 } }
         try {
@@ -289,6 +346,7 @@ object JukesApi {
                     throw e
                 }
                 wlog("prepare '$title' -> ${prepared.status} pool=${prepared.pool} video=${prepared.videoId} after ${elapsed()}ms")
+                noteLoudness(prepared.videoId, prepared.loudnessLufs, prepared.loudnessPeak)
                 reportPrepare(title, artist, prepared, elapsed())
                 // The server picks the best match; the app makes the final call.
                 // An id we sent was already validated by the radio/Spotify match; only title searches need our check.
@@ -318,6 +376,7 @@ object JukesApi {
                     val asked = System.currentTimeMillis()
                     val job = try {
                         call<Job>(client, HttpMethod.Get, "/v1/jobs/${prepared.jobId}?wait=$LONG_POLL_SEC" + (if (progressive) "&$opt" else ""))
+                            .also { noteLoudness(prepared.videoId, it.loudnessLufs, it.loudnessPeak) }
                     } catch (e: JukesException) {
                         when {
                             // The job aged out; that is not "audio deleted". Prepare again (idempotent).
@@ -576,6 +635,9 @@ object JukesApi {
                 "warm_age_s" to (info?.let { (System.currentTimeMillis() - it.at) / 1000 } ?: -1L),
                 "warms_sent" to warmSent.get(),
                 "warms_skipped" to warmSkipped.get(),
+                // Why a failed prepare failed: the server's error code, and whether it is worth retrying.
+                "error_code" to (prepared.error?.code?.takeIf { it.isNotBlank() } ?: "none"),
+                "error_retryable" to (prepared.error?.retryable ?: false),
         ))
     }
 
@@ -591,6 +653,7 @@ object JukesApi {
             try {
                 val r = call<Prepared>(ApiClient.httpClient, HttpMethod.Post, "/v1/warmup$query", body)
                 wlog("warm sent ($key) src=$source resolveOnly=$resolveOnly -> ${r.status} video=${r.videoId} ${(System.nanoTime() - t0) / 1_000_000}ms")
+                noteLoudness(r.videoId, r.loudnessLufs, r.loudnessPeak)
             } catch (e: JukesException) {
                 wlog("warm failed ($key) src=$source http=${e.http} code=${e.code}")
                 if (e.http == 429) {
