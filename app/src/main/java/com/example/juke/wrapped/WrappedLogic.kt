@@ -287,10 +287,17 @@ fun reached(list: List<Milestone>, value: Int): Milestone? = list.lastOrNull { v
 /** The next milestone above [value], or null at the top. */
 fun nextMilestone(list: List<Milestone>, value: Int): Milestone? = list.firstOrNull { value < it.at }
 
-/* ---- Staged count: runs from milestone to milestone, holding at each ---- */
+/** How many milestones [value] has passed: 0 below the first. Picks the count's colour. */
+fun levelOf(list: List<Milestone>, value: Int): Int = list.count { value >= it.at }
 
-const val COUNT_RUN_MS = 550
-const val COUNT_HOLD_MS = 666
+/* ---- Staged count: runs from milestone to milestone, coasting into each ---- */
+
+/** One run from mark to mark. Spotify's counter (recorded): about 0.7 s a run, 0.3 s resting on the round number. */
+const val COUNT_RUN_MS = 600
+/** The rest on each mark; the slow end of the run before it adds to it, so the count reads as slowing, not stopping. */
+const val COUNT_HOLD_MS = 200
+/** How far into a run's (eased) progress the tag changes: while the count is slowing into the mark. */
+const val TAG_AT = 0.9f
 
 /** Where a count up to [target] stops: each milestone below it, then the target itself. */
 fun countStops(target: Int, marks: List<Int>): List<Int> = marks.filter { it in 1 until target } + target.coerceAtLeast(0)
@@ -301,8 +308,14 @@ fun stagedDuration(target: Int, marks: List<Int>, runMs: Int = COUNT_RUN_MS, hol
     return n * runMs + (n - 1).coerceAtLeast(0) * holdMs
 }
 
-/** Eases in and out along a sine: soft at both ends, with the speed spread evenly (no rush in the middle). */
-fun cushion(x: Float): Float = ((1 - kotlin.math.cos(Math.PI * x.coerceIn(0f, 1f))) / 2).toFloat()
+/**
+ * Quick to start, long to settle: up to speed in the first fifth of the run, then a long coast into the mark (the
+ * last fifth covers under 3% of the way), like a counter slowing to rest rather than braking.
+ */
+fun cushion(x: Float): Float {
+    val a = Math.pow(x.coerceIn(0f, 1f).toDouble(), 1.6)
+    return (1 - Math.pow(1 - a, 3.0)).toFloat()
+}
 
 /** The run a staged count is in: from one stop to the next, [progress] eased 0..1 (1 while holding on [to]). */
 data class Stage(val from: Int, val to: Int, val progress: Float)
@@ -319,6 +332,9 @@ fun stageAt(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS,
     }
     return Stage(0, target, 1f)
 }
+
+/** The tag shown during [s]: the mark the count is coasting into, once it is nearly there; else the one it left. */
+fun tagAt(list: List<Milestone>, s: Stage): Milestone? = reached(list, if (s.progress >= TAG_AT) s.to else s.from)
 
 /** The count's value at [ms]: lands exactly on each milestone and on [target]. */
 fun stagedCount(target: Int, marks: List<Int>, ms: Float, runMs: Int = COUNT_RUN_MS, holdMs: Int = COUNT_HOLD_MS): Float =

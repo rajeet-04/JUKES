@@ -188,8 +188,8 @@ class WrappedLogicTest {
         assertEquals(listOf(100, 250, 500, 1_000, 2_000, 3_000, 4_965), countStops(4_965, marks))
         assertEquals(7 * COUNT_RUN_MS + 6 * COUNT_HOLD_MS, stagedDuration(4_965, marks))
         assertEquals(0f, stagedCount(4_965, marks, 0f))
-        assertEquals(50f, stagedCount(4_965, marks, run / 2), 0.01f) // half way through the first run
-        assertTrue(stagedCount(4_965, marks, run / 20) < 1f) // a gentle start
+        assertEquals(100 * cushion(0.5f), stagedCount(4_965, marks, run / 2), 0.01f) // half way through the first run
+        assertTrue(stagedCount(4_965, marks, run / 40) < 1f) // a soft start
         assertEquals(100f, stagedCount(4_965, marks, run)) // lands on the mark
         assertEquals(100f, stagedCount(4_965, marks, run + hold - 1)) // and holds there
         assertTrue(stagedCount(4_965, marks, run + hold + 30) in 100f..110f) // then eases off again
@@ -210,5 +210,22 @@ class WrappedLogicTest {
         assertEquals(10f, wheelPosition(Stage(10_000, 20_000, 1f), 0)) // the ones spin once round, not 10,000 times
         assertEquals(15f, wheelPosition(Stage(100, 250, 1f), 1)) // tens: 0 to 5 via a 15-digit roll (shows 15 % 10 = 5)
         assertEquals(Stage(100, 250, 0f), stageAt(4_965, SongMilestones.map { it.at }, (COUNT_RUN_MS + COUNT_HOLD_MS).toFloat()))
+    }
+
+    @Test fun `count picks up quickly and coasts into each mark`() {
+        assertEquals(0f, cushion(0f)); assertEquals(1f, cushion(1f))
+        val pts = (0..20).map { cushion(it / 20f) }
+        assertTrue(pts.zipWithNext().all { (a, b) -> b >= a }) // never runs backwards
+        assertTrue(cushion(0.5f) > 0.6f) // most of the way is covered early
+        assertTrue(1 - cushion(0.8f) < 0.03f) // the last fifth is the slow coast
+        assertTrue(cushion(0.05f) < 0.03f) // but it doesn't jump off the mark
+    }
+
+    @Test fun `tag changes while the count is slowing into the mark`() {
+        assertEquals("Pressed Play", tagAt(MinuteMilestones, Stage(100, 500, 0.5f))?.name)
+        assertEquals("Tuned In", tagAt(MinuteMilestones, Stage(100, 500, TAG_AT))?.name)
+        assertNull(tagAt(MinuteMilestones, Stage(0, 100, 0.5f)))
+        assertEquals("Headphones On", tagAt(MinuteMilestones, Stage(20_000, 43_403, 1f))?.name) // the target is no mark
+        assertEquals(0, levelOf(MinuteMilestones, 99)); assertEquals(7, levelOf(MinuteMilestones, 43_403))
     }
 }

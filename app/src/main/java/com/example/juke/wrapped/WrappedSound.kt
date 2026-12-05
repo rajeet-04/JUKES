@@ -13,12 +13,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -157,7 +159,8 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
         chosen?.takeIf { it !in clips }?.let { song -> WrappedAudio.clipFor(context, song)?.let { clips[song] = it } }
     }
 
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val owner = LocalLifecycleOwner.current
+    val lifecycle by owner.lifecycle.currentStateFlow.collectAsState()
     val audible = !muted && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     var interrupted by remember { mutableStateOf(false) }
     LaunchedEffect(audible) { interrupted = false }
@@ -178,12 +181,23 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
     val focus = remember { Focus(context) { lost -> interrupted = lost } }
     DisposableEffect(Unit) { onDispose { decks.forEach { it.player.release() }; focus.abandon() } }
     decks.forEach { d -> LaunchedEffect(d) { snapshotFlow { d.volume.value }.collect { d.player.volume = it } } }
+    // Going to the background pauses Compose's frame clock, so the effect below never sees the app stop and the music
+    // would play on. Pause straight from the lifecycle instead. Focus stays held, so the app's own player doesn't
+    // start up in the background either; [stops] restarts the effect (and the fade-in) when the app comes back.
+    var stops by remember { mutableIntStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) { decks.forEach { it.player.pause() }; stops++ }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
 
     val i = page.coerceIn(0, (plan.size - 1).coerceAtLeast(0))
     val song = chosen ?: plan.getOrNull(i)
     val clip = song?.let { clips[it] }
     val next = plan.drop(i + 1).firstOrNull { it != null && it != song }?.let { clips[it] }
-    LaunchedEffect(clip, next, audible, interrupted) {
+    LaunchedEffect(clip, next, audible, interrupted, stops) {
         if (!audible) {
             coroutineScope { decks.forEach { d -> launch { d.volume.animateTo(0f, tween(300)); d.player.pause() } } }
             focus.abandon()
@@ -196,7 +210,10 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
             ?: decks.firstOrNull { it.player.isPlaying }
             ?: return@LaunchedEffect
         if (!focus.request()) return@LaunchedEffect
-        if (!on.player.isPlaying) Log.d(TAG, "playing '${song?.title}' from ${on.clip?.uri?.substringBefore(':')}")
+        if (!on.player.isPlaying) {
+            Log.d(TAG, "playing '${song?.title}' from ${on.clip?.uri?.substringBefore(':')}")
+            on.volume.snapTo(0f) // fade in, also when coming back from the background
+        }
         on.player.play()
         coroutineScope {
             decks.filter { it !== on }.forEach { d -> launch { d.volume.animateTo(0f, tween(700)); d.player.pause() } }

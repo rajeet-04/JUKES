@@ -142,7 +142,7 @@ private fun androidx.compose.foundation.layout.RowScope.Fill2() = Spacer(Modifie
 
 @Composable
 private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actions: CardActions) {
-    val minutesCount = rememberCount(r.minutes, MinuteMilestones, c, delayMs = 300)
+    val minutesCount = rememberCount(r.minutes, MinuteMilestones, c, delayMs = 300, accent = accent)
     Txt("You pressed play and kept going.", 26.sp, weight = FontWeight.Bold, line = 1.2f,
         modifier = Modifier.padding(top = 40.dp).widthIn(max = 300.dp).rise(c))
     Column(
@@ -150,13 +150,14 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 18.dp)
             .semantics { contentDescription = "${count(r.minutes)} minutes listened" }
     ) {
-        Txt("MINUTES LISTENED", 12.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.06f)
+        CountTag(minutesCount)
         val places = remember(r.minutes) { digits(r.minutes).size }
-        Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(places) { i -> Wheel(place = places - 1 - i, count = minutesCount, accent = accent, modifier = Modifier.weight(1f)) }
+        Row(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(places) { i -> Wheel(place = places - 1 - i, count = minutesCount, modifier = Modifier.weight(1f)) }
         }
+        Txt("MINUTES LISTENED", 12.sp, weight = FontWeight.Bold, color = W.Muted, tracking = 0.06f, modifier = Modifier.padding(top = 12.dp))
     }
-    MilestoneBadge(minutesCount, "minutes", c, accent, Modifier.padding(top = 18.dp))
+    NextMilestone(minutesCount, "minutes", c, Modifier.padding(top = 10.dp))
     val hours = (r.minutes / 60.0).roundToInt()
     Txt(buildAnnotatedString {
         append("That's about "); withStyle(Bold) { append("${count(hours)} hours") }
@@ -172,9 +173,9 @@ private fun ColumnScope.Minutes(r: WrappedReport, c: Clock, accent: Color, actio
 
 /** One tape-counter wheel: the digit at [place] (0 = ones), rolling with each run of the count (wheelPosition). */
 @Composable
-private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
+private fun Wheel(place: Int, count: Count, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
-    val style = W.Narrow.merge(TextStyle(fontSize = 54.sp, color = accent))
+    val style = W.Narrow.merge(TextStyle(fontSize = 54.sp))
     Box(
         modifier.height(92.dp).clip(RoundedCornerShape(12.dp)).background(W.Ink).drawWithCache {
             val glyphs = (0..9).map { measurer.measure("$it", style) }
@@ -184,7 +185,7 @@ private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
                 val f = pos - base
                 for ((k, dy) in listOf(base to -f, base + 1 to 1 - f)) {
                     val g = glyphs[((k % 10) + 10) % 10]
-                    drawText(g, topLeft = Offset((size.width - g.size.width) / 2f, (size.height - g.size.height) / 2f + dy * size.height))
+                    drawCount(count, g, Offset((size.width - g.size.width) / 2f, (size.height - g.size.height) / 2f + dy * size.height))
                 }
             }
         }
@@ -196,14 +197,15 @@ private fun Wheel(place: Int, count: Count, accent: Color, modifier: Modifier) {
 @Composable
 private fun ColumnScope.Songs(r: WrappedReport, c: Clock, accent: Color) {
     Kicker("You played", c, top = 40)
-    val songsCount = rememberCount(r.distinctSongs, SongMilestones, c, delayMs = 150)
+    val songsCount = rememberCount(r.distinctSongs, SongMilestones, c, delayMs = 150, accent = accent)
+    CountTag(songsCount, Modifier.padding(top = 10.dp))
     Ticker(
-        songsCount, fontSize = 112.sp, color = accent,
-        modifier = Modifier.padding(top = 6.dp).pop(c, 150).float(3f, 6f).shimmer(5f, phase = 0.6f, strength = 0.3f)
+        songsCount, fontSize = 112.sp,
+        modifier = Modifier.padding(top = 6.dp).pop(c, 150).float(3f, 6f)
             .semantics { contentDescription = "${count(r.distinctSongs)} different songs" },
     )
     Txt("different songs", 30.sp, style = W.Wide, line = 1f, modifier = Modifier.rise(c, 300))
-    MilestoneBadge(songsCount, "songs", c, accent, Modifier.padding(top = 18.dp))
+    NextMilestone(songsCount, "songs", c, Modifier.padding(top = 10.dp))
     Row(
         Modifier.padding(top = 28.dp).fillMaxWidth().rise(c, 500).drawWithCache {
             onDrawBehind { drawLine(W.Rule, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
