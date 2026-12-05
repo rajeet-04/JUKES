@@ -4,10 +4,13 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -87,6 +90,9 @@ private sealed interface Load {
     data class Failed(val message: String, val canRetry: Boolean) : Load
 }
 
+/** Ease-out for the card slide: quick off the mark, gentle landing. */
+private val SlideEase = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+
 /** Per-card time on screen before the story moves on by itself. The last card stays. */
 private fun durationOf(card: Card) = when (card) {
     Card.TopSongs, Card.Days, Card.When -> 9_000
@@ -162,7 +168,12 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
             ) {
                 AnimatedContent(
                     targetState = page,
-                    transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                    // Direction-aware: forward comes in from the right and leaves left, back the other way.
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (slideInHorizontally(tween(360, easing = SlideEase)) { w -> dir * w / 3 } + fadeIn(tween(260))) togetherWith
+                            (slideOutHorizontally(tween(360, easing = SlideEase)) { w -> -dir * w / 3 } + fadeOut(tween(180)))
+                    },
                     label = "wrapped-card",
                 ) { shown ->
                     key(shown) {
