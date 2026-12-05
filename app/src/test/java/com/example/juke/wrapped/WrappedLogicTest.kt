@@ -122,25 +122,32 @@ class WrappedLogicTest {
         assertEquals("Desi Hip Hop", genreName("desi hip hop"))
     }
 
-    @Test fun `each card plays its own most played song, or keeps the one playing`() {
-        val jani = SongRef("Old One", "JANI")
-        val album = SongRef("Bad Habits", "JANI", "sp2")
+    @Test fun `each song plays once and runs on until the next new one`() {
+        val jani = SongRef("Since Tum", "JANI, Talha Anjum")
+        val album = SongRef("HEARTBREAK CITY", "Umair, JANI", "sp2")
+        val umair = SongRef("OBVIOUS", "Umair, Hasan Raheem")
         val r = full.copy(
             topSongs = listOf(TopSong("Jhol", "Maanu, Annural Khalid", 300, 90, "img", "sp1")),
-            topArtists = listOf(Ranked("ar1", "JANI", 900, null, jani)),
+            topArtists = listOf(Ranked("ar1", "JANI", 900, null, jani), Ranked("ar2", "Umair", 500, null, umair)),
             topAlbums = listOf(Ranked("al1", "Album", 400, null, album)),
-            topGenres = listOf(Genre("desi hip hop", 900, jani)),
+            // the top genre's song is the artist's, already heard: the card takes the next genre's instead
+            topGenres = listOf(Genre("desi hip hop", 900, jani), Genre("desi", 500, umair)),
         )
         val top = SongRef("Jhol", "Maanu, Annural Khalid", "sp1")
-        assertEquals(top, soundtrackFor(Card.Open, r))
-        assertNull(soundtrackFor(Card.Minutes, r)) // keeps the top song going
-        assertEquals(jani, soundtrackFor(Card.TopArtists, r))
-        assertEquals(album, soundtrackFor(Card.TopAlbums, r))
-        assertEquals(jani, soundtrackFor(Card.Sound, r))
-        assertEquals(top, soundtrackFor(Card.Share, r))
-        assertEquals(listOf(top, jani, album), soundtrack(r)) // looked up once each, in story order
+        val plan = cardsFor(r).zip(soundPlan(r)).toMap()
+        assertEquals(top, plan[Card.Open])
+        assertEquals(top, plan[Card.Minutes]) // runs on
+        assertEquals(top, plan[Card.TopSongs])
+        assertEquals(jani, plan[Card.TopArtists])
+        assertEquals(album, plan[Card.TopAlbums])
+        assertEquals(umair, plan[Card.Sound])
+        assertEquals(umair, plan[Card.Share]) // no going back to an earlier song
+        assertEquals(listOf(top, jani, album, umair), soundtrack(r))
+
+        val repeats = r.copy(topGenres = listOf(Genre("desi hip hop", 900, jani)), topArtists = r.topArtists.take(1))
+        assertEquals(album, cardsFor(repeats).zip(soundPlan(repeats)).toMap()[Card.Sound]) // only a repeat: the album's song runs on
         assertTrue(soundtrack(WrappedReport(year = 2026)).isEmpty())
-        assertNull(soundtrackFor(Card.TopArtists, full)) // an older snapshot without songs: keep playing
+        assertEquals(listOf(top), soundtrack(full.copy(topSongs = r.topSongs))) // an older snapshot without songs
     }
 
     @Test fun `a download or search result matches on title words and one shared artist`() {

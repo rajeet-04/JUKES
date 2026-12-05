@@ -200,23 +200,34 @@ fun streakDates(activeDates: List<String>): Set<String> {
 
 /* ---- Background music ---- */
 
-/**
- * The song behind [card], or null to keep whatever is already playing. The top song opens the story and returns
- * for the share card; the artist, album and genre cards play their own most played song.
- */
-fun soundtrackFor(card: Card, r: WrappedReport): SongRef? {
+/** Songs that could play behind [card], best first; empty for cards that carry the current song on. */
+private fun candidatesFor(card: Card, r: WrappedReport): List<SongRef> {
     val top = r.topSongs.firstOrNull { it.title.isNotBlank() }?.let { SongRef(it.title, it.artist, it.spotifyId?.ifBlank { null }) }
     return when (card) {
-        Card.Open, Card.TopSongs, Card.Share -> top
-        Card.TopArtists -> r.topArtists.firstOrNull { it.name != null }?.song
-        Card.TopAlbums -> r.topAlbums.firstOrNull { it.name != null }?.song
-        Card.Sound -> r.topGenres.firstOrNull()?.song
-        else -> null
+        Card.Open, Card.TopSongs -> listOfNotNull(top)
+        Card.TopArtists -> listOfNotNull(r.topArtists.firstOrNull { it.name != null }?.song)
+        Card.TopAlbums -> listOfNotNull(r.topAlbums.firstOrNull { it.name != null }?.song)
+        // Any genre's song will do here, so the card can bring a new one rather than repeat the artist's.
+        Card.Sound -> r.topGenres.mapNotNull { it.song } + r.topArtists.mapNotNull { it.song }
+        else -> emptyList()
     }
 }
 
-/** Every song the story will play, in order, without repeats: what to look up as soon as it opens. */
-fun soundtrack(r: WrappedReport): List<SongRef> = cardsFor(r).mapNotNull { soundtrackFor(it, r) }.distinct()
+/**
+ * The song heard on each card of [cardsFor], in order. Every song plays once: a card brings its first song not yet
+ * heard, and a card with none (or only a repeat) keeps the one playing, so a song runs on until the next new one.
+ */
+fun soundPlan(r: WrappedReport): List<SongRef?> {
+    val heard = mutableSetOf<SongRef>()
+    var playing: SongRef? = null
+    return cardsFor(r).map { card ->
+        candidatesFor(card, r).firstOrNull { it !in heard }?.let { heard += it; playing = it }
+        playing
+    }
+}
+
+/** Every song the story will play, in order: what to look up as soon as it opens. */
+fun soundtrack(r: WrappedReport): List<SongRef> = soundPlan(r).filterNotNull().distinct()
 
 private val BRACKETS = Regex("\\([^)]*\\)|\\[[^]]*]")
 private val FEATURING = Regex("\\b(feat|ft|featuring)\\b.*")

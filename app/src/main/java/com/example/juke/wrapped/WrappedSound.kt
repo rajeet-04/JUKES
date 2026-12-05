@@ -35,6 +35,7 @@ import com.example.juke.network.AlexaBackendApi
 import com.example.juke.network.SpotifyApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -116,70 +117,84 @@ internal fun loadMuted(context: Context) = context.getSharedPreferences(PREFS, C
 internal fun saveMuted(context: Context, muted: Boolean) =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(MUTED, muted).apply()
 
+/** One of the two players: while one plays, the other holds the next song, already buffered. */
+private class Deck(val player: ExoPlayer) {
+    val volume = Animatable(0f)
+    var clip: Clip? = null
+
+    fun load(context: Context, c: Clip) {
+        val item = MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
+        ).build()
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(c.headers)
+        player.setMediaSource(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item))
+        player.prepare() // buffers while paused, so it starts at once when its card comes
+        clip = c
+    }
+}
+
 /**
- * Plays [soundtrackFor] the card on screen, crossfading when the song changes and keeping the current one through
- * cards that have none. Takes transient audio focus, so the app's own player pauses and resumes after Wrapped.
- * Silent while [muted], while the app is in the background, and during calls.
+ * Plays [soundPlan]'s song for the card at [page], crossfading when it changes. The next new song is loaded on the
+ * other player while this one plays, so the change is immediate. Takes transient audio focus, so the app's own
+ * player pauses and resumes after Wrapped. Silent while [muted], while the app is in the background, and in calls.
  */
 @Composable
-internal fun Soundtrack(r: WrappedReport, card: Card, muted: Boolean) {
+internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean) {
     val context = LocalContext.current.applicationContext
+    val plan = remember(r) { soundPlan(r) }
     val clips = remember(r) { mutableStateMapOf<SongRef, Clip>() }
     LaunchedEffect(r) {
         soundtrack(r).forEach { song -> launch { WrappedAudio.clipFor(context, song)?.let { clips[song] = it } } }
     }
-
-    var wanted by remember { mutableStateOf<SongRef?>(null) }
-    LaunchedEffect(card, r) { soundtrackFor(card, r)?.let { wanted = it } }
 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val audible = !muted && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     var interrupted by remember { mutableStateOf(false) }
     LaunchedEffect(audible) { interrupted = false }
 
-    val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            // Focus is handled below (transient), not by ExoPlayer, which would take it for good.
-            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { Log.w(TAG, "clip failed: ${error.errorCodeName}") }
+    val decks = remember {
+        List(2) {
+            Deck(ExoPlayer.Builder(context).build().apply {
+                // Focus is handled below (transient), not by ExoPlayer, which would take it for good.
+                setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+                repeatMode = Player.REPEAT_MODE_ONE
+                volume = 0f
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) { Log.w(TAG, "clip failed: ${error.errorCodeName}") }
+                })
             })
         }
     }
     val focus = remember { Focus(context) { lost -> interrupted = lost } }
-    DisposableEffect(Unit) { onDispose { player.release(); focus.abandon() } }
+    DisposableEffect(Unit) { onDispose { decks.forEach { it.player.release() }; focus.abandon() } }
+    decks.forEach { d -> LaunchedEffect(d) { snapshotFlow { d.volume.value }.collect { d.player.volume = it } } }
 
-    val volume = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { snapshotFlow { volume.value }.collect { player.volume = it } }
-
-    var loaded by remember { mutableStateOf<Clip?>(null) }
-    val clip = wanted?.let { clips[it] }
-    LaunchedEffect(clip, audible, interrupted) {
+    val i = page.coerceIn(0, (plan.size - 1).coerceAtLeast(0))
+    val song = plan.getOrNull(i)
+    val clip = song?.let { clips[it] }
+    val next = plan.drop(i + 1).firstOrNull { it != null && it != song }?.let { clips[it] }
+    LaunchedEffect(clip, next, audible, interrupted) {
         if (!audible) {
-            volume.animateTo(0f, tween(300)); player.pause(); focus.abandon()
+            coroutineScope { decks.forEach { d -> launch { d.volume.animateTo(0f, tween(300)); d.player.pause() } } }
+            focus.abandon()
             return@LaunchedEffect
         }
-        if (interrupted) { player.pause(); volume.snapTo(0f); return@LaunchedEffect }
-        if (clip == null) { // this card's song isn't found (yet): keep the one playing
-            if (loaded != null) volume.animateTo(1f, tween(600))
-            return@LaunchedEffect
-        }
-        if (clip != loaded) {
-            if (player.isPlaying) volume.animateTo(0f, tween(450))
-            val item = MediaItem.Builder().setUri(clip.uri).setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clip.startMs).setEndPositionMs(clip.endMs).build()
-            ).build()
-            val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(clip.headers)
-            player.setMediaSource(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item))
-            player.prepare()
-            loaded = clip
-            Log.d(TAG, "playing '${wanted?.title}' from ${clip.uri.substringBefore(':')} at ${clip.startMs / 1000}s")
-        }
+        if (interrupted) { decks.forEach { it.player.pause(); it.volume.snapTo(0f) }; return@LaunchedEffect }
+        // This card's song, or (not found yet) whatever is audible now, so it runs on.
+        val on = decks.firstOrNull { clip != null && it.clip == clip }
+            ?: clip?.let { c -> (decks.firstOrNull { !it.player.isPlaying } ?: decks.minBy { it.volume.value }).also { it.load(context, c) } }
+            ?: decks.firstOrNull { it.player.isPlaying }
+            ?: return@LaunchedEffect
         if (!focus.request()) return@LaunchedEffect
-        player.play()
-        volume.animateTo(1f, tween(900))
+        if (!on.player.isPlaying) Log.d(TAG, "playing '${song?.title}' from ${on.clip?.uri?.substringBefore(':')}")
+        on.player.play()
+        coroutineScope {
+            decks.filter { it !== on }.forEach { d -> launch { d.volume.animateTo(0f, tween(700)); d.player.pause() } }
+            on.volume.animateTo(1f, tween(700))
+        }
+        // Ready the next new song on the other player, buffered and paused.
+        val spare = decks.first { it !== on }
+        if (next != null && spare.clip != next) spare.load(context, next)
     }
 }
 

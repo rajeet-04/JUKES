@@ -134,7 +134,7 @@ private fun Story(r: WrappedReport, onClose: () -> Unit, onPage: (Int) -> Unit) 
 
     val hasMusic = remember(r) { soundtrack(r).isNotEmpty() }
     var muted by remember { mutableStateOf(loadMuted(context)) }
-    if (hasMusic) Soundtrack(r, card, muted)
+    if (hasMusic) Soundtrack(r, page, muted)
     BackHandler(enabled = page > 0) { go(page - 1) }
 
     // One progress value per card; previous cards read as full, later ones as empty.
