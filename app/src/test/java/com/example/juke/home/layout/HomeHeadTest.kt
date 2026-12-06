@@ -73,4 +73,13 @@ class HomeHeadTest {
         assertEquals("QuickPicks", head[2]::class.simpleName)
         assertEquals(2, HomeHead.build(HomeParts()).size) // even with no data: the head is just the chrome
     }
+
+    @Test fun `data sections keep their old positions and chrome reports -1`() {
+        val tail = HomeSection.SongRow("tail-x", "More", songs(5, "x"), null)
+        val slots = HomeHead.slots(HomeHead.place(full), listOf(tail))
+        assertEquals(-1, slots["moods"]!!.position); assertEquals(-1, slots["spun"]!!.position)
+        val data = HomeHead.place(full).filterNot { HomeHead.isChrome(it.section) }
+        assertEquals(data.indices.toList(), data.map { slots[it.section.id]!!.position })
+        assertEquals(data.size, slots["tail-x"]!!.position) // the tail continues after the data sections
+    }
 }

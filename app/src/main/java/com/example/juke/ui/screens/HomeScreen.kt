@@ -75,6 +75,7 @@ import com.example.juke.ui.components.HomeSkeleton
 import com.example.juke.ui.components.ShapedSkeletonBlock
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.screens.home.HomeSectionView
+import com.example.juke.home.layout.HomeHead
 import com.example.juke.ui.screens.home.kit.GlassChip
 import com.example.juke.ui.screens.home.remote.LocalMoodChrome
 import com.example.juke.ui.screens.home.remote.MoodChrome
@@ -251,7 +252,7 @@ private fun HomeFeed(
     // A layout that places the mood row or the Spun card itself replaces the fixed one at the top.
     val layoutHas = { type: String -> shown.any { (it as? HomeSection.RemoteCard)?.tree?.type == type } }
     val layoutMoods = layoutHas("chips"); val layoutSpun = layoutHas("spun_card")
-    val isChrome = { s: HomeSection -> (s as? HomeSection.RemoteCard)?.tree?.type.let { it == "chips" || it == "spun_card" } }
+    val isChrome = HomeHead::isChrome
     val headChrome = shown.takeWhile(isChrome)
     val feed = shown.drop(headChrome.size)
     val sectionView: @Composable (HomeSection) -> Unit = { section ->

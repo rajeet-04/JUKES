@@ -203,9 +203,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val head = HomeHead.place(HomeParts(page1, local.speedDial, local.forgotten, local.rotation, releases, trending), layout)
-        val slots = head.mapIndexed { i, p -> p.section.id to Slot(p.slotId, p.source, i) } +
-            tail.mapIndexed { i, s -> s.id to Slot("tail_$i", "radio_tail", head.size + i) }
-        _uiState.update { it.copy(sections = head.map { p -> p.section } + tail, slots = slots.toMap()) }
+        val slots = HomeHead.slots(head, tail)
+        _uiState.update { it.copy(sections = head.map { p -> p.section } + tail, slots = slots) }
     }
 
     private fun newPager() = FeedPager(

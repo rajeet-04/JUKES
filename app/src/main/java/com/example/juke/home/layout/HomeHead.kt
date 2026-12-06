@@ -53,6 +53,21 @@ object HomeHead {
         return out
     }
 
+    /** The mood row and Spun card: layout-driven Home chrome, not a data section. */
+    fun isChrome(s: HomeSection) = (s as? HomeSection.RemoteCard)?.tree?.type.let { it == "chips" || it == "spun_card" }
+
+    /**
+     * Telemetry slots by section id. Data sections are numbered 0, 1, 2... as before chrome was layout-driven, so events stay
+     * comparable with older data; chrome reports position [CHROME_POSITION]. Tail sections continue after the head's data sections.
+     */
+    fun slots(head: List<Placed>, tail: List<HomeSection>): Map<String, Slot> {
+        var n = 0
+        val h = head.map { p -> p.section.id to Slot(p.slotId, p.source, if (isChrome(p.section)) CHROME_POSITION else n++) }
+        return (h + tail.mapIndexed { i, s -> s.id to Slot("tail_$i", "radio_tail", n + i) }).toMap()
+    }
+
+    const val CHROME_POSITION = -1
+
     private fun build(node: LayoutSection, p: Produced): HomeSection? {
         val type = if (node.type == "auto") p.defaultShape else node.type
         val title = node.title?.let { template(it, p.slots) } ?: p.defaultTitle
