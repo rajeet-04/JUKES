@@ -136,4 +136,46 @@ class FlagsTest {
         Flags.init(st, true, listOf(picks))
         assertEquals(12, Flags[picks])
     }
+
+    private fun lay(variant: String?, gen: Int = 1) =
+        "home-layout" to variant?.let { FlagResult(it, JsonObject(mapOf("gen" to JsonPrimitive(gen)))) }
+    private fun run(st: FakeStore, a: PostHogAnswer? = null, on: Boolean = true): String {
+        Flags.init(st, on, listOf(layout)); a?.let { Flags.onPostHogFlags(it) }
+        Flags.init(st, on, listOf(layout)); return Flags[layout]
+    }
+
+    @Test fun `an experiment flag keeps its first variant across new answers`() {
+        val st = FakeStore()
+        assertEquals("default", run(st))
+        run(st, answer(false, sentinel, lay("a")))            // first answer arrives; shows next start
+        assertEquals("a", run(st))                             // applied and pinned
+        assertEquals("a", run(st, answer(false, sentinel, lay("b"))))  // login/logout reshuffle: pin holds
+        assertEquals("a", Flags[layout]); assertEquals(Source.POSTHOG, Flags.source(layout))
+    }
+
+    @Test fun `bumping gen re-randomizes`() {
+        val st = FakeStore()
+        run(st, answer(false, sentinel, lay("a"))); run(st)
+        assertEquals("b", run(st, answer(false, sentinel, lay("b", gen = 2))))
+    }
+
+    @Test fun `a removed flag drops the pin and goes back to default`() {
+        val st = FakeStore()
+        run(st, answer(false, sentinel, lay("a"))); run(st)
+        assertEquals("default", run(st, answer(false, sentinel, lay(null))))
+        assertEquals("c", run(st, answer(false, sentinel, lay("c"))))
+    }
+
+    @Test fun `a non-experiment flag follows every answer`() {
+        val st = FakeStore(); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 12))); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 8))); Flags.init(st, true, listOf(picks))
+        assertEquals(8, Flags[picks])
+    }
+
+    @Test fun `opted out ignores pins`() {
+        val st = FakeStore()
+        run(st, answer(false, sentinel, lay("a"))); run(st)
+        assertEquals("default", run(st, on = false))
+    }
 }

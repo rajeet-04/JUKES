@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 enum class Source { OVERRIDE, POSTHOG, CACHE, DEFAULT }
@@ -83,15 +84,26 @@ object Flags {
         val c = frozen
         c.overrides[flag.key]?.let { flag.parse(it) }?.let { return it to Source.OVERRIDE }
         if (!analyticsOn) return flag.default to Source.DEFAULT
-        val raw = rawFor(flag.remote, c.answer) ?: return flag.default to Source.DEFAULT
+        val raw = rawFor(flag.remote, c.answer)
+        if (raw == null) {
+            if (flag.key in c.pins) update { it.copy(pins = it.pins - flag.key) } // flag gone: the pin goes too
+            return flag.default to Source.DEFAULT
+        }
+        if (flag.experiment) {
+            val gen = ((c.answer?.flags?.get(flagName(flag.remote))?.payload as? JsonObject)?.get("gen") as? JsonPrimitive)?.intOrNull
+            c.pins[flag.key]?.takeIf { it.gen == gen }?.let { flag.parse(it.value) }?.let { return it to Source.POSTHOG }
+            flag.parse(raw)?.let { v -> update { it.copy(pins = it.pins + (flag.key to Pin(raw, gen))) }; return v to Source.POSTHOG }
+        }
         flag.parse(raw)?.let { return it to Source.POSTHOG }
         c.lastGood[flag.key]?.let { flag.parse(it) }?.let { return it to Source.CACHE }
         return flag.default to Source.DEFAULT
     }
 
+    private fun flagName(r: Remote) = when (r) { is Remote.Field -> r.flag; is Remote.Variant -> r.flag }
+
     /** null = absent. An oversized payload field counts as present but invalid ([JsonNull] fails every parse). */
     private fun rawFor(remote: Remote, answer: StoredAnswer?): JsonElement? {
-        val r = answer?.flags?.get(if (remote is Remote.Field) remote.flag else (remote as Remote.Variant).flag) ?: return null
+        val r = answer?.flags?.get(flagName(remote)) ?: return null
         return when (remote) {
             is Remote.Variant -> r.variant?.let { JsonPrimitive(it) }
             is Remote.Field -> {
