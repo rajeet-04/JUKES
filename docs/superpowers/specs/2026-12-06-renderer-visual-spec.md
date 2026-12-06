@@ -14,7 +14,7 @@ Paths below are relative to `app/src/main/java/com/example/juke/`. `Type` = `ui/
 
 | Token | Kotlin | Source | Where natives use it |
 |---|---|---|---|
-| `display` | `typography.headlineLarge` (30/36, Bold) | Type:41 | Home greeting, `ui/screens/HomeScreen.kt:376`. Only on a top-level `text_block` title, never inside a card |
+| `display` | `typography.headlineLarge` (30/36, Bold) | Type:41 | Home greeting, `ui/screens/HomeScreen.kt:376`. **Reserved for the greeting:** a layout never gets it. The token stays in the vocabulary (34), but the validators drop it (`style_dropped`) and the node uses its default |
 | `title.lg` | `typography.titleLarge` (20/26, SemiBold) | Type:44 | `SectionHeader` title, kit/SectionHeader.kt:29 |
 | `title.md` | `typography.titleMedium` + `FontWeight.Bold` | Type:45 | Banner/hero title, kit/BannerCard.kt:52, kit/HeroMixCard.kt:52 |
 | `body` | `typography.bodyMedium` (14/21) | Type:48 | Banner body, kit/BannerCard.kt:53; card titles with weight |
@@ -70,6 +70,8 @@ Paths below are relative to `app/src/main/java/com/example/juke/`. `Type` = `ui/
 | `cover` | 148 square | kit/CoverCard.kt:57, kit/ReleaseCard.kt:61 |
 | `fill` | container width, `aspect` | - |
 
+YouTube art (`i.ytimg.com/vi/<id>/hqdefault.jpg`, `sddefault.jpg`) is fetched as `mqdefault.jpg`, which is what every native card loads (home/HomeSection.kt:25); the decoder rewrites it, so a layout pays no extra bytes.
+
 `aspect`: `1_1` only. No native card shows 16:9 or 4:3 art (YouTube thumbnails are cropped square everywhere), so §3.6's `16_9` and `4_3` are dropped until a native card uses them.
 
 ### 1.7 Layout and controls
@@ -91,16 +93,16 @@ Common to every node: colors come from `MaterialTheme` and `isGlassDark()` at dr
 | `shelf` | `SectionHeader` (kit/SectionHeader.kt:19) + `ArrowRow` (`ui/components/ArrowRow.kt:33`) for `layout:row`; glass Regular column (as `RankedPane`, home/HomeSections.kt:211) for `layout:list` | `title`, `params.layout`, `params.see_all`/`play_all`, `source` or `children` | none | full width; row padding 24, gap 12 | per child | title 1 | header action: M3 `TextButton` ripple | header action label "See all"/"Play all"; `TextButton` min 48 dp. `grid2` has no generic native grid (`SpeedDialGrid` is `Track`-bound): renders as `row` |
 | `tile` | `CoverCard` (kit/CoverCard.kt:41) | `title`, `subtitle?` (empty string if absent), `image` | none | 148 x 148 | full bleed, `Crop`, black 0→85% scrim from y=160 px (kit/CoverCard.kt:73); missing → `ArtImage` note placeholder (kit/ArtImage.kt:34) | title 1, subtitle 1 (white, 78%) | scale 0.97, spring 0.6 / medium (kit/CoverCard.kt:54) + haptic click | merged `contentDescription` "title, subtitle"; `onClickLabel` "Play/Open title" |
 | `wide_card` | `ReleaseCard` look (kit/ReleaseCard.kt:37). Needs a plain-field overload; today it takes `SpotifyAlbum` | `title`, `subtitle?`, `image`, `badge?` | none | 148 wide, art 148 square on top, text inset 12/10 | top, `Crop`, no own corner (card clip) | title 1 (`body` SemiBold, `on_surface`), subtitle 1 (`caption`, `muted`) | none (as native) + haptic click | `badge` is **not** a pill: appended to the subtitle as `subtitle · badge`, exactly like ReleaseCard's `artist · date` (kit/ReleaseCard.kt:64). Merged description "title, subtitle, badge". The name is historical: it is a release card, not a wide one. Only valid as a `shelf` child |
-| `hero` | `BannerCard` layout (kit/BannerCard.kt:37). `HeroMixCard` is bound to a song list; its static look (112 art, `title.md`, muted line, pill) is the same | `title`, `subtitle?`, `image?`, `button?` | `surface`: `glass.raised` (default) or `glass` | full width, outer inset 16, inner 16 | 112 square, corner `art` | title 2, subtitle 3 | none (as native) | `eyebrow` ignored: natives have none, and an eyebrow over a card is the templated look the owner rejects. Button min 48 dp (GlassControls.kt:90) |
+| `hero` | `BannerCard` layout (kit/BannerCard.kt:37). `HeroMixCard` is bound to a song list; its static look (112 art, `title.md`, muted line, pill) is the same | `title`, `subtitle?`, `image` (**required**), `button?` | `surface`: `glass.raised` (default) or `glass` | full width, outer inset 16, inner 16 | 112 square, corner `art` | title 2, subtitle 3 | none (as native) | A hero without an image on an allowed host is dropped by the validators (without art it is a thin bar, which is a `banner`); a load failure at draw time still shows the `ArtImage` placeholder. `eyebrow` ignored: natives have none, and an eyebrow over a card is the templated look the owner rejects. Button min 48 dp (GlassControls.kt:90) |
 | `banner` | `BannerCard` as is (kit/BannerCard.kt:37) | `title`, `body?`, `image?`, `button?` | none | as `hero` | as `hero` | title 2, body 3 | none | `onClickLabel` = button or title; no action → plain, no button |
 | `chip` | Mood chip look (`ui/screens/HomeScreen.kt:304`): `liquidGlass(GlassShapes.Pill, fill = onSurface @ 5%, blur = 2.dp)` | `label` | none | padding 16/9, gap 8, row inset 16 | none | 1 | none + haptic click | Visual height is 38 dp like native; renderer adds `Modifier.minimumInteractiveComponentSize()` so the touch target is 48 dp. No selected state (server cannot know it). Only as `shelf` children with `layout:row` |
-| `text_block` | `Text` pair; on `plain` aligned to `SectionHeader` (start 24, end 16); on glass inside the `BannerCard` chain | `title?`, `body` | `surface`: `plain` (default), `glass`; `text` on title: `title.lg` (default) or `display` (top level only) | full width | none | title 2, body 6 | none | `heading()` semantics on the title |
+| `text_block` | `Text` pair; on `plain` aligned to `SectionHeader` (start 24, end 16); on glass inside the `BannerCard` chain | `title?`, `body` | `surface`: `plain` (default), `glass`; `text` on title: `title.lg` on `plain` (default), `title.md` on `glass` (as BannerCard) | full width | none | title 2, body 6 | none | `heading()` semantics on the title |
 
 ### 2.2 Primitives
 
 | Node | Renders through | Data | Style tokens (all optional) | Defaults | Notes |
 |---|---|---|---|---|---|
-| `box` / `column` / `row` | `Box` / `Column` / `Row` | `children` | `surface` (root only), `padding`, `gap`, `align` | padding `l` when surfaced, else none; gap `s` | Root with `surface` gets the card chain in §3.3. A clickable root takes the card's `action` |
+| `box` / `column` / `row` | `Box` / `Column` / `Row` | `children` | `surface` (root only), `padding`, `gap`, `align` | padding `l` when surfaced, else none; gap `s`; `row` align `center` | Root with `surface` gets the card chain in §3.3. A clickable root takes the card's `action` |
 | `text` | `Text` | `text` | `text`, `weight`, `color`, `max_lines` (`1`..`6`) | `body`, `muted`, 2 lines | `color:accent` only allowed per §1.2 |
 | `image` | `ArtImage` (kit/ArtImage.kt:30), `ContentScale.Crop` | `url`, `alt?` | `size`, `corner` (`art`, `none`), `aspect` | `art`, corner `art` | Host allowlist per §6; failing host → node dropped (no empty box). Decorative (`contentDescription = null`) unless `alt` is set; required when the image is the card's only content |
 | `spacer` | `Spacer` | - | `size` | `s` | Width in `row`, height in `column` |
@@ -128,7 +130,8 @@ Common to every node: colors come from `MaterialTheme` and `isGlassDark()` at dr
 |---|---|
 | Depth of a primitive card | <= 4 levels below the root (design doc §6's 8 is the whole document) |
 | Children per container | <= 12; per `shelf` <= 20 |
-| Surfaces per card | exactly one, on the root. Glass inside glass doubles the rim and shadow, which is the "off" look |
+| Surfaces per card | exactly one, on the root. Glass inside glass doubles the rim and shadow, which is the "off" look. At most one `glass.raised` card in a run of consecutive cards |
+| `shelf` children | one type only (all `tile`, all `wide_card` or all `chip`): a child that differs from the first is dropped. Fewer than 2 left drops the shelf |
 | Pill buttons per card | <= 1 |
 | Images per card | <= 2 |
 | Text | at least one `text` node with non-empty content; nothing smaller than `caption` |
@@ -146,7 +149,7 @@ then inner padding (default `l`). Because it is the same modifier, the card foll
 
 ### 3.4 Fallbacks
 
-Unknown token → node default. Unknown node → skipped. Image missing or blocked → `image` node dropped; for `tile`/`wide_card` the kit placeholder (note icon on `surfaceVariant`). Fewer than 2 valid `shelf` children → shelf dropped (a lone card in a row looks broken).
+Unknown token → node default. Unknown node → skipped. Image missing or blocked → `image` node dropped; for `tile`/`wide_card` the kit placeholder (note icon on `surfaceVariant`). Fewer than 2 valid `shelf` children → shelf dropped (a lone card in a row looks broken). A node that draws nothing (for example `spun_card` outside 5 to 31 December or logged out) takes no space: no item and no spacer in the list.
 
 ---
 
