@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 /** Advanced settings, gesture shortcuts and diagnostics for people who want to tune the app. */
 @Composable
-fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp = 0.dp) {
+fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp = 0.dp, onNavigateToSpike: () -> Unit = {}) {
     val context = LocalContext.current
     val haptic = rememberJukeHaptics()
     val scope = rememberCoroutineScope()
@@ -168,6 +168,13 @@ fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose
                         context.startActivity(launch)
                         Runtime.getRuntime().exit(0)
                     }) { Text("Restart now") }
+                }
+            }
+
+            if (com.example.juke.BuildConfig.DEBUG || com.example.juke.BuildConfig.SPIKE) item {
+                Section("Renderer spike") {
+                    Label("Server-driven UI renderer", "Native vs own registry vs DivKit, with first-render timings in logcat (RendererSpike).")
+                    GlassButton(onClick = { haptic.click(); onNavigateToSpike() }) { Text("Renderer spike") }
                 }
             }
 

@@ -684,8 +684,12 @@ class MainActivity : ComponentActivity() {
                             composable("settings/power") {
                                 com.example.juke.ui.screens.PowerToolsScreen(
                                     onNavigateBack = { navController.popBackStack() },
-                                    bottomPadding = bottomPadding
+                                    bottomPadding = bottomPadding,
+                                    onNavigateToSpike = { navController.navigate("settings/power/spike") }
                                 )
+                            }
+                            composable("settings/power/spike") {
+                                com.example.juke.ui.spike.RendererSpikeScreen(onNavigateBack = { navController.popBackStack() })
                             }
                             composable("settings/purge") {
                                 com.example.juke.ui.screens.PurgeSelectionScreen(

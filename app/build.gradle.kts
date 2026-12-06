@@ -26,6 +26,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // Spike only: -Pspike=true keeps the Renderer spike entry in a release build (size measurement).
+        buildConfigField("boolean", "SPIKE", "${findProperty("spike") ?: false}")
+
         // Load Spotify credentials from local.properties
         val properties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
