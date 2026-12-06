@@ -195,7 +195,11 @@ private fun HomeFeed(
     // Songs with no Spotify match are found on tap or long-press; Home drops them from then on.
     val misses by com.example.juke.home.FeedMisses.ids.collectAsStateWithLifecycle()
     val debugCards by com.example.juke.home.layout.DebugSamples.cards.collectAsStateWithLifecycle()
-    val shown = remember(state.sections, misses, debugCards) { debugCards + com.example.juke.home.withoutMisses(state.sections, misses) }
+    // A Spun card that will not draw (outside 5 to 31 Dec, or logged out) takes no space: no item, no spacer.
+    val spunShows = com.example.juke.wrapped.WrappedWindow.isOpen(java.time.LocalDate.now()) && com.example.juke.account.Account.email.collectAsStateWithLifecycle().value != null
+    val shown = remember(state.sections, misses, debugCards, spunShows) {
+        (debugCards + com.example.juke.home.withoutMisses(state.sections, misses)).filterNot { !spunShows && (it as? HomeSection.RemoteCard)?.tree?.type == "spun_card" }
+    }
     val inMood = state.selectedMood != null
     val emptyLibrary = !inMood && state.recentlyPlayed.isEmpty() && state.mostPlayed.isEmpty() && state.favorites.isEmpty()
     // A new mood starts at the top.
