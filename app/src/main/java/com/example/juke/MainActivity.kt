@@ -126,6 +126,11 @@ class MainActivity : ComponentActivity() {
     private val pendingSpotifyLink = mutableStateOf<String?>(null)
     private val pendingShareId = mutableStateOf<String?>(null)
     private val pendingJamCode = mutableStateOf<String?>(null)
+    /** Links and shares from outside the app: only a shared playlist or a Jam gets through. */
+    private val intentRouter = com.example.juke.home.layout.ActionRouter(object : com.example.juke.home.layout.ActionUi {
+        override fun playlist(a: com.example.juke.home.layout.Action.Playlist) { pendingShareId.value = a.shareId }
+        override fun jam(a: com.example.juke.home.layout.Action.Jam) { pendingJamCode.value = a.code }
+    })
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -769,12 +774,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePlayerIntent(intent: Intent?) {
         val text = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT)
-        val jamCode = text?.let { com.example.juke.jam.JamSession.parseCode(it) }
-        val shareId = text?.let { com.example.juke.repositories.ShareRepository.parsePlaylistId(it) }
-        if (jamCode != null) {
-            pendingJamCode.value = jamCode
-        } else if (shareId != null) {
-            pendingShareId.value = shareId
+        val action = text?.let { com.example.juke.home.layout.externalAction(it) }
+        if (action != null) {
+            intentRouter.dispatch(action, com.example.juke.home.layout.Origin.INTENT)
         } else if (text != null && Regex("""open\.spotify\.com/(intl-\w+/)?(track|album|artist|playlist)/|spotify:(track|album|artist|playlist):|spotify(\.app)?\.link/\w|youtube\.com/watch|youtu\.be/""").containsMatchIn(text)) {
             pendingSpotifyLink.value = text
         }
