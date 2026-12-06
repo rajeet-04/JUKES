@@ -175,9 +175,9 @@ fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose
             if (com.example.juke.BuildConfig.DEBUG) item {
                 Section("Debug: server-driven UI") {
                     val on by com.example.juke.home.layout.DebugSamples.cards.collectAsStateWithLifecycle()
-                    SwitchRow("Show v2 sample cards on Home", "The static nodes of the layouts-v2 valid-tree fixture, drawn by the real renderers, above the feed.", on.isNotEmpty()) {
+                    SwitchRow("Show v2 sample cards on Home", "debug-showcase.json: every renderer with realistic content, above the feed. Kept across restarts.", on.isNotEmpty()) {
                         haptic.toggle()
-                        com.example.juke.home.layout.DebugSamples.toggle(context)
+                        com.example.juke.home.layout.DebugSamples.set(context, it)
                     }
                 }
             }
