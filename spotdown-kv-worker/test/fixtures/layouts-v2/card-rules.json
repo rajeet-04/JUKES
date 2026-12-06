@@ -365,6 +365,111 @@
      }
     }
    ]
+  },
+  {
+   "type": "shelf",
+   "id": "mixed",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "t1",
+     "data": {
+      "title": "t1",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "t2",
+     "data": {
+      "title": "t2",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "wide_card",
+     "id": "w1",
+     "data": {
+      "title": "w"
+     }
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "lone",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "t1",
+     "data": {
+      "title": "t1",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "lone_after_mix",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "t1",
+     "data": {
+      "title": "t1",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "chip",
+     "id": "c1",
+     "data": {
+      "label": "x"
+     }
+    }
+   ]
+  },
+  {
+   "type": "hero",
+   "id": "hero_ok",
+   "min_app": 40,
+   "data": {
+    "title": "h",
+    "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/mqdefault.jpg"
+   }
+  },
+  {
+   "type": "hero",
+   "id": "hero_noimg",
+   "min_app": 40,
+   "data": {
+    "title": "h"
+   }
+  },
+  {
+   "type": "hero",
+   "id": "hero_blocked",
+   "min_app": 40,
+   "data": {
+    "title": "h",
+    "image": "https://evil.example/x.jpg"
+   }
+  },
+  {
+   "type": "banner",
+   "id": "banner_noimg",
+   "min_app": 40,
+   "data": {
+    "title": "b"
+   }
   }
  ]
 }

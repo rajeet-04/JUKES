@@ -57,10 +57,27 @@
       "image": "https://i.scdn.co/a.jpg"
      },
      "action": "juke://screen/spun"
-    },
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "fresh",
+   "title": "Fresh",
+   "min_app": 40,
+   "children": [
     {
      "type": "wide_card",
      "id": "w",
+     "data": {
+      "title": "W",
+      "badge": "new"
+     },
+     "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
+    },
+    {
+     "type": "wide_card",
+     "id": "w2",
      "data": {
       "title": "W",
       "badge": "new"
@@ -87,7 +104,8 @@
    "min_app": 40,
    "data": {
     "title": "H",
-    "eyebrow": "E"
+    "eyebrow": "E",
+    "image": "https://i.scdn.co/a.jpg"
    },
    "action": "juke://mix?seed=dQw4w9WgXcQ&title=T"
   },

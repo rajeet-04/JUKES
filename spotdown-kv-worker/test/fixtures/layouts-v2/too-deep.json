@@ -8,35 +8,35 @@
    "id": "d9",
    "children": [
     {
-     "type": "shelf",
+     "type": "column",
      "id": "d8",
      "children": [
       {
-       "type": "shelf",
+       "type": "column",
        "id": "d7",
        "children": [
         {
-         "type": "shelf",
+         "type": "column",
          "id": "d6",
          "children": [
           {
-           "type": "shelf",
+           "type": "column",
            "id": "d5",
            "children": [
             {
-             "type": "shelf",
+             "type": "column",
              "id": "d4",
              "children": [
               {
-               "type": "shelf",
+               "type": "column",
                "id": "d3",
                "children": [
                 {
-                 "type": "shelf",
+                 "type": "column",
                  "id": "d2",
                  "children": [
                   {
-                   "type": "shelf",
+                   "type": "column",
                    "id": "d1",
                    "children": [
                     {
@@ -59,6 +59,19 @@
          ]
         }
        ]
+      }
+     ]
+    },
+    {
+     "type": "column",
+     "id": "x",
+     "children": [
+      {
+       "type": "text",
+       "id": "xt",
+       "data": {
+        "text": "hi"
+       }
       }
      ]
     }

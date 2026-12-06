@@ -24,6 +24,15 @@
     },
     {
      "type": "tile",
+     "id": "now2",
+     "data": {
+      "title": "now2",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
      "id": "later",
      "data": {
       "title": "later",
@@ -54,6 +63,15 @@
      "id": "inside",
      "data": {
       "title": "inside",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "inside2",
+     "data": {
+      "title": "inside2",
       "image": "https://i.scdn.co/a.jpg"
      },
      "action": "juke://screen/spun"

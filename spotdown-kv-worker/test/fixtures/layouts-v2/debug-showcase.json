@@ -7,9 +7,6 @@
    "type": "text_block",
    "id": "intro",
    "min_app": 40,
-   "style": {
-    "text": "display"
-   },
    "data": {
     "title": "Rainy evening",
     "body": "Slower songs from your library and a few you have not played yet. Everything on this page is drawn from JSON."
@@ -36,7 +33,7 @@
      "data": {
       "title": "Never Gonna Give You Up",
       "subtitle": "Rick Astley",
-      "image": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
      },
      "action": "juke://play/dQw4w9WgXcQ?t=Never%20Gonna%20Give%20You%20Up&a=Rick%20Astley"
     },
@@ -46,7 +43,7 @@
      "data": {
       "title": "Despacito",
       "subtitle": "Luis Fonsi",
-      "image": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/kJQP7kiw5Fk/mqdefault.jpg"
      },
      "action": "juke://play/kJQP7kiw5Fk?t=Despacito&a=Luis%20Fonsi"
     },
@@ -56,7 +53,7 @@
      "data": {
       "title": "Shape of You",
       "subtitle": "Ed Sheeran",
-      "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/mqdefault.jpg"
      },
      "action": "juke://play/JGwWNGJdvx8?t=Shape%20of%20You&a=Ed%20Sheeran"
     },
@@ -66,7 +63,7 @@
      "data": {
       "title": "Bohemian Rhapsody",
       "subtitle": "Queen",
-      "image": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/mqdefault.jpg"
      },
      "action": "juke://play/fJ9rUzIMcZQ?t=Bohemian%20Rhapsody&a=Queen"
     },
@@ -76,7 +73,7 @@
      "data": {
       "title": "Faded",
       "subtitle": "Alan Walker",
-      "image": "https://i.ytimg.com/vi/60ItHLz5WEA/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/60ItHLz5WEA/mqdefault.jpg"
      },
      "action": "juke://play/60ItHLz5WEA?t=Faded&a=Alan%20Walker"
     }
@@ -98,7 +95,7 @@
       "title": "See You Again",
       "subtitle": "Wiz Khalifa",
       "badge": "Dec 5",
-      "image": "https://i.ytimg.com/vi/RgKAFK5djSk/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/RgKAFK5djSk/mqdefault.jpg"
      },
      "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
     },
@@ -109,7 +106,7 @@
       "title": "Counting Stars",
       "subtitle": "OneRepublic",
       "badge": "Single",
-      "image": "https://i.ytimg.com/vi/hT_nvWreIhg/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/hT_nvWreIhg/mqdefault.jpg"
      },
      "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
     },
@@ -120,7 +117,7 @@
       "title": "Uptown Funk",
       "subtitle": "Mark Ronson",
       "badge": "Dec 4",
-      "image": "https://i.ytimg.com/vi/OPf0YbXqDm0/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/OPf0YbXqDm0/mqdefault.jpg"
      },
      "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
     },
@@ -131,7 +128,7 @@
       "title": "Hello",
       "subtitle": "Adele",
       "badge": "Album",
-      "image": "https://i.ytimg.com/vi/YQHsXMglC9A/hqdefault.jpg"
+      "image": "https://i.ytimg.com/vi/YQHsXMglC9A/mqdefault.jpg"
      },
      "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
     }
@@ -190,7 +187,7 @@
    "data": {
     "title": "Shape of You mix",
     "subtitle": "Ed Sheeran, Shawn Mendes, Dua Lipa and more, picked from a single song.",
-    "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg",
+    "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/mqdefault.jpg",
     "button": "Start mix"
    },
    "action": "juke://mix?seed=JGwWNGJdvx8&title=Shape%20of%20You%20mix"
@@ -202,7 +199,7 @@
    "data": {
     "title": "Your 2026 is ready",
     "body": "Spun: your year in music, with your top songs, artists and the hours you played the most.",
-    "image": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/hqdefault.jpg",
+    "image": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/mqdefault.jpg",
     "button": "Open Spun"
    },
    "action": "juke://screen/spun"
@@ -229,7 +226,7 @@
    "id": "promo_card",
    "min_app": 40,
    "style": {
-    "surface": "glass.raised",
+    "surface": "glass",
     "padding": "l"
    },
    "action": "juke://artist/0TnOYISbd1XYRBk9myaseg",
@@ -245,7 +242,7 @@
        "type": "image",
        "id": "promo_art",
        "data": {
-        "url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg",
+        "url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/mqdefault.jpg",
         "alt": "Despacito cover"
        },
        "style": {

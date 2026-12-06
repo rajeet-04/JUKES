@@ -10,7 +10,7 @@ test('v2 corpus is present', () => expect(names.length).toBeGreaterThanOrEqual(8
 
 test('authoring names every card-rule and placement drop', () => {
     const errs = validateLayoutV2(JSON.parse(readFileSync(`${DIR}card-rules.json`, 'utf8'))).join('\n');
-    for (const why of ['no text', 'more than 1 pill button', 'more than 2 images', 'more than 12 children', 'deeper than 4 levels', 'surface below the root', 'chip only inside a shelf', 'wide_card only inside a shelf', 'display is for a top-level node only'])
+    for (const why of ['no text', 'more than 1 pill button', 'more than 2 images', 'more than 12 children', 'deeper than 4 levels', 'surface below the root', 'chip only inside a shelf', 'wide_card only inside a shelf', 'display is reserved for the Home greeting', 'shelf children must all be tile', 'shelf has fewer than 2 children', 'hero needs an image'])
         expect(errs).toContain(why);
 });
 

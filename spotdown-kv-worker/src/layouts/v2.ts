@@ -68,6 +68,15 @@ export function cardProblem(root: Kept): string | null {
     return found ?? (pills > 1 ? 'more than 1 pill button' : images > 2 ? 'more than 2 images' : !text ? 'no text' : null);
 }
 
+type Mark = [number, number, number, number, number];
+const mark = (ctx: Ctx): Mark => [ctx.res.surviving.length, ctx.res.image_omitted.length, ctx.res.style_dropped.length, ctx.res.no_action.length, ctx.nodes];
+/** Undo everything reported and counted since `m`, and forget the kept tree under `path`. */
+function rollback(ctx: Ctx, m: Mark, path: string): void {
+    const r = ctx.res;
+    r.surviving.length = m[0]; r.image_omitted.length = m[1]; r.style_dropped.length = m[2]; r.no_action.length = m[3]; ctx.nodes = m[4];
+    for (const k of [...ctx.kept.keys()]) if (k === path || k.startsWith(`${path}/`)) ctx.kept.delete(k);
+}
+
 function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx, at: string, parentType?: string): void {
     const { res } = ctx;
     if (!obj(n)) return void res.problems.push(`${at}: not an object`);
@@ -105,6 +114,7 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
         const need = REQUIRED[type];
         if (need && !(typeof (d as any)?.[need] === 'string' && (d as any)[need])) return bad(`data.${need} required`);
         if (typeof (d as any)?.title === 'string' && (d as any).title.length > 120) return bad('data.title too long');
+        if (type === 'hero' && !httpsImage((d as any)?.image)) return bad('hero needs an image on an allowed host');
         const kids = n.children;
         if (kids !== undefined && !Array.isArray(kids)) return bad('bad children');
         if (kids && !CONTAINERS.includes(type)) return bad(`${type} cannot have children`);
@@ -118,6 +128,7 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
         if (type === 'chips' && n.source !== 'ytm_moods') return bad('chips needs source ytm_moods');
     }
 
+    const own = mark(ctx);
     if (++ctx.nodes > MAX_NODES) return;
     res.surviving.push(path);
 
@@ -128,7 +139,7 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
         for (const [k, v] of Object.entries((n.style as object) ?? {})) {
             if (!(k in TOKENS)) { res.authoring.push(`${path}: unknown style key ${k}`); continue; }
             if (!TOKENS[k].includes(v as string)) { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.${k} token ${JSON.stringify(v)} is not in the vocabulary`); continue; }
-            if (k === 'text' && v === 'display' && !top) { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.text display is for a top-level node only`); continue; }
+            if (k === 'text' && v === 'display') { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.text display is reserved for the Home greeting`); continue; }
             kept.style[k] = v as string;
         }
         for (const k of IMAGE_KEYS) {
@@ -146,11 +157,19 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
         n.children.slice(0, MAX_CHILDREN).forEach((c, i) => {
             const cid = obj(c) ? c.id : undefined;
             if (typeof cid === 'string' && seen.has(cid)) return void res.problems.push(`${path}/${cid}: duplicate id`);
+            const before = mark(ctx);
             node(c, path, depth + 1, false, ctx, `${path}[${i}]`, type);
             const ck = typeof cid === 'string' ? ctx.kept.get(`${path}/${cid}`) : undefined;
-            if (ck) kept.kids.push(ck);
+            if (ck && type === 'shelf' && kept.kids.length > 0 && ck.type !== kept.kids[0].type) { // a shelf holds one kind of child
+                rollback(ctx, before, `${path}/${cid}`);
+                res.problems.push(`${path}/${cid}: shelf children must all be ${kept.kids[0].type}`);
+            } else if (ck) kept.kids.push(ck);
             if (typeof cid === 'string' && ID.test(cid)) seen.add(cid); // ids are taken once structurally valid
         });
+        if (type === 'shelf' && kept.kids.length < 2) { // a lone card in a row looks broken
+            rollback(ctx, own, path);
+            return bad('shelf has fewer than 2 children');
+        }
     }
 }
 
@@ -171,11 +190,11 @@ export function analyzeV2(text: string, app: number, now: number, all = false): 
     doc.sections.slice(0, MAX_SECTIONS).forEach((s, i) => {
         const id = obj(s) ? s.id : undefined;
         if (typeof id === 'string' && seen.has(id)) return void res.problems.push(`${id}: duplicate id`);
-        const snap = [res.surviving.length, res.image_omitted.length, res.style_dropped.length, res.no_action.length, ctx.nodes];
+        const snap = mark(ctx);
         node(s, '', 1, true, ctx, `sections[${i}]`);
         const why = typeof id === 'string' && ctx.kept.has(id) ? cardProblem(ctx.kept.get(id)!) : null;
         if (why) { // the whole card goes, with what it reported and counted
-            res.surviving.length = snap[0]; res.image_omitted.length = snap[1]; res.style_dropped.length = snap[2]; res.no_action.length = snap[3]; ctx.nodes = snap[4];
+            rollback(ctx, snap, id as string);
             res.problems.push(`${id}: ${why}`);
         }
         if (typeof id === 'string' && ID.test(id)) seen.add(id);
