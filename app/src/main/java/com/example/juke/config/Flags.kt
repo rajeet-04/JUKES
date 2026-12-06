@@ -32,7 +32,7 @@ object Flags {
     private val resolved = ConcurrentHashMap<String, Pair<Any, Source>>()
 
     /** Every declared flag, for Power Tools, the expiry test and answer validation. */
-    val all: List<Flag<*>> = emptyList()
+    val all: List<Flag<*>> get() = Cfg.all
 
     fun init(context: Context) = init(SharedPrefsFlagStore(context), com.example.juke.analytics.AnalyticsManager.isEnabled(context))
 
