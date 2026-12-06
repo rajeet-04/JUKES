@@ -1,6 +1,9 @@
 package com.example.juke.config
 
+import com.example.juke.home.layout.DEFAULT_LAYOUT
+import com.example.juke.home.layout.HomeLayout
 import com.example.juke.home.layout.HomeLayoutParser
+import com.example.juke.home.layout.LayoutIssue
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -9,6 +12,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.readByteArray
 import java.io.File
@@ -47,8 +51,55 @@ sealed interface FetchOutcome {
     data class Failed(val kind: String, val detail: String) : FetchOutcome
 }
 
+/** The layout Home renders this process: [variant] is what the flag said, [layoutId] what is actually on screen (`default` when it fell back). */
+class AppliedLayout(val variant: String, val layoutId: String, val layout: HomeLayout, val etag: String?, val issues: List<LayoutIssue>)
+
+/**
+ * Picks the layout for [variant]: the compiled default for `default`, when analytics is off, or when the cache has
+ * nothing usable; otherwise the cached document, parsed against this app and clock.
+ */
+fun chooseLayout(variant: String, analyticsOn: Boolean, cache: LayoutCache, app: Int, now: Instant): AppliedLayout {
+    val fallback = { issues: List<LayoutIssue> -> AppliedLayout(variant, "default", DEFAULT_LAYOUT, null, issues) }
+    if (!analyticsOn || variant == "default") return fallback(emptyList())
+    val cached = cache.read(variant) ?: return fallback(emptyList())
+    val parsed = HomeLayoutParser.parse(cached.text, app, now)
+    val layout = parsed.layout ?: return fallback(parsed.issues)
+    return AppliedLayout(variant, variant, layout, cached.etag, parsed.issues)
+}
+
 object RemoteConfig {
     private const val FETCH_TIMEOUT_MS = 10_000L
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    @Volatile private var applied: AppliedLayout? = null
+
+    private fun cache(context: android.content.Context) = LayoutCache(File(context.applicationContext.filesDir, "ui"))
+
+    /**
+     * The layout for this process. Chosen on the first call (cold start) and kept; [refresh] re-reads the cache for the
+     * same variant, so new content shows on pull-to-refresh but the variant never changes mid-process. Reads a file:
+     * call it off the main thread.
+     */
+    @Synchronized
+    fun appliedLayout(context: android.content.Context, refresh: Boolean = false): AppliedLayout {
+        applied?.takeUnless { refresh }?.let { return it }
+        val variant = applied?.variant ?: Flags[Cfg.homeLayout]
+        val on = com.example.juke.analytics.AnalyticsManager.isEnabled(context)
+        return chooseLayout(variant, on, cache(context), com.example.juke.BuildConfig.VERSION_CODE, Instant.now()).also { applied = it }
+    }
+
+    /**
+     * After PostHog answers: fetch the layouts the next cold start (and this process's refresh) will want, so they are
+     * cached by then. Nothing is fetched while analytics is off: opted-out installs run on the compiled default.
+     */
+    fun prefetch(context: android.content.Context) {
+        if (!com.example.juke.analytics.AnalyticsManager.isEnabled(context)) return
+        val ids = setOf(Flags.next(Cfg.homeLayout), Flags[Cfg.homeLayout]) - "default"
+        val cache = cache(context)
+        scope.launch {
+            for (id in ids) fetch(com.example.juke.network.ApiClient.httpClient, com.example.juke.account.Account.BASE, cache, id, com.example.juke.BuildConfig.VERSION_CODE, Instant.now())
+        }
+    }
 
     /**
      * GET {base}/ui/layout/{id} with the cached ETag. A 200 is kept only if it is within 64 KiB, parses and leaves at

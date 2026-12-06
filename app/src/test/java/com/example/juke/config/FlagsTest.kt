@@ -196,4 +196,10 @@ class FlagsTest {
         exposeSetup(pinned, on = false); Flags.expose(layout)
         assertEquals(emptyList<Any>(), seen)
     }
+
+    @Test fun `next shows what the next cold start will use`() {
+        val st = FakeStore(); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 12)))
+        assertEquals(20, Flags[picks]); assertEquals(12, Flags.next(picks))
+    }
 }

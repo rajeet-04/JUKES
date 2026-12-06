@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Registers [Flags.onPostHogFlags] with the SDK. Call once after PostHog is set up. */
-fun listenForPostHogFlags() {
+fun listenForPostHogFlags(context: android.content.Context) {
     PostHog.onFeatureFlags { loaded: PostHogFeatureFlagsLoaded ->
         runCatching {
             val keys = Cfg.all.map { (it.remote as? Remote.Field)?.flag ?: (it.remote as Remote.Variant).flag }.toSet() + Flags.SENTINEL
@@ -18,6 +18,7 @@ fun listenForPostHogFlags() {
                 if (key !in loaded.variants) null
                 else PostHog.getFeatureFlagResult(key, false)?.let { FlagResult(it.variant, it.payload?.let(::toJsonElement)) }
             }))
+            RemoteConfig.prefetch(context)
         }
     }
 }

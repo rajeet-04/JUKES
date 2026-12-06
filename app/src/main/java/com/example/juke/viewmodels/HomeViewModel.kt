@@ -122,6 +122,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var trending: List<com.example.juke.home.FeedSong> = emptyList()
     private var tail: List<HomeSection> = emptyList()
     private var pager: FeedPager? = null
+    /** Chosen once per process; pull-to-refresh re-reads its cache. */
+    private var layout: com.example.juke.home.layout.HomeLayout = com.example.juke.home.layout.DEFAULT_LAYOUT
 
     // Mood mode: its own pager and sections; the "For you" feed above stays intact underneath.
     private var mood: com.example.juke.home.YtmMoods.Mood? = null
@@ -153,6 +155,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun fetchData(force: Boolean) {
+        layout = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.juke.config.RemoteConfig.appliedLayout(getApplication(), refresh = force).layout
+        }
         val recentlyPlayed = trackDao.getRecentlyPlayed(10).map { it.toTrack() }
         val mostPlayed = trackDao.getMostPlayed(40).map { it.toTrack() }
         val favorites = trackDao.getFavourites().map { it.toTrack() }
@@ -192,7 +197,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(sections = moodSections, slots = emptyMap()) }
             return
         }
-        val head = HomeHead.place(HomeParts(page1, local.speedDial, local.forgotten, local.rotation, releases, trending))
+        val head = HomeHead.place(HomeParts(page1, local.speedDial, local.forgotten, local.rotation, releases, trending), layout)
         val slots = head.mapIndexed { i, p -> p.section.id to Slot(p.slotId, p.source, i) } +
             tail.mapIndexed { i, s -> s.id to Slot("tail_$i", "radio_tail", head.size + i) }
         _uiState.update { it.copy(sections = head.map { p -> p.section } + tail, slots = slots.toMap()) }

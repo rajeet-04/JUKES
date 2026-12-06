@@ -135,7 +135,7 @@ class AnalyticsManager private constructor(context: Context) {
                 config.getAnonymousId = { default -> runCatching { UUID.fromString(installId(context)) }.getOrDefault(default) }
                 config.personProfiles = PersonProfiles.ALWAYS
                 PostHogAndroid.setup(context, config)
-                com.example.juke.config.listenForPostHogFlags()
+                com.example.juke.config.listenForPostHogFlags(context)
                 isPostHogInitialized = true
             }
         }

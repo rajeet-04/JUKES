@@ -85,3 +85,37 @@ class RemoteConfigTest {
         assertEquals(listOf("home-x.etag", "home-x.json"), File(tmp.root, "ui").list()!!.sorted())
     }
 }
+
+class ChooseLayoutTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val now = Instant.parse("2026-12-06T12:00:00Z")
+    private val doc = """{"v":1,"id":"rf","screen":"home","sections":[{"id":"only","type":"auto","source":"radio_page:0"}]}"""
+    private fun cache(text: String? = doc) = LayoutCache(File(tmp.root, "ui")).also { c -> text?.let { c.write("rf", it, "\"e1\"") } }
+    private fun choose(variant: String = "rf", on: Boolean = true, cache: LayoutCache = cache()) = chooseLayout(variant, on, cache, 36, now)
+
+    @Test fun `a cached layout is applied`() {
+        val a = choose()
+        assertEquals("rf", a.layoutId); assertEquals("rf", a.variant); assertEquals("\"e1\"", a.etag)
+        assertEquals(listOf("only"), a.layout.sections.map { it.id })
+    }
+
+    @Test fun `the default variant is the compiled default`() {
+        val a = choose("default")
+        assertEquals("default", a.layoutId); assertEquals(8, a.layout.sections.size)
+    }
+
+    @Test fun `analytics off is the compiled default even with a cache`() {
+        val a = choose(on = false)
+        assertEquals("default", a.layoutId); assertEquals("rf", a.variant)
+    }
+
+    @Test fun `no cache falls back and remembers the variant`() {
+        val a = choose(cache = cache(null))
+        assertEquals("default", a.layoutId); assertEquals("rf", a.variant)
+    }
+
+    @Test fun `an unusable cache falls back and reports why`() {
+        val a = choose(cache = cache("""{"sections":[]}"""))
+        assertEquals("default", a.layoutId); assertEquals("layout_invalid", a.issues.last().kind)
+    }
+}

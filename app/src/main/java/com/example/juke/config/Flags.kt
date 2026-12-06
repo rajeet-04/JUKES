@@ -100,10 +100,13 @@ object Flags {
 
     fun source(flag: Flag<*>): Source = pick(flag).second
 
-    private fun pick(flag: Flag<*>): Pair<Any, Source> = resolved.getOrPut(flag.key) { resolve(flag) }
+    private fun pick(flag: Flag<*>): Pair<Any, Source> = resolved.getOrPut(flag.key) { resolve(flag, frozen) }
 
-    private fun resolve(flag: Flag<*>): Pair<Any, Source> {
-        val c = frozen
+    /** What [get] will return after the next cold start, given everything stored so far (used to prefetch for it). */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> next(flag: Flag<T>): T = resolve(flag, latest).first as T
+
+    private fun resolve(flag: Flag<*>, c: StoredConfig): Pair<Any, Source> {
         c.overrides[flag.key]?.let { flag.parse(it) }?.let { return it to Source.OVERRIDE }
         if (!analyticsOn) return flag.default to Source.DEFAULT
         val raw = rawFor(flag.remote, c.answer)
