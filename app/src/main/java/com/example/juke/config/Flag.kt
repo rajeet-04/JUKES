@@ -2,6 +2,7 @@ package com.example.juke.config
 
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -51,4 +52,10 @@ class StringFlag(key: String, default: String, val pattern: Regex, expires: Loca
     Flag<String>(key, default, expires, remote, experiment) {
     override fun parse(raw: JsonElement): String? =
         (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { pattern.matches(it) }
+}
+
+/** A JSON object setting (e.g. logging rules); the default is the empty object. Contents are validated by whoever reads it. */
+class JsonFlag(key: String, expires: LocalDate, remote: Remote? = null) :
+    Flag<JsonObject>(key, JsonObject(emptyMap()), expires, remote, false) {
+    override fun parse(raw: JsonElement): JsonObject? = raw as? JsonObject
 }

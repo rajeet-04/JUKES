@@ -50,4 +50,12 @@ class FlagTest {
         assertEquals(Remote.Field("cfg-feed", "page_size"), int.remote)
         assertEquals(Remote.Variant("home-layout"), str.remote)
     }
+
+    @Test fun `json takes objects only`() {
+        val j = JsonFlag("log.rules", exp)
+        assertEquals(kotlinx.serialization.json.JsonObject(emptyMap()), j.default)
+        assertEquals(kotlinx.serialization.json.buildJsonObject { put("a", JsonPrimitive(1)) }, j.parse(kotlinx.serialization.json.buildJsonObject { put("a", JsonPrimitive(1)) }))
+        assertNull(j.parse(JsonPrimitive("x")))
+        assertNull(j.parse(JsonNull))
+    }
 }

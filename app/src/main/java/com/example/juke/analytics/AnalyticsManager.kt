@@ -11,6 +11,8 @@ import android.util.Log
 import androidx.core.content.edit
 import kotlinx.coroutines.launch
 import com.example.juke.BuildConfig
+import com.example.juke.config.Cfg
+import com.example.juke.config.Flags
 import com.posthog.PersonProfiles
 import com.posthog.PostHog
 import com.posthog.android.PostHogAndroid
@@ -384,9 +386,33 @@ class AnalyticsManager private constructor(context: Context) {
 
     fun track(eventName: String, properties: Map<String, Any> = emptyMap()) = trackEvent(eventName, properties)
 
+    private val logCounter = object : LogGate.Counter {
+        override var day: String
+            get() = prefs.getString("log_day", "") ?: ""
+            set(v) = prefs.edit { putString("log_day", v) }
+        override var count: Int
+            get() = prefs.getInt("log_count", 0)
+            set(v) = prefs.edit { putInt("log_count", v) }
+        override var capSent: Boolean
+            get() = prefs.getBoolean("log_cap_sent", false)
+            set(v) = prefs.edit { putBoolean("log_cap_sent", v) }
+    }
+
+    /** Logging rules from config (frozen per process); the daily counter lives in prefs. */
+    private fun logGate() = LogGate(
+        Flags[Cfg.logRules], Flags[Cfg.logDailyCap], Flags[Cfg.logDebug], userId, logCounter,
+        today = { java.time.LocalDate.now().toString() },
+    )
+
+    /** For Power Tools: is this device in the 24 h full-logging window. */
+    fun debugLoggingActive(): Boolean = logGate().debugActive
+
     private fun trackEvent(eventName: String, properties: Map<String, Any>) {
         try {
-            PostHog.capture(event = eventName, properties = properties, timestamp = Date())
+            val v = logGate().check(eventName, properties)
+            if (v.capHit) PostHog.capture(event = "log_cap_hit", properties = mapOf("cap" to Flags[Cfg.logDailyCap]), timestamp = Date())
+            if (!v.send) return
+            PostHog.capture(event = eventName, properties = v.props, timestamp = Date())
         } catch (e: Exception) {
             Log.w(TAG, "Could not record $eventName", e)
         }

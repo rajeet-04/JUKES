@@ -25,6 +25,12 @@ object Cfg {
     val recsFamiliarityPct = IntFlag("recs.familiarity_pct", 0, 0..100, LocalDate.of(2027, 12, 31))
     /** Most songs by one artist in a row; 0 = no cap, as before. */
     val recsArtistCap = IntFlag("recs.artist_cap", 0, 0..16, LocalDate.of(2027, 12, 31))
+    /** Per device, per day; 2000 is a guess (current volume is unmeasured). */
+    val logDailyCap = IntFlag("log.daily_cap", 2000, 100..100000, LocalDate.of(2027, 12, 31))
+    /** `{event: {on, sample}}`, see [com.example.juke.analytics.LogGate]. Empty = log everything. */
+    val logRules = JsonFlag("log.rules", LocalDate.of(2027, 12, 31))
+    /** `{install_id, until}`: full logging for one device until a timestamp. */
+    val logDebug = JsonFlag("log.debug", LocalDate.of(2027, 12, 31))
     /** Which Home layout to render (Stage 2); the variant key of PostHog flag home-layout. */
     val homeLayout = StringFlag("home.layout", "default", Regex("^[a-z0-9_-]{1,40}$"), LocalDate.of(2027, 3, 6), Remote.Variant("home-layout"), experiment = true)
 
@@ -48,6 +54,9 @@ object Cfg {
         recsFavouritesMax,
         recsFamiliarityPct,
         recsArtistCap,
+        logDailyCap,
+        logRules,
+        logDebug,
         homeLayout,
     )
 }

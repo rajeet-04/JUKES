@@ -31,7 +31,7 @@ class CfgTest {
                 is IntFlag -> f.default in f.range
                 is DoubleFlag -> f.default in f.range
                 is StringFlag -> f.pattern.matches(f.default)
-                is BoolFlag -> true
+                is BoolFlag, is JsonFlag -> true
             }
             assertTrue(f.key, ok)
         }

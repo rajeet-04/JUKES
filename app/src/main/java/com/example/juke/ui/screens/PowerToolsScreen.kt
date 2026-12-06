@@ -258,7 +258,8 @@ private fun ExperimentRow(flag: com.example.juke.config.Flag<*>) {
     var text by remember { mutableStateOf(flags.overrideOf(flag)?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()) }
     var error by remember { mutableStateOf(false) }
     val expired = java.time.LocalDate.now() > flag.expires
-    val pending = flags.overrideOf(flag)
+    // Pending only until the next cold start applies it; overrideOf reads what is stored, not what is applied.
+    val pending = flags.overrideOf(flag)?.takeIf { flags.source(flag) != com.example.juke.config.Source.OVERRIDE }
     Column(Modifier.fillMaxWidth().clickable { open = !open }) {
         Text(flag.key, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text(
@@ -268,7 +269,7 @@ private fun ExperimentRow(flag: com.example.juke.config.Flag<*>) {
             color = if (expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    if (open) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    if (open && flag !is com.example.juke.config.JsonFlag) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         androidx.compose.material3.OutlinedTextField(
             value = text, onValueChange = { text = it; error = false }, singleLine = true, isError = error,
             label = { Text("Override (default ${flag.default})") }, modifier = Modifier.weight(1f)
@@ -279,6 +280,7 @@ private fun ExperimentRow(flag: com.example.juke.config.Flag<*>) {
                 is com.example.juke.config.DoubleFlag -> text.toDoubleOrNull()
                 is com.example.juke.config.BoolFlag -> text.toBooleanStrictOrNull()
                 is com.example.juke.config.StringFlag -> text
+                is com.example.juke.config.JsonFlag -> null
             }
             val raw = when (v) { is Boolean -> kotlinx.serialization.json.JsonPrimitive(v); is Number -> kotlinx.serialization.json.JsonPrimitive(v); is String -> kotlinx.serialization.json.JsonPrimitive(v); else -> null }
             if (raw != null && flag.parse(raw) != null) { flags.setOverride(flag, v); open = false } else error = true
