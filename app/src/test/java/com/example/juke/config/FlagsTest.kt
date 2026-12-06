@@ -178,4 +178,22 @@ class FlagsTest {
         run(st, answer(false, sentinel, lay("a"))); run(st)
         assertEquals("default", run(st, on = false))
     }
+
+    private val seen = mutableListOf<Pair<String, Map<String, Any>>>()
+    private fun exposeSetup(c: StoredConfig, on: Boolean = true) { seen.clear(); boot(c, on); Flags.capture = { n, p -> seen += n to p } }
+    private val pinned = StoredConfig(answer = answer(lay("a")), pins = mapOf("home.layout" to Pin(JsonPrimitive("a"), 1)))
+
+    @Test fun `expose reports the applied variant once`() {
+        exposeSetup(StoredConfig(answer = answer(lay("b")), pins = pinned.pins))
+        Flags.expose(layout); Flags.expose(layout)
+        assertEquals(listOf("\$feature_flag_called" to mapOf<String, Any>("\$feature_flag" to "home-layout", "\$feature_flag_response" to "a")), seen)
+    }
+
+    @Test fun `expose skips defaults, overrides, non-experiments and opted out`() {
+        exposeSetup(StoredConfig()); Flags.expose(layout)
+        exposeSetup(StoredConfig(overrides = mapOf("home.layout" to JsonPrimitive("x")))); Flags.expose(layout)
+        exposeSetup(StoredConfig(answer = answer(cfg("quick_picks", 12)))); Flags.expose(picks)
+        exposeSetup(pinned, on = false); Flags.expose(layout)
+        assertEquals(emptyList<Any>(), seen)
+    }
 }

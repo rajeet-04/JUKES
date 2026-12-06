@@ -26,6 +26,9 @@ object Flags {
     private var latest = StoredConfig()
     @Volatile private var analyticsOn = true
     private var registry: List<Flag<*>> = emptyList()
+    private val exposed = ConcurrentHashMap.newKeySet<String>()
+    /** Test hook; production sends straight to PostHog (this is not a trackEvent event, so no logging rules apply). */
+    internal var capture: (String, Map<String, Any>) -> Unit = { name, props -> com.posthog.PostHog.capture(name, properties = props) }
     private val resolved = ConcurrentHashMap<String, Pair<Any, Source>>()
 
     /** Every declared flag, for Power Tools, the expiry test and answer validation. */
@@ -40,6 +43,22 @@ object Flags {
         frozen = store.read() ?: StoredConfig()
         latest = frozen
         resolved.clear()
+        exposed.clear()
+    }
+
+    /**
+     * Call where the flag's effect becomes visible. Once per process per PostHog flag, for experiment flags whose value
+     * came from PostHog, reporting the variant that was applied (not PostHog's current answer).
+     */
+    fun expose(flag: Flag<*>) {
+        if (!analyticsOn || !flag.experiment || source(flag).let { it != Source.POSTHOG && it != Source.CACHE }) return
+        val name = flagName(flag.remote)
+        if (!exposed.add(name)) return
+        val response = when (flag.remote) {
+            is Remote.Variant -> get(flag).toString()
+            is Remote.Field -> frozen.answer?.flags?.get(name)?.variant ?: "true"
+        }
+        capture("\$feature_flag_called", mapOf("\$feature_flag" to name, "\$feature_flag_response" to response))
     }
 
     /** null clears. Applies on the next cold start. */
