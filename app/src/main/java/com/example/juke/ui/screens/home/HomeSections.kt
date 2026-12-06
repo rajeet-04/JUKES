@@ -81,21 +81,28 @@ fun HomeSectionView(
     onAlbumClick: (SpotifyAlbum) -> Unit,
     onSeeAll: () -> Unit,
     onOpenMix: (title: String, songs: List<FeedSong>) -> Unit = { _, _ -> },
+    /** Telemetry: [action] is what was tapped (play, play_all, see_all, album, open_mix), [itemIndex] the item within the section. */
+    onClick: (action: String, itemIndex: Int?) -> Unit = { _, _ -> },
 ) {
     val loadingId by musicViewModel.recLoading.collectAsStateWithLifecycle()
-    val play: (FeedSong) -> Unit = { musicViewModel.playRec(it) }
+    val songs = when (section) {
+        is HomeSection.QuickPicks -> section.songs; is HomeSection.SongRow -> section.songs
+        is HomeSection.HeroMix -> section.songs; is HomeSection.Ranked -> section.songs
+        else -> emptyList()
+    }
+    val play: (FeedSong) -> Unit = { onClick("play", songs.indexOf(it)); musicViewModel.playRec(it) }
     val feedMenu: FeedMenu = { song, open, close -> FeedSongMenu(open, close, song, musicViewModel) }
     when (section) {
         is HomeSection.QuickPicks -> {
-            SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { section.songs.firstOrNull()?.let(play) }
+            SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { onClick("play_all", null); section.songs.firstOrNull()?.let(musicViewModel::playRec) }
             QuickPicksPager(section.songs, loadingId, play, feedMenu)
         }
         is HomeSection.SpeedDial -> {
             SectionHeader(section.title)
-            SpeedDialGrid(section.tracks, musicViewModel)
+            SpeedDialGrid(section.tracks, musicViewModel) { onClick("play", it) }
         }
         is HomeSection.SongRow -> {
-            SectionHeader(section.title, action = "See all") { onOpenMix(section.title, section.songs) }
+            SectionHeader(section.title, action = "See all") { onClick("see_all", null); onOpenMix(section.title, section.songs) }
             ArrowRow {
                 items(section.songs, key = { it.videoId }) { song ->
                     CoverCard(
@@ -108,10 +115,10 @@ fun HomeSectionView(
             }
         }
         is HomeSection.LocalRow -> {
-            SectionHeader(section.title, action = if (section.seeAll) "See all" else null, onAction = onSeeAll)
+            SectionHeader(section.title, action = if (section.seeAll) "See all" else null) { onClick("see_all", null); onSeeAll() }
             ArrowRow {
                 itemsIndexed(section.tracks, key = { _, t -> t.uuid }) { index, track ->
-                    val start = { musicViewModel.setQueue(section.tracks, index, jamSingle = true) }
+                    val start = { onClick("play", index); musicViewModel.setQueue(section.tracks, index, jamSingle = true) }
                     CoverCard(
                         title = track.title, subtitle = track.artist, imageUrl = track.thumbnailUri,
                         description = "${track.title} by ${track.artist}",
@@ -127,7 +134,7 @@ fun HomeSectionView(
                 items(section.albums, key = { it.id.orEmpty() }) { album ->
                     ReleaseCard(
                         album = album,
-                        onClick = { onAlbumClick(album) },
+                        onClick = { onClick("album", section.albums.indexOf(album)); onAlbumClick(album) },
                         actions = listOf(
                             MenuAction("Open album") { onAlbumClick(album) },
                             MenuAction("Play") { musicViewModel.playAlbum(album, shuffle = false) },
@@ -138,11 +145,11 @@ fun HomeSectionView(
             }
         }
         is HomeSection.HeroMix -> {
-            SectionHeader(section.title, action = "See all") { onOpenMix(section.subtitle, section.songs) }
-            HeroMixCard(section, loadingId, play, feedMenu, onOpen = { onOpenMix(section.subtitle, section.songs) })
+            SectionHeader(section.title, action = "See all") { onClick("see_all", null); onOpenMix(section.subtitle, section.songs) }
+            HeroMixCard(section, loadingId, play, feedMenu, onOpen = { onClick("open_mix", null); onOpenMix(section.subtitle, section.songs) })
         }
         is HomeSection.Ranked -> {
-            SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { section.songs.firstOrNull()?.let(play) }
+            SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { onClick("play_all", null); section.songs.firstOrNull()?.let(musicViewModel::playRec) }
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
     }
@@ -262,7 +269,7 @@ internal fun SongLine(song: FeedSong, loading: Boolean, leading: String?, menu: 
 
 /** Speed dial: the nine songs played most, as square tiles on one glass panel. */
 @Composable
-private fun SpeedDialGrid(tracks: List<Track>, musicViewModel: MusicViewModel) {
+private fun SpeedDialGrid(tracks: List<Track>, musicViewModel: MusicViewModel, onTile: (Int) -> Unit) {
     Column(
         Modifier
             .padding(horizontal = 16.dp)
@@ -275,7 +282,7 @@ private fun SpeedDialGrid(tracks: List<Track>, musicViewModel: MusicViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 chunk.forEachIndexed { col, track ->
                     val index = row * 3 + col
-                    val start = { musicViewModel.setQueue(tracks, index, jamSingle = true) }
+                    val start = { onTile(index); musicViewModel.setQueue(tracks, index, jamSingle = true) }
                     DialTile(track, Modifier.weight(1f), { open, close -> ActionMenu(open, close, libraryTrackActions(track, musicViewModel, start)) }, start)
                 }
                 repeat(3 - chunk.size) { Box(Modifier.weight(1f)) }

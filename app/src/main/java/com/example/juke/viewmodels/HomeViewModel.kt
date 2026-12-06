@@ -161,6 +161,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             com.example.juke.config.RemoteConfig.appliedLayout(getApplication(), refresh = force)
         }
         layout = applied.layout
+        com.example.juke.home.layout.HomeTelemetry.report(applied)
         _uiState.update { it.copy(applied = applied) }
         val recentlyPlayed = trackDao.getRecentlyPlayed(10).map { it.toTrack() }
         val mostPlayed = trackDao.getMostPlayed(40).map { it.toTrack() }

@@ -39,6 +39,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import com.example.juke.home.layout.HomeTelemetry
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -194,6 +198,24 @@ private fun HomeFeed(
             com.example.juke.config.RemoteConfig.layoutRendered()
         }
     }
+    // Section impressions: a section counts once it is at least half visible; each is reported once per process
+    val latestState by rememberUpdatedState(state)
+    val latestShown by rememberUpdatedState(shown)
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            info.visibleItemsInfo.filter { item ->
+                val visible = minOf(item.offset + item.size, info.viewportEndOffset) - maxOf(item.offset, info.viewportStartOffset)
+                item.size > 0 && visible * 2 >= item.size
+            }.mapNotNull { it.key as? String }
+        }.distinctUntilChanged().collect { keys ->
+            val applied = latestState.applied ?: return@collect
+            keys.forEach { id ->
+                val section = latestShown.firstOrNull { it.id == id } ?: return@forEach
+                latestState.slots[id]?.let { HomeTelemetry.impression(section, it, applied) }
+            }
+        }
+    }
     val nearEnd by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -237,7 +259,11 @@ private fun HomeFeed(
 
         items(shown, key = { it.id }, contentType = { it::class.simpleName }) { section ->
             Column(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = spring(dampingRatio = 0.85f, stiffness = 300f))) {
-                HomeSectionView(section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix)
+                HomeSectionView(section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix) { action, index ->
+                    val applied = state.applied
+                    val slot = state.slots[section.id]
+                    if (applied != null && slot != null) HomeTelemetry.click(section, slot, applied, action, index)
+                }
                 Spacer(Modifier.height(28.dp))
             }
         }

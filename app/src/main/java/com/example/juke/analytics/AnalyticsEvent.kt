@@ -25,6 +25,9 @@ object EventType {
     const val QUEUE_ADDED = "queue_added"
     const val QUEUE_REMOVED = "queue_removed"
     const val SLEEP_TIMER_STARTED = "sleep_timer_started"
+    const val SECTION_IMPRESSION = "section_impression"
+    const val SECTION_CLICK = "section_click"
+    const val UI_ERROR = "ui_error"
 }
 
 // Properties
@@ -63,6 +66,16 @@ object EventProperty {
     const val ATTEMPT = "attempt"
     const val FAVORITE = "favorite"
     const val APP_VERSION = "app_version"
+    const val SECTION_ID = "section_id"
+    const val POSITION = "position"
+    const val LAYOUT_ID = "layout_id"
+    const val VARIANT = "variant"
+    const val SHAPE = "shape"
+    const val ITEMS = "items"
+    const val ITEM_INDEX = "item_index"
+    const val ACTION = "action"
+    const val KIND = "kind"
+    const val DETAIL = "detail"
     const val FIRST_INSTALL_TIME = "first_install_time"
     
     // Device properties

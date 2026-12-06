@@ -111,7 +111,10 @@ object RemoteConfig {
         val ids = setOf(Flags.next(Cfg.homeLayout), Flags[Cfg.homeLayout]) - "default"
         val cache = cache(context)
         scope.launch {
-            for (id in ids) fetch(com.example.juke.network.ApiClient.httpClient, com.example.juke.account.Account.BASE, cache, id, com.example.juke.BuildConfig.VERSION_CODE, Instant.now())
+            for (id in ids) {
+                val out = fetch(com.example.juke.network.ApiClient.httpClient, com.example.juke.account.Account.BASE, cache, id, com.example.juke.BuildConfig.VERSION_CODE, Instant.now())
+                if (out is FetchOutcome.Failed) com.example.juke.home.layout.HomeTelemetry.uiError(out.kind, null, id, null, out.detail)
+            }
         }
     }
 
