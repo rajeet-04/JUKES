@@ -19,7 +19,7 @@ fun interface NodeRenderer {
  */
 class RendererRegistry(private val renderers: Map<String, NodeRenderer>, private val onError: (UiNode, Throwable) -> Unit = { _, _ -> }) {
     fun resolve(node: UiNode): (@Composable () -> Unit)? {
-        val r = renderers[node.type] ?: return null
+        val r = renderers[node.type] ?: run { onError(node, IllegalStateException("no renderer for ${node.type}")); return null }
         return try { r.prepare(node) } catch (e: Exception) { onError(node, e); null }
     }
 

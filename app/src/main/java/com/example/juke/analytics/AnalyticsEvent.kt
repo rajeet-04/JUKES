@@ -76,6 +76,8 @@ object EventProperty {
     const val ACTION = "action"
     const val KIND = "kind"
     const val DETAIL = "detail"
+    const val NODE_TYPE = "node_type"
+    const val REASON = "reason"
     const val FIRST_INSTALL_TIME = "first_install_time"
     
     // Device properties

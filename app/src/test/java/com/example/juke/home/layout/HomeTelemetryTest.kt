@@ -63,4 +63,23 @@ class HomeTelemetryTest {
         HomeTelemetry.uiError("unknown_action", null, "rf", null, "warp", dedupe = "warp")
         assertEquals(listOf("teleport", "warp"), sent.map { it.second["detail"] })
     }
+
+    @Test fun `a dropped node is reported once per layout, kind and node with its type and reason`() {
+        HomeTelemetry.nodeError("style", "chip", "card", "card/c", "rf", "\"e\"", "chip only inside a shelf")
+        HomeTelemetry.nodeError("style", "chip", "card", "card/c", "rf", "\"e\"", "chip only inside a shelf")
+        HomeTelemetry.nodeError("style", "chip", "card", "card/c", "other", null, "chip only inside a shelf")
+        HomeTelemetry.nodeError("bad_section", "chip", "card", "card/c", "rf", null, "data.label required")
+        assertEquals(3, sent.size)
+        assertEquals(mapOf<String, Any>("kind" to "style", "layout_id" to "rf", "node_type" to "chip", "reason" to "chip only inside a shelf", "section_id" to "card", "etag" to "\"e\""), sent[0].second)
+    }
+
+    @Test fun `report sends decoder drops as node errors`() {
+        val p = HomeLayoutParser.parse(
+            """{"v":2,"id":"t","screen":"home","sections":[{"type":"column","id":"card","min_app":36,"children":[{"type":"text","id":"t","data":{"text":"hi"}},{"type":"chip","id":"c","data":{"label":"x"}}]}]}""",
+            36, java.time.Instant.EPOCH,
+        )
+        HomeTelemetry.report(AppliedLayout("rf", "rf", p.layout!!, null, p.issues))
+        assertEquals(listOf("style"), sent.map { it.second["kind"] })
+        assertEquals(listOf("chip" to "card"), sent.map { it.second["node_type"] to it.second["section_id"] })
+    }
 }

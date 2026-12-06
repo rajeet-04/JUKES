@@ -102,6 +102,8 @@ fun HomeSectionView(
     router: ActionRouter? = null,
     /** A banner carried an action this app cannot parse; the argument is its verb. */
     onUnknownAction: (verb: String) -> Unit = {},
+    /** A node of a server card could not be drawn (a guard: the decoder should have dropped it). */
+    onRenderError: (node: com.example.juke.home.layout.UiNode, error: Throwable) -> Unit = { _, _ -> },
 ) {
     val loadingId by musicViewModel.recLoading.collectAsStateWithLifecycle()
     val songs = when (section) {
@@ -171,7 +173,7 @@ fun HomeSectionView(
             SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { onClick("play_all", null); section.songs.firstOrNull()?.let(musicViewModel::playRec) }
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
-        is HomeSection.RemoteCard -> remember { RendererRegistry.default { n, e -> Log.w("RemoteCard", "dropped ${n.type} ${n.id}", e) } }.let { reg ->
+        is HomeSection.RemoteCard -> remember { RendererRegistry.default { n, e -> Log.w("RemoteCard", "dropped ${n.type} ${n.id}", e); onRenderError(n, e) } }.let { reg ->
             val run = router?.let { r -> { a: com.example.juke.home.layout.Action -> onClick("remote", null); r.dispatch(a, Origin.CARD); Unit } } ?: {}
             androidx.compose.runtime.CompositionLocalProvider(LocalCardActions provides run) { reg.Card(section.tree) }
         }

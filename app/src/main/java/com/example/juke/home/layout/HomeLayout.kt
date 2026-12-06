@@ -32,7 +32,7 @@ data class BannerData(val title: String, val body: String? = null, val image: St
 data class HomeLayout(val id: String, val sections: List<LayoutSection>)
 
 /** Something the client reports as `ui_error` (kind: unknown_type, bad_section, layout_invalid). */
-data class LayoutIssue(val kind: String, val sectionId: String?, val detail: String)
+data class LayoutIssue(val kind: String, val sectionId: String?, val detail: String, val nodeType: String? = null, val path: String? = null)
 
 /** [layout] is null when the whole document is rejected (then [issues] says why). */
 class ParsedLayout(val layout: HomeLayout?, val issues: List<LayoutIssue>)
@@ -89,7 +89,7 @@ object HomeLayoutParser {
             var node: UiNode? = null
             if (static && !banner) {
                 node = nodes.decode(s)
-                if (node == null) { issues += LayoutIssue("bad_section", id, nodes.why); continue }
+                if (node == null) continue // the decoder's drops say why (below)
             }
             val params = s["params"] as? JsonObject
             out += LayoutSection(
@@ -99,6 +99,7 @@ object HomeLayoutParser {
                 action = str(s["action"]), node = node,
             )
         }
+        nodes.drops.forEach { issues += LayoutIssue(it.kind, it.path.substringBefore('/').ifEmpty { null }, it.reason, it.type ?: "unknown", it.path) }
         if (nodes.overflow) return reject("more than ${UiNodeDecoder.MAX_NODES} nodes")
         if (out.isEmpty()) return reject("no section survives")
         return ParsedLayout(HomeLayout(str(doc["id"]).orEmpty(), out), issues)

@@ -17,6 +17,12 @@ class RendererRegistryTest {
         assertNull(r.resolve(leaf("spun_card")))
     }
 
+    @Test fun `a skipped node type is reported like a failure`() {
+        val failed = mutableListOf<String>()
+        RendererRegistry(emptyMap(), onError = { n, _ -> failed += n.type }).resolve(leaf("spun_card"))
+        assertEquals(listOf("spun_card"), failed)
+    }
+
     @Test fun `a renderer that throws drops only its own node and reports it`() {
         val failed = mutableListOf<String>()
         val r = RendererRegistry(mapOf("text" to NodeRenderer { n -> if (n.id == "bad") error("boom") else ({}) }), onError = { n, _ -> failed += n.id })

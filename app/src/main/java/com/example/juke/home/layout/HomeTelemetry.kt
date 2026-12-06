@@ -42,9 +42,24 @@ object HomeTelemetry {
         })
     }
 
+    /**
+     * A node of a section's tree that was dropped, by the decoder or at draw time. Once per process per (layout, kind, node path);
+     * carries the node type and the reason. [path] is the node's ids joined by "/".
+     */
+    fun nodeError(kind: String, nodeType: String, sectionId: String?, path: String, layoutId: String, etag: String?, reason: String) {
+        if (!errored.add("$layoutId/$kind/$path")) return
+        emit(EventType.UI_ERROR, buildMap {
+            put(EventProperty.KIND, kind); put(EventProperty.LAYOUT_ID, layoutId); put(EventProperty.NODE_TYPE, nodeType)
+            put(EventProperty.REASON, reason.take(100))
+            sectionId?.let { put(EventProperty.SECTION_ID, it) }; etag?.let { put("etag", it) }
+        })
+    }
+
     /** What the parser and the crash guard found about the layout that was chosen. */
-    fun report(applied: AppliedLayout) =
-        applied.issues.forEach { uiError(it.kind, it.sectionId, applied.variant, applied.etag, it.detail) }
+    fun report(applied: AppliedLayout) = applied.issues.forEach {
+        if (it.nodeType != null) nodeError(it.kind, it.nodeType, it.sectionId, it.path.orEmpty(), applied.variant, applied.etag, it.detail)
+        else uiError(it.kind, it.sectionId, applied.variant, applied.etag, it.detail)
+    }
 
     private fun props(section: HomeSection, slot: Slot, applied: AppliedLayout): Map<String, Any> = mapOf(
         EventProperty.SECTION_ID to slot.id, EventProperty.SOURCE to slot.source, EventProperty.SHAPE to shape(section),

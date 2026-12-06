@@ -292,6 +292,9 @@ private fun HomeFeed(
                         if (applied != null && slot != null) HomeTelemetry.click(section, slot, applied, action, index)
                     },
                     router = router,
+                    onRenderError = { n, e ->
+                        state.applied?.let { HomeTelemetry.nodeError("style", n.type, section.id, "${section.id}/${n.id}", it.layoutId, it.etag, e.message.orEmpty()) }
+                    },
                     onUnknownAction = { verb ->
                         state.applied?.let { HomeTelemetry.uiError("unknown_action", null, it.layoutId, it.etag, verb, dedupe = verb) }
                     },

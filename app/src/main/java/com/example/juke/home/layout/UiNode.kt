@@ -9,6 +9,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
+/** A node the decoder dropped: [kind] for `ui_error`, the node [type] (null if it had none), its [path] of ids and the [reason]. */
+data class NodeDrop(val kind: String, val type: String?, val path: String, val reason: String)
+
 /** A validated node of the Stage 4 tree (design section 3.6). Composables only ever see these: no parsing, no `!!`. */
 sealed interface UiNode {
     val type: String
@@ -40,6 +43,9 @@ sealed interface UiNode {
  */
 class UiNodeDecoder(private val app: Int, private val now: Instant) {
     var why: String = ""; private set
+    /** Every node dropped for being invalid or breaking a rule (not the ones outside their window), for `ui_error`. */
+    val drops = mutableListOf<NodeDrop>()
+    private var lastType: String? = null
     val surviving = mutableListOf<String>()
     val imageOmitted = mutableListOf<String>()
     val styleDropped = mutableListOf<String>()
@@ -57,7 +63,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val n = node(el, "", 1, true, null) ?: return null
         val why = CardRules.problem(n) ?: return n
         rollback(m)
-        return bad("${n.id}: $why")
+        return bad("${n.id}: $why", n.type)
     }
 
     private fun mark() = intArrayOf(surviving.size, imageOmitted.size, styleDropped.size, noAction.size, count)
@@ -75,7 +81,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val seen = HashSet<String>()
         for (s in raw.take(HomeLayoutParser.MAX_SECTIONS)) {
             val id = ((s as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
-            if (id != null && id in seen) { why = "duplicate id"; continue }
+            if (id != null && id in seen) { bad("$id: duplicate id", null); continue }
             top(s)
             if (id != null && ID.matches(id)) seen += id
         }
@@ -87,7 +93,9 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val o = el as? JsonObject ?: return bad("not an object")
         val id = str(o["id"])?.takeIf(ID::matches) ?: return bad("bad id")
         val path = if (parent.isEmpty()) id else "$parent/$id"
+        lastType = null
         val type = str(o["type"]) ?: return bad("$path: bad type")
+        lastType = type
         val v1 = top && type in V1_BOUND
         if (!v1 && type !in NEW_TYPES) return bad("$path: unknown type $type")
         val minApp = o["min_app"]?.let { int(it) ?: return bad("$path: bad min_app") }
@@ -144,19 +152,30 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val out = ArrayList<UiNode>()
         for (c in kids.take(MAX_CHILDREN)) {
             val cid = ((c as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
-            if (cid != null && cid in seen) { why = "$path/$cid: duplicate id"; continue }
+            if (cid != null && cid in seen) { bad("$path/$cid: duplicate id", null); continue }
             val before = mark()
             val child = node(c, path, depth + 1, false, type)
             if (child != null && type == "shelf" && out.isNotEmpty() && child.type != out[0].type) { // a shelf holds one kind of child
-                rollback(before); why = "$path/${child.id}: shelf children must all be ${out[0].type}"
+                rollback(before); bad("$path/${child.id}: shelf children must all be ${out[0].type}", child.type)
             } else child?.let(out::add)
             if (cid != null && ID.matches(cid)) seen += cid
         }
-        if (type == "shelf" && out.size < 2) { rollback(own); return bad("$path: shelf has fewer than 2 children") }
+        if (type == "shelf" && out.size < 2) { rollback(own); return bad("$path: shelf has fewer than 2 children", type) }
         return UiNode.Container(type, id, style, action, source, title, params, out)
     }
 
-    private fun bad(m: String): UiNode? { why = m; return null }
+    /** [m] is `<path>: <reason>`; the kind says what to report: unknown_type, style (a rule of the visual spec) or bad_section (an invalid field). */
+    private fun bad(m: String, type: String? = lastType): UiNode? {
+        why = m
+        val reason = m.substringAfter(": ", m)
+        val kind = when {
+            reason.startsWith("unknown type") -> "unknown_type"
+            STYLE_REASONS.any { reason.contains(it) } -> "style"
+            else -> "bad_section"
+        }
+        drops += NodeDrop(kind, type, m.substringBefore(": ", ""), reason)
+        return null
+    }
 
     /** Known keys with a known token only; the rest is ignored and the renderer's default applies. */
     private fun styleOf(o: JsonObject): Map<String, String> =
@@ -201,6 +220,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val CHROME = setOf("chips", "spun_card")
         private val NEW_TYPES = TYPES + CHROME + "banner"
         private val V1_BOUND = HomeLayoutParser.TYPES - "banner"
+        private val STYLE_REASONS = listOf("only inside", "deeper than", "hero needs", "shelf has fewer", "shelf children", "no text", "pill button", "more than 2 images", "more than 12 children", "more than 20 children", "surface below")
         private val SHELF_ONLY = setOf("wide_card", "chip")
         private val ITEM_TYPES = setOf("tile", "wide_card", "hero", "chip", "text_block")
         /** Required string in `data` per type. */
