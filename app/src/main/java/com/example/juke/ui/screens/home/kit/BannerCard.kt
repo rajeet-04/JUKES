@@ -45,7 +45,7 @@ internal fun BannerCard(section: HomeSection.Banner, onClick: (() -> Unit)?, lev
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             section.image?.let {
-                Box(Modifier.size(112.dp).clip(RoundedCornerShape(16.dp))) { ArtImage(it, Modifier.fillMaxSize()) }
+                Box(Modifier.size(112.dp).clip(RoundedCornerShape(ArtCorner))) { ArtImage(it, Modifier.fillMaxSize()) }
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {

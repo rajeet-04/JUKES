@@ -17,7 +17,7 @@ import com.example.juke.home.layout.parseAction
 
 /**
  * `text_block`: an optional title over a body. `plain` (default) sits on the ambient field at the SectionHeader inset;
- * `glass` is inside BannerCard's chain. Title 2 lines in `title.lg` (or `display` when it is the whole card), body 6 lines.
+ * `glass` is inside BannerCard's chain. Title 2 lines in `title.lg` (`title.md` on glass, as BannerCard), body 6 lines.
  */
 internal object TextBlock {
     val renderer = NodeRenderer { n ->
@@ -28,7 +28,7 @@ internal object TextBlock {
         val action = n.action?.let(::parseAction)
         val inner: @Composable () -> Unit = {
             Column(Modifier.padding(if (glass != null) 16.dp else 0.dp)) {
-                if (title != null) Text(title, Modifier.semantics { heading() }, style = Tok.textStyle(n.style["text"], "title.lg"), color = Tok.color(null, "on_surface"), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (title != null) Text(title, Modifier.semantics { heading() }, style = Tok.textStyle(n.style["text"], if (glass != null) "title.md" else "title.lg"), color = Tok.color(null, "on_surface"), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(body, style = Tok.textStyle(null, "body"), color = Tok.color(null, "muted"), maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
         }

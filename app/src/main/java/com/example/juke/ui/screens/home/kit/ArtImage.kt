@@ -28,6 +28,9 @@ internal fun LoadingVeil() {
     }
 }
 
+/** The corner of art inside a card (BannerCard, HeroMixCard, the `art` image token). */
+internal val ArtCorner = 16.dp
+
 @Composable
 internal fun ArtImage(url: String?, modifier: Modifier, onFailed: () -> Unit = {}) {
     var failed by remember(url) { mutableStateOf(false) }

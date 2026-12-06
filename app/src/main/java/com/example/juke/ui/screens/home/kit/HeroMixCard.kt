@@ -41,7 +41,7 @@ internal fun HeroMixCard(section: HomeSection.HeroMix, loadingId: String?, play:
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(112.dp).clip(RoundedCornerShape(16.dp))) {
+                Box(Modifier.size(112.dp).clip(RoundedCornerShape(ArtCorner))) {
                     Column {
                         songs.take(4).chunked(2).forEach { pair ->
                             Row { pair.forEach { ArtImage(it.art, Modifier.size(56.dp)) } }

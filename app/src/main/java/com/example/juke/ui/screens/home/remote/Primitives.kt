@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,6 +32,7 @@ import com.example.juke.home.layout.RendererRegistry
 import com.example.juke.home.layout.UiNode
 import com.example.juke.home.layout.parseAction
 import com.example.juke.ui.components.GlassPillButton
+import com.example.juke.ui.screens.home.kit.ArtCorner
 import com.example.juke.ui.screens.home.kit.ArtImage
 
 /** `box`/`row`/`column`/`text`/`image`/`spacer`/`button` (visual spec 2.2). Fallible work (token and action parsing) is in `prepare`. */
@@ -52,7 +54,7 @@ internal object Primitives {
             val kids: @Composable () -> Unit = { n.children.forEach { c -> key(c.id) { reg().Node(c) } } }
             val inner: @Composable () -> Unit = {
                 when (n.type) {
-                    "row" -> Row(Modifier.padding(pad), Arrangement.spacedBy(gap), if (align == "end") Alignment.Bottom else if (align == "center") Alignment.CenterVertically else Alignment.Top) { kids() }
+                    "row" -> Row(Modifier.padding(pad), Arrangement.spacedBy(gap), when (align) { "start" -> Alignment.Top; "end" -> Alignment.Bottom; else -> Alignment.CenterVertically }) { kids() }
                     "box" -> Box(Modifier.padding(pad), contentAlignment = when (align) { "center" -> Alignment.TopCenter; "end" -> Alignment.TopEnd; else -> Alignment.TopStart }) { kids() }
                     else -> Column(Modifier.padding(pad), Arrangement.spacedBy(gap), Tok.align(align)) { kids() }
                 }
@@ -85,7 +87,7 @@ internal object Primitives {
         val url = d["url"] ?: return null
         val size = n.style["size"] ?: "art"
         val alt = d["alt"]
-        val corner = if (n.style["corner"] == "none") RoundedCornerShape(0.dp) else RoundedCornerShape(if (size == "thumb") 8.dp else 16.dp)
+        val corner = if (n.style["corner"] == "none") RoundedCornerShape(0.dp) else RoundedCornerShape(if (size == "thumb") 8.dp else ArtCorner)
         val box = when (size) {
             "thumb" -> Modifier.size(48.dp); "cover" -> Modifier.size(148.dp)
             "fill" -> Modifier.fillMaxWidth().aspectRatio(1f); else -> Modifier.size(112.dp)
@@ -111,7 +113,8 @@ internal object Primitives {
         val draw: @Composable () -> Unit = {
             val run = LocalCardActions.current
             if (text) {
-                TextButton({ run(action) }, Modifier.heightIn(min = 48.dp)) {
+                // No start padding, so the label lines up with the title and body above it.
+                TextButton({ run(action) }, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(start = 0.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)) {
                     Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else GlassPillButton(label, { run(action) })
