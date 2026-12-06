@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,7 +23,8 @@ import com.example.juke.utils.rememberJukeHaptics
 @Composable
 internal fun GlassChip(label: String, on: Boolean, clickLabel: String, onClick: () -> Unit) {
     val haptic = rememberJukeHaptics()
-    Box(
+    // The pill stays 38 dp tall; the touch target is 48.
+    Box(Modifier.minimumInteractiveComponentSize()) { Box(
         Modifier
             .clip(GlassShapes.Pill)
             .liquidGlass(shape = GlassShapes.Pill, fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.22f else 0.05f), blur = 2.dp)
@@ -31,5 +33,5 @@ internal fun GlassChip(label: String, on: Boolean, clickLabel: String, onClick: 
             .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    } }
 }
