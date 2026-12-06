@@ -34,4 +34,22 @@ class CardRulesTest {
     }
 
     @Test fun `other node types are not primitive cards`() = assertNull(CardRules.problem(tree("""{"type":"tile","id":"t","data":{"title":"x"}}""")))
+
+    private fun block(style: String, id: String = "b") = """{"type":"text_block","id":"$id","style":$style,"data":{"body":"x"}}"""
+
+    @Test fun `wide_card and chip only live inside a shelf`() {
+        val shelf = """{"type":"shelf","id":"s","children":[{"type":"chip","id":"a","data":{"label":"x"}},{"type":"chip","id":"b","data":{"label":"y"}}]}"""
+        assertNull(CardRules.problem(tree(shelf)))
+        assertEquals("chip only inside a shelf", CardRules.problem(tree("""{"type":"chip","id":"a","data":{"label":"x"}}""")))
+        assertEquals("wide_card only inside a shelf", CardRules.problem(tree(col(text("a"), """{"type":"wide_card","id":"w","data":{"title":"x"}}""", style = "{}"))))
+    }
+
+    @Test fun `a primitive root without surface gets glass and nested display text is demoted`() {
+        val c = CardRules.normalize(tree(col(text("a"), style = "{}"))) as UiNode.Container
+        assertEquals("glass", c.style["surface"])
+        val shelf = tree("""{"type":"shelf","id":"s","children":[${block("""{"text":"display"}""", "x")},${block("""{"text":"display"}""", "y")}]}""")
+        val kids = (CardRules.normalize(shelf) as UiNode.Container).children
+        assertEquals(listOf("title.lg", "title.lg"), kids.map { it.style["text"] })
+        assertEquals("display", CardRules.normalize(tree(block("""{"text":"display"}"""))).style["text"]) // top level keeps it
+    }
 }

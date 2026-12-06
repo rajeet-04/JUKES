@@ -38,11 +38,7 @@ class RendererRegistry(private val renderers: Map<String, NodeRenderer>, private
     fun Card(tree: UiNode) {
         val root = remember(tree) {
             val problem = CardRules.problem(tree)
-            when {
-                problem != null -> { onError(tree, IllegalArgumentException(problem)); null }
-                tree is UiNode.Container && tree.type != "shelf" && "surface" !in tree.style -> tree.copy(style = tree.style + ("surface" to "glass"))
-                else -> tree
-            }
+            if (problem != null) { onError(tree, IllegalArgumentException(problem)); null } else CardRules.normalize(tree)
         }
         if (root != null) Node(root)
     }
