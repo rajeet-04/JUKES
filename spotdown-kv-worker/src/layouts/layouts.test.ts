@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { LAYOUTS } from './index';
 import { survivingIds, validateLayout } from './validate';
 
 // Shared with the Kotlin parser test: both assert the same expectations (spec 5.3).
@@ -46,4 +47,24 @@ test('authoring rules: envelope, size, nodes, depth', () => {
     expect(validateLayout({ ...ok, sections: [{ ...ok.sections[0], title: 'x'.repeat(121) }] }).length).toBeGreaterThan(0);
     expect(validateLayout({ ...ok, sections: [{ ...ok.sections[0], min_items: 0 }] }).length).toBeGreaterThan(0);
     expect(validateLayout({ ...ok, sections: [{ ...ok.sections[0], start: 'tomorrow' }] }).length).toBeGreaterThan(0);
+});
+
+// Bundled layouts: valid, keyed by their id, and exported for the app's parse test. UPDATE=1 bun test rewrites the export.
+for (const [key, layout] of Object.entries(LAYOUTS)) {
+    test(`bundled ${key}: valid, key equals id, export is current`, () => {
+        expect(key).not.toBe('default');
+        expect(layout.id).toBe(key);
+        expect(validateLayout(layout)).toEqual([]);
+        expect(survivingIds(JSON.stringify(layout), 36, Date.now())).toEqual(layout.sections.map((s) => s.id));
+        const file = `${FIXTURES}bundled-${key}.json`;
+        const json = JSON.stringify(layout, null, 2) + '\n';
+        if (process.env.UPDATE) writeFileSync(file, json);
+        expect(readFileSync(file, 'utf8')).toBe(json);
+    });
+}
+
+test('releases-first puts releases and trending ahead of radio_1', () => {
+    const ids = LAYOUTS['releases-first'].sections.map((s) => s.id);
+    expect(ids.indexOf('releases')).toBeLessThan(ids.indexOf('radio_1'));
+    expect(ids.indexOf('trending')).toBeLessThan(ids.indexOf('radio_1'));
 });
