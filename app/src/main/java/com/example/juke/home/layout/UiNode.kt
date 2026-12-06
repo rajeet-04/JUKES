@@ -14,7 +14,7 @@ sealed interface UiNode {
     val type: String
     val id: String
     val style: Map<String, String>
-    /** A `juke://` action whose grammar holds, else null (the node renders, not clickable). */
+    /** A `juke://` action that `parseAction` accepts, else null (the node renders, not clickable). */
     val action: String?
     /** `shelf` (source-bound) and `chips`: the named content source. */
     val source: String?
@@ -117,7 +117,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
                 val u = (o["data"] as? JsonObject)?.get(k)?.let { (it as JsonPrimitive).content } ?: continue
                 if (!(k == "url" && type != "image") && !HomeHead.allowedImage(u)) imageOmitted += path
             }
-            if (action != null && !actionGrammarOk(action)) { noAction += path; action = null }
+            if (action != null && parseAction(action) == null) { noAction += path; action = null }
         }
         if (kids == null || v1) return if (type in CONTAINERS) UiNode.Container(type, id, style, action, source, title, params, emptyList()) else UiNode.Leaf(type, id, style, action, source, data)
         val seen = HashSet<String>()
@@ -177,17 +177,18 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
             "banner" to "title", "text" to "text", "image" to "url", "button" to "label")
 
         private val SPACE = setOf("xs", "s", "m", "l", "xl")
-        /** The closed style vocabulary, equal to the Worker's `TOKENS`. */
+        /** The closed style vocabulary (renderer visual spec section 1, 34 tokens), equal to the Worker's `TOKENS`. */
         val TOKENS: Map<String, Set<String>> = mapOf(
-            "text" to setOf("title.lg", "title.md", "body.md", "body.sm", "label.md"),
-            "color" to setOf("on_surface", "on_surface_variant", "primary", "accent"),
-            "surface" to setOf("none", "glass", "glass.thin"),
-            "padding" to SPACE, "gap" to SPACE, "size" to SPACE,
-            "corner" to setOf("card", "pill", "none"),
-            "aspect" to setOf("1_1", "16_9", "4_3"),
+            "text" to setOf("display", "title.lg", "title.md", "body", "caption", "label"),
+            "weight" to setOf("semibold", "bold"),
+            "color" to setOf("on_surface", "muted", "accent"),
+            "surface" to setOf("plain", "glass.thin", "glass", "glass.raised"),
+            "padding" to SPACE, "gap" to SPACE, "size" to SPACE + setOf("thumb", "art", "cover", "fill"),
+            "corner" to setOf("card", "art", "pill", "none"),
+            "aspect" to setOf("1_1"),
             "align" to setOf("start", "center", "end"),
             "kind" to setOf("pill", "text"),
-            "max_lines" to setOf("1", "2", "3", "4"),
+            "max_lines" to (1..6).map(Int::toString).toSet(),
         )
     }
 }

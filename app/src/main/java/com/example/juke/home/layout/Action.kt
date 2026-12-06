@@ -51,30 +51,11 @@ fun parseAction(uri: String): Action? {
     }
 }
 
-private val GRAMMAR = Regex("^juke://([a-z]+)(?:/([^?]*))?(?:\\?(.*))?$")
-
-/**
- * The Worker's `actionError` grammar (verb and argument present, screen and url hosts allowed) without the id formats:
- * a layout card is clickable when this holds. [parseAction] stays the final gate when the card is tapped.
- */
-internal fun actionGrammarOk(uri: String): Boolean {
-    val m = GRAMMAR.find(uri) ?: return false
-    val (verb, arg, rawQuery) = m.destructured
-    val q = query(rawQuery.ifEmpty { null }) ?: emptyMap()
-    return when (verb) {
-        "play", "queue", "album", "artist", "mood", "p", "j" -> arg.isNotEmpty()
-        "mix" -> !q["seed"].isNullOrEmpty()
-        "screen" -> arg in SCREENS
-        "url" -> q["u"]?.let(::allowedUrl) == true
-        else -> false
-    }
-}
-
 /** What an incoming intent (a tapped link, a shared text) may carry: only a Jam or a shared playlist, found anywhere in [text]. */
 fun externalAction(text: String): Action? =
     JamSession.parseCode(text)?.let(Action::Jam) ?: ShareRepository.parsePlaylistId(text)?.let(Action::Playlist)
 
-internal fun allowedUrl(s: String) = runCatching { URI(s) }.getOrNull()?.let { it.scheme == "https" && it.host?.lowercase() in URL_HOSTS && it.rawUserInfo == null } == true
+private fun allowedUrl(s: String) = runCatching { URI(s) }.getOrNull()?.let { it.scheme == "https" && it.host?.lowercase() in URL_HOSTS && it.rawUserInfo == null } == true
 
 private fun decode(s: String, plus: Boolean) =
     runCatching { URLDecoder.decode(if (plus) s else s.replace("+", "%2B"), Charsets.UTF_8) }.getOrNull()
