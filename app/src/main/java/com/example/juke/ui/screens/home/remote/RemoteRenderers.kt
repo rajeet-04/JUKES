@@ -15,7 +15,7 @@ import com.example.juke.home.layout.UiNodeDecoder
 
 /** Every tree renderer by node type; grows one group at a time. */
 internal object RemoteRenderers {
-    fun all(reg: () -> RendererRegistry): Map<String, NodeRenderer> = placeholders(reg) + Primitives.all(reg) + mapOf("tile" to Tile.renderer)
+    fun all(reg: () -> RendererRegistry): Map<String, NodeRenderer> = placeholders(reg) + Primitives.all(reg) + mapOf("tile" to Tile.renderer, "wide_card" to WideCard.renderer)
 
     /** Text for leaves, a column for containers: stands in for a type until its renderer lands. */
     private fun placeholders(reg: () -> RendererRegistry): Map<String, NodeRenderer> {
