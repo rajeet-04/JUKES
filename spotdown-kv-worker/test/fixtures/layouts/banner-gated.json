@@ -1,0 +1,4 @@
+{ "v": 1, "id": "fixture-banner-gated", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "banner", "id": "newer_app_only", "min_app": 37, "data": { "title": "Needs the next release" }, "action": "juke://screen/spun" }
+] }

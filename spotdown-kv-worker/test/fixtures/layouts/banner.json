@@ -1,0 +1,7 @@
+{ "v": 1, "id": "fixture-banner", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "banner", "id": "spun_promo", "min_app": 36, "end": "2027-01-15T00:00:00+05:30",
+    "data": { "title": "Your 2026 is ready", "body": "Spun: your year in music", "image": "https://i.ytimg.com/vi/x/hq.jpg", "button": "Open" },
+    "action": "juke://screen/spun" },
+  { "type": "banner", "id": "plain_note", "min_app": 36, "data": { "title": "No action, no button" } }
+] }

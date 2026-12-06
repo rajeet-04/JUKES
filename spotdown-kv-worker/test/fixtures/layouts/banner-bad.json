@@ -1,0 +1,9 @@
+{ "v": 1, "id": "fixture-banner-bad", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "banner", "id": "no_data", "min_app": 36 },
+  { "type": "banner", "id": "no_title", "min_app": 36, "data": { "body": "x" } },
+  { "type": "banner", "id": "title_number", "min_app": 36, "data": { "title": 5 } },
+  { "type": "banner", "id": "not_juke", "min_app": 36, "data": { "title": "x" }, "action": "https://example.com" },
+  { "type": "banner", "id": "action_number", "min_app": 36, "data": { "title": "x" }, "action": 7 },
+  { "type": "banner", "id": "long_title", "min_app": 36, "data": { "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }
+] }

@@ -1,0 +1,5 @@
+{ "v": 1, "id": "fixture-banner-unknown-action", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "banner", "id": "teleport", "min_app": 36, "data": { "title": "Unknown verb", "button": "Go" }, "action": "juke://teleport/mars" },
+  { "type": "banner", "id": "bad_host", "min_app": 36, "data": { "title": "Disallowed host" }, "action": "juke://url?u=https%3A%2F%2Fevil.example%2F" }
+] }

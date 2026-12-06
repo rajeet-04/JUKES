@@ -1,5 +1,6 @@
 // Same rules as the Kotlin client (spec 3.2 table), plus authoring rules (spec 5.2).
-export const TYPES = ['auto', 'quick_picks', 'speed_dial', 'song_row', 'local_row', 'releases', 'hero_mix', 'ranked'];
+export const TYPES = ['auto', 'quick_picks', 'speed_dial', 'song_row', 'local_row', 'releases', 'hero_mix', 'ranked', 'banner'];
+const NEWER_THAN_V1 = ['banner']; // authoring: these need a min_app
 const ID = /^[a-z0-9_-]{1,40}$/;
 const SOURCE = /^[a-z_]+(:[0-9]{1,2})?$/;
 const DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
@@ -22,6 +23,33 @@ const knownSource = (s: string) => sourceName(s) === 'radio' || s in SHAPES;
 const shapeOk = (type: string, source: string) =>
     type === 'auto' || (sourceName(source) === 'radio' ? RADIO : SHAPES[source] ?? []).includes(type);
 
+const IMAGE_HOSTS = ['i.ytimg.com', 'lh3.googleusercontent.com', 'i.scdn.co', 'j.rajeet.in'];
+const URL_HOSTS = ['github.com', 'j.rajeet.in', 'rajeet.in'];
+const SCREENS = ['home', 'search', 'library', 'settings', 'spun'];
+
+/** Spec section 4 grammar. Null = parses; the client treats an unparseable action as "card without action". */
+export function actionError(uri: string): string | null {
+    const m = /^juke:\/\/([a-z]+)(?:\/([^?]*))?(?:\?(.*))?$/.exec(uri);
+    if (!m) return 'not a juke:// action';
+    const [, verb, arg, query] = m;
+    const q = new URLSearchParams(query ?? '');
+    const need = (ok: boolean) => (ok ? null : `bad argument for ${verb}`);
+    switch (verb) {
+        case 'play': case 'queue': case 'album': case 'artist': case 'mood': case 'p': case 'j': return need(!!arg);
+        case 'mix': return need(!!q.get('seed'));
+        case 'screen': return need(SCREENS.includes(arg ?? ''));
+        case 'url': try {
+            const u = new URL(q.get('u') ?? '');
+            return need(u.protocol === 'https:' && URL_HOSTS.includes(u.hostname));
+        } catch { return need(false); }
+        default: return `unknown verb ${verb}`;
+    }
+}
+
+const httpsImage = (x: unknown) => {
+    try { const u = new URL(String(x)); return u.protocol === 'https:' && IMAGE_HOSTS.includes(u.hostname); } catch { return false; }
+};
+
 const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const int = (x: unknown, min: number, max = Infinity) => Number.isInteger(x) && (x as number) >= min && (x as number) <= max;
 const instant = (x: unknown) => typeof x === 'string' && DATE.test(x) && !isNaN(Date.parse(x));
@@ -31,7 +59,16 @@ function badSection(s: unknown): string | null {
     if (!obj(s)) return 'not an object';
     if (typeof s.id !== 'string' || !ID.test(s.id)) return 'bad id';
     if (typeof s.type !== 'string') return 'bad type';
-    if (typeof s.source !== 'string' || !SOURCE.test(s.source)) return 'bad source';
+    const banner = s.type === 'banner'; // static node: no source
+    if (s.source !== undefined || !banner) if (typeof s.source !== 'string' || !SOURCE.test(s.source)) return 'bad source';
+    if (s.action !== undefined && !(typeof s.action === 'string' && s.action.startsWith('juke://') && s.action.length <= 1000)) return 'bad action';
+    if (banner) {
+        const d = s.data;
+        if (!obj(d) || typeof d.title !== 'string' || !d.title) return 'bad data';
+        for (const [k, v] of Object.entries(d)) if (!(['string', 'number', 'boolean'].includes(typeof v) && String(v).length <= 500)) return `bad data.${k}`;
+        if (d.title.length > 120) return 'bad data.title';
+        for (const k of ['body', 'image', 'button']) if (d[k] !== undefined && typeof d[k] !== 'string') return `bad data.${k}`;
+    }
     if (s.title !== undefined && !(typeof s.title === 'string' && s.title.length <= 120)) return 'bad title';
     if (s.min_items !== undefined && !int(s.min_items, 1, 50)) return 'bad min_items';
     if (s.min_app !== undefined && !int(s.min_app, 1)) return 'bad min_app';
@@ -64,7 +101,8 @@ export function survivingIds(text: string, app: number, now: number): string[] |
         if (badSection(s) || seen.has((s as any).id)) continue;
         const n = s as Record<string, any>;
         seen.add(n.id);
-        if (!TYPES.includes(n.type) || !knownSource(n.source) || !shapeOk(n.type, n.source)) continue;
+        if (!TYPES.includes(n.type)) continue;
+        if (n.type !== 'banner' && (!knownSource(n.source) || !shapeOk(n.type, n.source))) continue;
         if (n.min_app > app || n.max_app < app) continue;
         if (n.start !== undefined && now < Date.parse(n.start)) continue;
         if (n.end !== undefined && now >= Date.parse(n.end)) continue;
@@ -98,7 +136,12 @@ export function validateLayout(x: unknown): string[] {
         if (ids.has(n.id)) errs.push(`${at}: duplicate id ${n.id}`);
         ids.add(n.id);
         if (!TYPES.includes(n.type)) errs.push(`${at}: unknown type ${n.type}`);
-        if (!knownSource(n.source)) errs.push(`${at}: unknown source ${n.source}`);
+        if (NEWER_THAN_V1.includes(n.type) && n.min_app === undefined) errs.push(`${at}: ${n.type} needs min_app`);
+        if (n.type === 'banner') {
+            if (n.data.image !== undefined && !httpsImage(n.data.image)) errs.push(`${at}: image must be https on an allowed host`);
+            const bad = n.action !== undefined && actionError(n.action);
+            if (bad) errs.push(`${at}: action: ${bad}`);
+        } else if (!knownSource(n.source)) errs.push(`${at}: unknown source ${n.source}`);
         else if (TYPES.includes(n.type) && !shapeOk(n.type, n.source)) errs.push(`${at}: type ${n.type} does not fit source ${n.source}`);
         walk(n, 1);
     });

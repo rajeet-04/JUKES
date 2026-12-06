@@ -68,3 +68,34 @@ test('releases-first puts releases and trending ahead of radio_1', () => {
     expect(ids.indexOf('releases')).toBeLessThan(ids.indexOf('radio_1'));
     expect(ids.indexOf('trending')).toBeLessThan(ids.indexOf('radio_1'));
 });
+
+const banner = (over: Record<string, unknown> = {}) => ({
+    v: 1, id: 'b', screen: 'home',
+    sections: [{ type: 'banner', id: 'promo', min_app: 40, data: { title: 'T', button: 'Open' }, action: 'juke://screen/spun', ...over }],
+});
+
+test('authoring rules: banner', () => {
+    expect(validateLayout(banner())).toEqual([]);
+    expect(validateLayout(banner({ min_app: undefined })).length).toBeGreaterThan(0); // newer than v1 needs min_app
+    expect(validateLayout(banner({ data: undefined })).length).toBeGreaterThan(0);
+    expect(validateLayout(banner({ data: { body: 'x' } })).length).toBeGreaterThan(0);
+    expect(validateLayout(banner({ data: { title: 'T', image: 'https://evil.example/x.png' } })).length).toBeGreaterThan(0);
+    expect(validateLayout(banner({ data: { title: 'T', image: 'http://i.ytimg.com/x.png' } })).length).toBeGreaterThan(0);
+    expect(validateLayout(banner({ data: { title: 'T', image: 'https://i.scdn.co/x.png' } }))).toEqual([]);
+    expect(validateLayout(banner({ action: undefined }))).toEqual([]); // action is optional
+    expect(validateLayout(banner({ action: 'https://x' })).length).toBeGreaterThan(0);
+    expect(validateLayout(banner({ action: 'juke://teleport/mars' })).length).toBeGreaterThan(0); // client tolerates, authors may not ship it
+    expect(validateLayout(banner({ action: 'juke://screen/nowhere' })).length).toBeGreaterThan(0);
+    expect(validateLayout(banner({ action: 'juke://url?u=https%3A%2F%2Fevil.example%2F' })).length).toBeGreaterThan(0);
+});
+
+test('authoring rules: every action verb of spec section 4', () => {
+    const ok = [
+        'juke://play/abc123?t=Song&a=Artist', 'juke://queue/abc123', 'juke://album/4aawyAB9vmqN3uQ7FjRGTy', 'juke://artist/0TnOYISbd1XYRBk9myaseg',
+        'juke://mix?seed=abc123&title=Chill', 'juke://mood/Chill', 'juke://screen/home', 'juke://screen/spun',
+        'juke://url?u=https%3A%2F%2Fgithub.com%2Fx', 'juke://url?u=https%3A%2F%2Fj.rajeet.in%2Fp%2Fabc', 'juke://p/abcdefghij', 'juke://j/ABC234',
+    ];
+    for (const action of ok) expect([action, validateLayout(banner({ action }))]).toEqual([action, []]);
+    for (const action of ['juke://play', 'juke://mix', 'juke://mix?title=x', 'juke://url', 'juke://url?u=http%3A%2F%2Fgithub.com', 'juke://', 'juke://play/' + 'a'.repeat(1000)])
+        expect(validateLayout(banner({ action })).length).toBeGreaterThan(0);
+});
