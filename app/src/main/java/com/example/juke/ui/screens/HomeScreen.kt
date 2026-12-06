@@ -187,6 +187,13 @@ private fun HomeFeed(
             if (listState.firstVisibleItemIndex > 1) listState.scrollToItem(0)
         }
     }
+    // The layout counts as safe once Home has been up with it for a few seconds (crash-loop guard)
+    LaunchedEffect(state.applied?.key, shown.isNotEmpty()) {
+        if (shown.isNotEmpty()) {
+            kotlinx.coroutines.delay(5_000)
+            com.example.juke.config.RemoteConfig.layoutRendered()
+        }
+    }
     val nearEnd by remember {
         derivedStateOf {
             val info = listState.layoutInfo

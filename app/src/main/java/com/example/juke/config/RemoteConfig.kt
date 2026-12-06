@@ -52,16 +52,19 @@ sealed interface FetchOutcome {
 }
 
 /** The layout Home renders this process: [variant] is what the flag said, [layoutId] what is actually on screen (`default` when it fell back). */
-class AppliedLayout(val variant: String, val layoutId: String, val layout: HomeLayout, val etag: String?, val issues: List<LayoutIssue>)
+class AppliedLayout(val variant: String, val layoutId: String, val layout: HomeLayout, val etag: String?, val issues: List<LayoutIssue>) {
+    val key get() = LayoutGuard.key(layoutId, etag)
+}
 
 /**
  * Picks the layout for [variant]: the compiled default for `default`, when analytics is off, or when the cache has
  * nothing usable; otherwise the cached document, parsed against this app and clock.
  */
-fun chooseLayout(variant: String, analyticsOn: Boolean, cache: LayoutCache, app: Int, now: Instant): AppliedLayout {
+fun chooseLayout(variant: String, analyticsOn: Boolean, cache: LayoutCache, app: Int, now: Instant, isBad: (String) -> Boolean = { false }): AppliedLayout {
     val fallback = { issues: List<LayoutIssue> -> AppliedLayout(variant, "default", DEFAULT_LAYOUT, null, issues) }
     if (!analyticsOn || variant == "default") return fallback(emptyList())
     val cached = cache.read(variant) ?: return fallback(emptyList())
+    if (isBad(LayoutGuard.key(variant, cached.etag))) return fallback(emptyList())
     val parsed = HomeLayoutParser.parse(cached.text, app, now)
     val layout = parsed.layout ?: return fallback(parsed.issues)
     return AppliedLayout(variant, variant, layout, cached.etag, parsed.issues)
@@ -72,6 +75,7 @@ object RemoteConfig {
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @Volatile private var applied: AppliedLayout? = null
+    private var guard: LayoutGuard? = null
 
     private fun cache(context: android.content.Context) = LayoutCache(File(context.applicationContext.filesDir, "ui"))
 
@@ -83,10 +87,20 @@ object RemoteConfig {
     @Synchronized
     fun appliedLayout(context: android.content.Context, refresh: Boolean = false): AppliedLayout {
         applied?.takeUnless { refresh }?.let { return it }
+        val guard = guard ?: LayoutGuard(SharedPrefsGuardStore(context)).also { guard = it }
+        val crashed = if (applied == null) guard.recoverFromCrash() else null
         val variant = applied?.variant ?: Flags[Cfg.homeLayout]
         val on = com.example.juke.analytics.AnalyticsManager.isEnabled(context)
-        return chooseLayout(variant, on, cache(context), com.example.juke.BuildConfig.VERSION_CODE, Instant.now()).also { applied = it }
+        val choice = chooseLayout(variant, on, cache(context), com.example.juke.BuildConfig.VERSION_CODE, Instant.now(), guard::isBad)
+        if (choice.layoutId != "default") guard.begin(choice.key)
+        val result = if (crashed == null) choice else AppliedLayout(choice.variant, choice.layoutId, choice.layout, choice.etag,
+            choice.issues + LayoutIssue("crash_loop", null, crashed.take(100)))
+        applied = result
+        return result
     }
+
+    /** Home has been up for a few seconds with this layout: it did not crash the app. */
+    fun layoutRendered() { guard?.rendered() }
 
     /**
      * After PostHog answers: fetch the layouts the next cold start (and this process's refresh) will want, so they are

@@ -47,6 +47,8 @@ data class HomeUiState(
     val sections: List<HomeSection> = emptyList(),
     /** Where each section sits (by [HomeSection.id]), for telemetry. Empty in mood mode. */
     val slots: Map<String, Slot> = emptyMap(),
+    /** Which layout the sections came from (null until the first load). */
+    val applied: com.example.juke.config.AppliedLayout? = null,
     /** The first radio page is still on its way; Home shows a skeleton where it will land. */
     val headPending: Boolean = false,
     val loadingMore: Boolean = false,
@@ -155,9 +157,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun fetchData(force: Boolean) {
-        layout = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.example.juke.config.RemoteConfig.appliedLayout(getApplication(), refresh = force).layout
+        val applied = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.juke.config.RemoteConfig.appliedLayout(getApplication(), refresh = force)
         }
+        layout = applied.layout
+        _uiState.update { it.copy(applied = applied) }
         val recentlyPlayed = trackDao.getRecentlyPlayed(10).map { it.toTrack() }
         val mostPlayed = trackDao.getMostPlayed(40).map { it.toTrack() }
         val favorites = trackDao.getFavourites().map { it.toTrack() }
