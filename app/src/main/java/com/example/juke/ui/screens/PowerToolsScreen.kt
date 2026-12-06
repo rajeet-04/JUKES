@@ -162,6 +162,11 @@ fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose
                 Section("Experiments") {
                     Label("Flags", "Value now, where it came from, and the review date. An override applies after a restart.")
                     com.example.juke.config.Flags.all.forEach { ExperimentRow(it) }
+                    val am = com.example.juke.analytics.AnalyticsManager.getIfInitialized()
+                    Label(
+                        "Debug logging",
+                        if (am?.debugLoggingActive() == true) "Active on this device: full logging, no sampling or cap" else "Not active on this device (install id ${am?.installId() ?: "-"})"
+                    )
                     GlassButton(onClick = {
                         haptic.confirm()
                         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
