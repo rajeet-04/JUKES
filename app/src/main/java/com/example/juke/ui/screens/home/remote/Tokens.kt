@@ -47,6 +47,9 @@ internal object Tok {
         }
     }
 
+    /** The click label's verb: songs and mixes play, everything else opens. */
+    fun verb(a: Action?): String = if (a is Action.Play || a is Action.Queue || a is Action.Mix) "Play" else "Open"
+
     fun weight(t: String?): FontWeight? = when (t) { "semibold" -> FontWeight.SemiBold; "bold" -> FontWeight.Bold; else -> null }
 
     fun level(t: String?): GlassLevel = when (t) { "glass.thin" -> GlassLevel.Thin; "glass.raised" -> GlassLevel.Thick; else -> GlassLevel.Regular }

@@ -41,6 +41,7 @@ class RendererRegistryTest {
         assertNull(r.resolve(leaf("image")))
         assertNull(r.resolve(UiNode.Leaf("button", "b", emptyMap(), null, null, mapOf("label" to "Go"))))
         assertNull(r.resolve(leaf("text")))
+        for (t in listOf("tile")) assertNull(t, r.resolve(leaf(t))) // title is required
     }
 
     @Test fun `a static node section is placed as a RemoteCard under its layout id`() {
