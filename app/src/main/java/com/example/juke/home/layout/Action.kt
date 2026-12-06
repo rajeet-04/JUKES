@@ -45,8 +45,8 @@ fun parseAction(uri: String): Action? {
         "mood" -> arg?.takeIf { it.length <= 60 }?.let(Action::Mood)
         "screen" -> arg?.takeIf { it in SCREENS }?.let(Action::Screen)
         "url" -> q["u"]?.takeIf(::allowedUrl)?.let(Action::Url)
-        "p" -> ShareRepository.parsePlaylistId(uri)?.let(Action::Playlist)
-        "j" -> JamSession.parseCode(uri)?.let(Action::Jam)
+        "p" -> arg?.let { ShareRepository.parsePlaylistId("juke://p/$it") }?.takeIf { it == arg }?.let(Action::Playlist)
+        "j" -> arg?.let { JamSession.parseCode("juke://j/$it") }?.takeIf { it.equals(arg, true) }?.let(Action::Jam)
         else -> null
     }
 }

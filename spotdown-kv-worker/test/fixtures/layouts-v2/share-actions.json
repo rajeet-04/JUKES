@@ -1,0 +1,113 @@
+{
+ "v": 2,
+ "id": "fx2-share-actions",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "shelf",
+   "id": "picks",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "p_ok",
+     "data": {
+      "title": "p_ok",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://p/abcdefghij"
+    },
+    {
+     "type": "tile",
+     "id": "p_short",
+     "data": {
+      "title": "p_short",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://p/abcdefghi"
+    },
+    {
+     "type": "tile",
+     "id": "p_long",
+     "data": {
+      "title": "p_long",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://p/abcdefghijk"
+    },
+    {
+     "type": "tile",
+     "id": "p_sub",
+     "data": {
+      "title": "p_sub",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://p/abcdefghij/extra"
+    },
+    {
+     "type": "tile",
+     "id": "p_query",
+     "data": {
+      "title": "p_query",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://p/abcdefghij?x=1"
+    },
+    {
+     "type": "tile",
+     "id": "j_ok",
+     "data": {
+      "title": "j_ok",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://j/ABC234"
+    },
+    {
+     "type": "tile",
+     "id": "j_lower",
+     "data": {
+      "title": "j_lower",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://j/abc234"
+    },
+    {
+     "type": "tile",
+     "id": "j_badchar",
+     "data": {
+      "title": "j_badchar",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://j/ABC10I"
+    },
+    {
+     "type": "tile",
+     "id": "j_short",
+     "data": {
+      "title": "j_short",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://j/ABC23"
+    },
+    {
+     "type": "tile",
+     "id": "j_long",
+     "data": {
+      "title": "j_long",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://j/ABC2345"
+    },
+    {
+     "type": "tile",
+     "id": "j_sub",
+     "data": {
+      "title": "j_sub",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://j/ABC234/x"
+    }
+   ]
+  }
+ ]
+}
