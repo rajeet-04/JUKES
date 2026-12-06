@@ -195,6 +195,8 @@ dependencies {
 
     // Coil
     implementation(libs.coil.compose)
+    // Spike (b): DivKit View renderer, hosted in AndroidView.
+    implementation("com.yandex.div:div:33.14.0")
     implementation(libs.haze2)
     implementation(libs.haze2.blur)
     implementation(libs.haze2.glass)

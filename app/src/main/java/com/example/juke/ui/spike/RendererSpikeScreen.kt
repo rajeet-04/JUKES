@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.example.juke.home.HomeSection
@@ -59,15 +60,23 @@ private fun OwnSample() = Render(remember { decodeNode(SpikeSample.ownJson) })
 private val candidates: List<Pair<String, @Composable () -> Unit>> = buildList {
     add("native" to { NativeSample() })
     add("own" to { OwnSample() })
+    add("divkit" to { DivKitSample() })
 }
 
-/** Reports nanoTime from this composable's first composition to its first layout pass. */
+/** Reports nanoTime from this composable's first composition to its first layout pass, then to its first draw (View children included). */
 @Composable
-private fun Measured(onFirst: (Long) -> Unit, content: @Composable () -> Unit) {
+private fun Measured(onLayout: (Long) -> Unit, onDraw: (Long) -> Unit, content: @Composable () -> Unit) {
     val t0 = remember { System.nanoTime() }
-    val done = remember { BooleanArray(1) }
-    Box(Modifier.onGloballyPositioned { if (!done[0]) { done[0] = true; onFirst(System.nanoTime() - t0) } }) { content() }
+    val done = remember { BooleanArray(2) }
+    Box(
+        Modifier
+            .onGloballyPositioned { if (!done[0]) { done[0] = true; onLayout(System.nanoTime() - t0) } }
+            .drawWithContent { drawContent(); if (!done[1]) { done[1] = true; onDraw(System.nanoTime() - t0) } }
+    ) { content() }
 }
+
+private val lay = mutableListOf<MutableList<Long>>()
+private var lastLayout = 0L
 
 private fun median(v: List<Long>) = v.sorted()[v.size / 2] / 1e6
 
@@ -80,18 +89,23 @@ fun RendererSpikeScreen(onNavigateBack: () -> Unit) {
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         val ms = candidates.map { mutableListOf<Long>() }
+        lay.clear(); repeat(candidates.size) { lay += mutableListOf<Long>() }
         var d = 0L
         repeat(20) { val t = System.nanoTime(); decodeNode(SpikeSample.ownJson); d = d + (System.nanoTime() - t) }
         Log.i(TAG, "own decode avg(20)=%.2fms".format(d / 20 / 1e6))
-        repeat(ROUNDS) {
-            candidates.indices.forEach { c ->
+        repeat(ROUNDS) { round ->
+            // Rotate who goes first each round so no candidate always follows the same one.
+            candidates.indices.map { (it + round) % candidates.size }.forEach { c ->
                 mount++; cur = c
                 ms[c] += signal.receive()
+                lay[c] += lastLayout
                 cur = -1
                 withFrameNanos { }
             }
         }
-        candidates.forEachIndexed { i, (name, _) -> Log.i(TAG, "$name first-render median=%.1fms first=%.1fms all=%s".format(median(ms[i]), ms[i][0] / 1e6, ms[i].map { "%.1f".format(it / 1e6) })) }
+        candidates.forEachIndexed { i, (name, _) ->
+            Log.i(TAG, "$name draw median=%.1fms first=%.1fms | layout median=%.1fms first=%.1fms | draw all=%s".format(median(ms[i]), ms[i][0] / 1e6, median(lay[i]), lay[i][0] / 1e6, ms[i].map { "%.1f".format(it / 1e6) }))
+        }
         running = false
     }
     Column(Modifier.fillMaxSize()) {
@@ -101,7 +115,7 @@ fun RendererSpikeScreen(onNavigateBack: () -> Unit) {
         )
         if (running) {
             Text("Measuring…", Modifier.padding(16.dp))
-            if (cur >= 0) key(mount) { Measured({ signal.trySend(it) }, candidates[cur].second) }
+            if (cur >= 0) key(mount) { Measured({ lastLayout = it }, { signal.trySend(it) }, candidates[cur].second) }
         } else {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 candidates.forEach { (name, content) ->
