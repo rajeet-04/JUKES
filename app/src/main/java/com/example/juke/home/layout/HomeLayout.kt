@@ -104,8 +104,8 @@ object HomeLayoutParser {
         return ParsedLayout(HomeLayout(str(doc["id"]).orEmpty(), out), issues)
     }
 
-    /** A node without a source: a banner, or a Stage 4 tree type. */
-    private fun isStatic(s: JsonObject) = str(s["type"]).let { it == "banner" || (it in UiNodeDecoder.TYPES && s["source"] == null) }
+    /** A node without a source: a banner, a Stage 4 tree type, or chrome (`chips` carries its `ytm_moods` source). */
+    private fun isStatic(s: JsonObject) = str(s["type"]).let { it == "banner" || (it in UiNodeDecoder.TYPES && s["source"] == null) || it in UiNodeDecoder.CHROME }
 
     private fun sourceName(s: String) = if (RADIO_SOURCE.matches(s)) "radio" else s
     internal fun knownSource(s: String) = sourceName(s) == "radio" || s in SHAPES

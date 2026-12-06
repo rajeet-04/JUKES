@@ -50,6 +50,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -75,6 +76,8 @@ import com.example.juke.ui.components.ShapedSkeletonBlock
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.screens.home.HomeSectionView
 import com.example.juke.ui.screens.home.kit.GlassChip
+import com.example.juke.ui.screens.home.remote.LocalMoodChrome
+import com.example.juke.ui.screens.home.remote.MoodChrome
 import com.example.juke.ui.theme.GlassLevel
 import com.example.juke.ui.theme.GlassShapes
 import com.example.juke.ui.theme.glassPane
@@ -240,6 +243,10 @@ private fun HomeFeed(
         if (nearEnd && !state.loadingMore && !state.endReached && !state.loadMoreFailed && !state.headPending) onLoadMore()
     }
 
+    // A layout that places the mood row or the Spun card itself replaces the fixed one at the top.
+    val layoutHas = { type: String -> shown.any { (it as? HomeSection.RemoteCard)?.tree?.type == type } }
+    val layoutMoods = layoutHas("chips"); val layoutSpun = layoutHas("spun_card")
+    CompositionLocalProvider(LocalMoodChrome provides MoodChrome(state.moods, state.selectedMood, onMoodClick)) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -247,11 +254,11 @@ private fun HomeFeed(
     ) {
         // Always present (placeholder pills until the moods land): an item inserted above the first
         // visible one later would be scrolled out of view, since the list keeps its anchor.
-        item(key = "moods", contentType = "moods") {
+        if (!layoutMoods) item(key = "moods", contentType = "moods") {
             if (state.moods.isEmpty()) MoodChipsPlaceholder()
             else MoodChips(state.moods, state.selectedMood, onMoodClick)
         }
-        item(key = "wrapped", contentType = "wrapped") { com.example.juke.wrapped.WrappedHomeCard(Modifier.padding(top = 4.dp, bottom = 24.dp)) }
+        if (!layoutSpun) item(key = "wrapped", contentType = "wrapped") { com.example.juke.wrapped.WrappedHomeCard(Modifier.padding(top = 4.dp, bottom = 24.dp)) }
 
         if (emptyLibrary) {
             item(key = "empty", contentType = "empty") {
@@ -295,6 +302,7 @@ private fun HomeFeed(
             state.loadMoreFailed -> item(key = "more_failed", contentType = "offline") { OfflineNotice(onRetry = onLoadMore) }
         }
     }
+    }
 }
 
 /**
@@ -302,7 +310,7 @@ private fun HomeFeed(
  * picking it again goes back to "For you".
  */
 @Composable
-private fun MoodChips(
+internal fun MoodChips(
     moods: List<com.example.juke.home.YtmMoods.Mood>,
     selectedTitle: String?,
     onMoodClick: (com.example.juke.home.YtmMoods.Mood) -> Unit
@@ -320,7 +328,7 @@ private fun MoodChips(
 }
 
 @Composable
-private fun MoodChipsPlaceholder() {
+internal fun MoodChipsPlaceholder() {
     Row(
         Modifier
             .padding(start = 16.dp, bottom = 4.dp)

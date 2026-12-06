@@ -107,4 +107,11 @@ class UiNodeTest {
         assertEquals(emptyList<LayoutIssue>(), gated.issues)
         assertEquals(listOf("t"), gated.layout!!.sections.map { it.id })
     }
+
+    @Test fun `the parser keeps chips and spun_card as chrome nodes`() {
+        val p = parse("""{"type":"chips","id":"moods","source":"ytm_moods","min_app":36}""", """{"type":"spun_card","id":"spun","min_app":36}""", """{"type":"chips","id":"bad","source":"ytm_trending","min_app":36}""")
+        assertEquals(listOf("moods", "spun"), p.layout!!.sections.map { it.id })
+        assertEquals(listOf("chips", "spun_card"), p.layout!!.sections.map { it.node!!.type })
+        assertEquals(listOf("bad_section"), p.issues.map { it.kind })
+    }
 }

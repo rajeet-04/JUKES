@@ -169,7 +169,9 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val LEAVES = setOf("tile", "wide_card", "hero", "chip", "text_block", "text", "image", "spacer", "button")
         /** The static tree types the layout parser hands to the decoder. */
         val TYPES = CONTAINERS + LEAVES
-        private val NEW_TYPES = TYPES + setOf("banner", "chips", "spun_card")
+        /** Home chrome drawn from app state: the mood row and the Spun card. */
+        val CHROME = setOf("chips", "spun_card")
+        private val NEW_TYPES = TYPES + CHROME + "banner"
         private val V1_BOUND = HomeLayoutParser.TYPES - "banner"
         private val ITEM_TYPES = setOf("tile", "wide_card", "hero", "chip", "text_block")
         /** Required string in `data` per type. */
