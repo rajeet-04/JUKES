@@ -28,7 +28,10 @@ for (const name of names) {
 
 const read = (n: string) => JSON.parse(readFileSync(`${DIR}${n}.json`, 'utf8'));
 
-test('authoring accepts the valid tree', () => expect(validateLayoutV2(read('valid-tree'))).toEqual([]));
+test('authoring accepts the valid tree and the debug showcase', () => {
+    expect(validateLayoutV2(read('valid-tree'))).toEqual([]);
+    expect(validateLayoutV2(read('debug-showcase'))).toEqual([]);
+});
 
 test('authoring rejects every flawed fixture', () => {
     for (const n of ['unknown-nested-type', 'too-deep', 'too-many-children', 'bad-token', 'bad-image-host', 'bad-action-tile', 'bad-nodes'])

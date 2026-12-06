@@ -1,0 +1,323 @@
+{
+ "v": 2,
+ "id": "debug-showcase",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "text_block",
+   "id": "intro",
+   "min_app": 40,
+   "style": {
+    "text": "display"
+   },
+   "data": {
+    "title": "Rainy evening",
+    "body": "Slower songs from your library and a few you have not played yet. Everything on this page is drawn from JSON."
+   }
+  },
+  {
+   "type": "chips",
+   "id": "moods",
+   "source": "ytm_moods",
+   "min_app": 40
+  },
+  {
+   "type": "shelf",
+   "id": "picks",
+   "title": "Tonight's picks",
+   "min_app": 40,
+   "params": {
+    "layout": "row"
+   },
+   "children": [
+    {
+     "type": "tile",
+     "id": "t_dqw4w9wg",
+     "data": {
+      "title": "Never Gonna Give You Up",
+      "subtitle": "Rick Astley",
+      "image": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+     },
+     "action": "juke://play/dQw4w9WgXcQ?t=Never%20Gonna%20Give%20You%20Up&a=Rick%20Astley"
+    },
+    {
+     "type": "tile",
+     "id": "t_kjqp7kiw",
+     "data": {
+      "title": "Despacito",
+      "subtitle": "Luis Fonsi",
+      "image": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg"
+     },
+     "action": "juke://play/kJQP7kiw5Fk?t=Despacito&a=Luis%20Fonsi"
+    },
+    {
+     "type": "tile",
+     "id": "t_jgwwngjd",
+     "data": {
+      "title": "Shape of You",
+      "subtitle": "Ed Sheeran",
+      "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg"
+     },
+     "action": "juke://play/JGwWNGJdvx8?t=Shape%20of%20You&a=Ed%20Sheeran"
+    },
+    {
+     "type": "tile",
+     "id": "t_fj9ruzim",
+     "data": {
+      "title": "Bohemian Rhapsody",
+      "subtitle": "Queen",
+      "image": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/hqdefault.jpg"
+     },
+     "action": "juke://play/fJ9rUzIMcZQ?t=Bohemian%20Rhapsody&a=Queen"
+    },
+    {
+     "type": "tile",
+     "id": "t_60ithlz5",
+     "data": {
+      "title": "Faded",
+      "subtitle": "Alan Walker",
+      "image": "https://i.ytimg.com/vi/60ItHLz5WEA/hqdefault.jpg"
+     },
+     "action": "juke://play/60ItHLz5WEA?t=Faded&a=Alan%20Walker"
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "new_this_week",
+   "title": "New this week",
+   "min_app": 40,
+   "params": {
+    "layout": "row"
+   },
+   "children": [
+    {
+     "type": "wide_card",
+     "id": "w_rgkafk5d",
+     "data": {
+      "title": "See You Again",
+      "subtitle": "Wiz Khalifa",
+      "badge": "Dec 5",
+      "image": "https://i.ytimg.com/vi/RgKAFK5djSk/hqdefault.jpg"
+     },
+     "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
+    },
+    {
+     "type": "wide_card",
+     "id": "w_ht_nvwre",
+     "data": {
+      "title": "Counting Stars",
+      "subtitle": "OneRepublic",
+      "badge": "Single",
+      "image": "https://i.ytimg.com/vi/hT_nvWreIhg/hqdefault.jpg"
+     },
+     "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
+    },
+    {
+     "type": "wide_card",
+     "id": "w_opf0ybxq",
+     "data": {
+      "title": "Uptown Funk",
+      "subtitle": "Mark Ronson",
+      "badge": "Dec 4",
+      "image": "https://i.ytimg.com/vi/OPf0YbXqDm0/hqdefault.jpg"
+     },
+     "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
+    },
+    {
+     "type": "wide_card",
+     "id": "w_yqhsxmgl",
+     "data": {
+      "title": "Hello",
+      "subtitle": "Adele",
+      "badge": "Album",
+      "image": "https://i.ytimg.com/vi/YQHsXMglC9A/hqdefault.jpg"
+     },
+     "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "moods_row",
+   "title": "Start a mix",
+   "min_app": 40,
+   "params": {
+    "layout": "row"
+   },
+   "children": [
+    {
+     "type": "chip",
+     "id": "chill",
+     "data": {
+      "label": "Chill"
+     },
+     "action": "juke://mood/Chill"
+    },
+    {
+     "type": "chip",
+     "id": "workout",
+     "data": {
+      "label": "Workout"
+     },
+     "action": "juke://mood/Workout"
+    },
+    {
+     "type": "chip",
+     "id": "focus",
+     "data": {
+      "label": "Focus"
+     },
+     "action": "juke://mood/Focus"
+    },
+    {
+     "type": "chip",
+     "id": "party",
+     "data": {
+      "label": "Party"
+     },
+     "action": "juke://mood/Party"
+    }
+   ]
+  },
+  {
+   "type": "hero",
+   "id": "mix",
+   "min_app": 40,
+   "style": {
+    "surface": "glass.raised"
+   },
+   "data": {
+    "title": "Shape of You mix",
+    "subtitle": "Ed Sheeran, Shawn Mendes, Dua Lipa and more, picked from a single song.",
+    "image": "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg",
+    "button": "Start mix"
+   },
+   "action": "juke://mix?seed=JGwWNGJdvx8&title=Shape%20of%20You%20mix"
+  },
+  {
+   "type": "banner",
+   "id": "spun_promo",
+   "min_app": 40,
+   "data": {
+    "title": "Your 2026 is ready",
+    "body": "Spun: your year in music, with your top songs, artists and the hours you played the most.",
+    "image": "https://i.ytimg.com/vi/fJ9rUzIMcZQ/hqdefault.jpg",
+    "button": "Open Spun"
+   },
+   "action": "juke://screen/spun"
+  },
+  {
+   "type": "spun_card",
+   "id": "spun",
+   "min_app": 40
+  },
+  {
+   "type": "text_block",
+   "id": "note",
+   "min_app": 40,
+   "style": {
+    "surface": "glass"
+   },
+   "data": {
+    "title": "A note on the shuffle",
+    "body": "Songs you have heard in the last few days sit out of the mix, so a long evening does not repeat itself."
+   }
+  },
+  {
+   "type": "box",
+   "id": "promo_card",
+   "min_app": 40,
+   "style": {
+    "surface": "glass.raised",
+    "padding": "l"
+   },
+   "action": "juke://artist/0TnOYISbd1XYRBk9myaseg",
+   "children": [
+    {
+     "type": "row",
+     "id": "promo_row",
+     "style": {
+      "gap": "l"
+     },
+     "children": [
+      {
+       "type": "image",
+       "id": "promo_art",
+       "data": {
+        "url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg",
+        "alt": "Despacito cover"
+       },
+       "style": {
+        "size": "art",
+        "corner": "art"
+       }
+      },
+      {
+       "type": "column",
+       "id": "promo_text",
+       "style": {
+        "gap": "xs"
+       },
+       "children": [
+        {
+         "type": "text",
+         "id": "promo_title",
+         "data": {
+          "text": "Artist spotlight: Luis Fonsi"
+         },
+         "style": {
+          "text": "title.md",
+          "color": "on_surface",
+          "max_lines": "2"
+         }
+        },
+        {
+         "type": "text",
+         "id": "promo_body",
+         "data": {
+          "text": "From Despacito to the new singles, all in one place."
+         },
+         "style": {
+          "text": "body",
+          "color": "muted",
+          "max_lines": "3"
+         }
+        },
+        {
+         "type": "spacer",
+         "id": "promo_gap",
+         "style": {
+          "size": "xs"
+         }
+        },
+        {
+         "type": "button",
+         "id": "promo_play",
+         "data": {
+          "label": "Play"
+         },
+         "style": {
+          "kind": "pill"
+         },
+         "action": "juke://play/kJQP7kiw5Fk?t=Despacito&a=Luis%20Fonsi"
+        },
+        {
+         "type": "button",
+         "id": "promo_more",
+         "data": {
+          "label": "See artist"
+         },
+         "style": {
+          "kind": "text"
+         },
+         "action": "juke://artist/0TnOYISbd1XYRBk9myaseg"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
