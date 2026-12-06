@@ -129,10 +129,13 @@ class AnalyticsManager private constructor(context: Context) {
                 config.optOut = !isEnabled(context)
                 // 4.x turns surveys on by default; the app has none
                 config.surveys = false
+                // Flags.expose reports exposure with the applied value; the SDK's own event would report the live one
+                config.sendFeatureFlagEvent = false
                 // The install id is the anonymous id, so nobody is "identified" until they log in, and a login can then merge into the account
                 config.getAnonymousId = { default -> runCatching { UUID.fromString(installId(context)) }.getOrDefault(default) }
                 config.personProfiles = PersonProfiles.ALWAYS
                 PostHogAndroid.setup(context, config)
+                com.example.juke.config.listenForPostHogFlags()
                 isPostHogInitialized = true
             }
         }
