@@ -37,7 +37,14 @@ object HomeHead {
                 add(HomeSection.Banner(node.id, b.title, b.body, b.image?.takeIf(::allowedImage)?.let(::art), b.button, node.action), node.id, node.source)
                 continue
             }
-            node.node?.let { add(HomeSection.RemoteCard(node.id, it), node.id, node.source); continue }
+            node.node?.let { tree ->
+                if (tree is UiNode.Container && tree.source != null) { // a source-bound shelf: draw the source's items
+                    val produced = SectionSources.produce(tree.source, p) ?: continue
+                    val kids = ShelfItems.build(produced.items, tree.params["item"], node.limit)
+                    if (kids.size >= 2) add(HomeSection.RemoteCard(node.id, tree.copy(source = null, children = kids)), node.id, node.source)
+                } else add(HomeSection.RemoteCard(node.id, tree), node.id, node.source)
+                continue
+            }
             val produced = SectionSources.produce(node.source, p) ?: continue
             build(node, produced)?.let { add(it, node.id, node.source) }
         }

@@ -96,4 +96,36 @@ class HomeLayoutResolveTest {
         assertEquals(null, a.image); assertEquals("juke://screen/spun", a.action); assertEquals("https://i.ytimg.com/vi/x/hq.jpg", b.image)
         assertEquals("static", out[0].source)
     }
+
+    // --- source-bound shelves (v2): items are built on this phone from the source and drawn by tile / wide_card ---
+    private fun shelf(id: String, source: String, extra: String = "") =
+        """{"type":"shelf","id":"$id","source":"$source","min_app":36,"title":"T"${if (extra.isEmpty()) "" else ",$extra"}}"""
+    private fun v2(vararg s: String, p: HomeParts = parts) =
+        HomeHead.place(p, HomeLayoutParser.parse("""{"v":2,"id":"t","screen":"home","sections":[${s.joinToString(",")}]}""", 36, Instant.EPOCH).layout!!)
+    private fun tree(p: Placed) = (p.section as HomeSection.RemoteCard).tree as UiNode.Container
+
+    @Test fun `a source-bound shelf draws the source's items as tiles`() {
+        val p = v2(shelf("rot", "local_rotation", "\"params\":{\"limit\":3}")).first()
+        val t = tree(p)
+        assertEquals("rot", p.slotId); assertEquals("local_rotation", p.source); assertEquals("T", t.title)
+        assertEquals(listOf("tile", "tile", "tile"), t.children.map { it.type }) // limit 3
+        assertEquals(listOf("t1", "t2", "t3"), (t.children as List<UiNode>).map { (it as UiNode.Leaf).data["title"] })
+        assertEquals(null, t.source)
+    }
+
+    @Test fun `radio songs become tiles that play, and an album source gives wide_cards`() {
+        val songTile = tree(v2(shelf("r", "radio_page:1")).first()).children.first() as UiNode.Leaf
+        assertEquals("s1", songTile.data["title"]); assertEquals("juke://play/s1?t=s1&a=a", songTile.action)
+        val withAlbums = parts.copy(releases = listOf(
+            com.example.juke.models.SpotifyAlbum(artists = emptyList(), externalUrls = com.example.juke.models.SpotifyExternalUrls(), id = "4aawyAB9vmqN3uQ7FjRGTy", images = emptyList(), name = "Al1"),
+            com.example.juke.models.SpotifyAlbum(artists = emptyList(), externalUrls = com.example.juke.models.SpotifyExternalUrls(), id = "0TnOYISbd1XYRBk9myaseg", images = emptyList(), name = "Al2"),
+        ))
+        val wide = tree(v2(shelf("rel", "spotify_releases"), p = withAlbums).first()).children
+        assertEquals(listOf("wide_card", "wide_card"), wide.map { it.type })
+        assertEquals("juke://album/4aawyAB9vmqN3uQ7FjRGTy", wide[0].action)
+    }
+
+    @Test fun `a source with fewer than two items leaves its shelf out`() {
+        assertEquals(false, v2(shelf("rel", "spotify_releases"), shelf("one", "local_rotation", "\"params\":{\"limit\":1}")).any { it.slotId == "rel" || it.slotId == "one" })
+    }
 }

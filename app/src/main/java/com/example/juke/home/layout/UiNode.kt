@@ -222,7 +222,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         private val V1_BOUND = HomeLayoutParser.TYPES - "banner"
         private val STYLE_REASONS = listOf("only inside", "deeper than", "hero needs", "shelf has fewer", "shelf children", "no text", "pill button", "more than 2 images", "more than 12 children", "more than 20 children", "surface below")
         private val SHELF_ONLY = setOf("wide_card", "chip")
-        private val ITEM_TYPES = setOf("tile", "wide_card", "hero", "chip", "text_block")
+        private val ITEM_TYPES = setOf("tile", "wide_card")
         /** Required string in `data` per type. */
         private val REQUIRED = mapOf("tile" to "title", "wide_card" to "title", "hero" to "title", "chip" to "label", "text_block" to "body",
             "banner" to "title", "text" to "text", "image" to "url", "button" to "label")

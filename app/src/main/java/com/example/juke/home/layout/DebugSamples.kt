@@ -19,7 +19,7 @@ object DebugSamples {
     /** The static sections of a v2 document: tree nodes and banners. Source-bound ones (radio, local rows) are left out. */
     fun cardsFrom(text: String): List<HomeSection> =
         HomeLayoutParser.parse(text, Int.MAX_VALUE, Instant.now()).layout?.sections.orEmpty().mapNotNull { s ->
-            s.node?.let { HomeSection.RemoteCard(s.id, it) }
+            s.node?.takeUnless { it.type == "shelf" && it.source != null }?.let { HomeSection.RemoteCard(s.id, it) } // a source-bound shelf needs the feed
                 ?: s.banner?.let { HomeSection.Banner(s.id, it.title, it.body, it.image?.takeIf(HomeHead::allowedImage), it.button, s.action) }
         }
 
