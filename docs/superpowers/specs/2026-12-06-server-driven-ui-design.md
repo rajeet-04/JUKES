@@ -669,3 +669,53 @@ Each line = one commit, tests first where code is logic. App test command: `./gr
 | More screens | same envelope for Search/Library headers, release notes, next year's Spun cards |
 | Desktop app | share the manifest and renderer vocabulary |
 | Opted-out users need remote fixes | a non-experiment config endpoint on the Worker (no PostHog) |
+
+---
+
+## 13. Spike results (Stage 4 renderer, 2026-12-06)
+
+Branch `spike/renderer`, throwaway. Same sample in every candidate: one shelf (header + 6 tiles) and one hero card (image, title, body, button). Native = today's kit (`SectionHeader`, `CoverCard`, `BannerCard`); (a) = own registry over kotlinx-serialization `Node` (`ui/spike/OwnRenderer.kt`; `tile`/`hero` map to the kit, plus `shelf` and the seven primitives); (b) = DivKit **33.14.0** (`com.yandex.div:div`, latest on Maven Central 2026-11-30) in `AndroidView` (`ui/spike/DivKitSample.kt`). DivKit has no Compose renderer: `compose-interop` hosts Compose *inside* a Div card, the reverse of what we need. The screen is Power Tools, Renderer spike (debug builds, or `-Pspike=true` for release builds).
+
+### 13.1 Numbers
+
+Method: release APK = `./gradlew :app:assembleRelease` (R8 on, debug-signed as the project does; `aapt2 dump badging` shows no `testOnly`), built at baseline (commit before the spike), +own, +DivKit; `-Pspike=true` for the last two so the entry is not dead-stripped. Render: emulator-5554, debug build, 3 cold app starts, each 10 mounts per candidate (fresh composition each, candidate order rotated every round), `nanoTime` from the candidate's first composition to first layout / first draw, logcat tag `RendererSpike`. The own and DivKit numbers include JSON decode (own decode alone: 0.3-0.6 ms average of 20).
+
+| Measure | Baseline | (a) own | (b) DivKit | Gate |
+|---|---|---|---|---|
+| Release APK bytes | 4,352,578 | 4,360,142 (+7,564) | 5,670,256 (+1,317,678 = 1.26 MiB) | (b) - baseline <= 2.0 MB: **pass** |
+| Dex methods (sum of dex headers) | 54,445 | 54,487 (+42) | 69,584 (+15,139) | recorded |
+| Dex bytes | 7,883,260 | 7,904,028 | 10,199,852 (+2.3 MB) | recorded |
+| New runtime artifacts | - | 0 | 37 (15 `com.yandex.div:*` modules, AppCompat, RecyclerView, ViewPager2, androidsvg, yatagan, kotlinx-datetime, atomicfu, ...) | recorded |
+
+First render, median of 10 mounts, ms (per app start: run1 / run2 / run3, then median of the three):
+
+| Candidate | First draw | First layout | First-ever mount in the process (draw) |
+|---|---|---|---|
+| native | 14.4 / 14.2 / 15.4 = **14.4** | 12.3 / 12.2 / 12.8 = 12.3 | 24.5 / 26.7 / 25.8 |
+| (a) own | 14.4 / 14.3 / 15.2 = **14.4** | 12.2 / 12.3 / 13.0 = 12.3 | 16.8 / 33.3 / 25.4 |
+| (b) DivKit | 10.9 / 10.8 / 11.8 = **10.9** | 10.3 / 10.2 / 11.0 = 10.3 | 102.0 / 97.1 / 111.0 |
+
+Gate "(b) <= (a) x 1.2" on the 10-mount median: 10.9 <= 17.3, **pass**. Own equals native (the registry adds nothing measurable). DivKit's warm mount is faster only because it draws less (no `glassPane`, no `LazyRow` subcomposition); its first mount in a process costs about 100 ms (Div2Context/Dagger graph, class loading), 4-6x the others. A first Home with a DivKit card would pay that once per cold start. Same-build spread between app starts is about 1 ms, so the ranking is not noise.
+
+Screenshots (light theme, native, own, DivKit stacked, then the JSON-only primitive card):
+`/private/tmp/claude-501/s/470177364577/scratchpad/spike-light-1-native-own.png`, `.../spike-light-2-own-divkit.png`, `.../spike-light-3-divkit-primitive.png`.
+
+### 13.2 Other gates
+
+| Gate | (a) own | (b) DivKit |
+|---|---|---|
+| Look: glass and typography identical to native | **yes**: uses the kit and tokens, so identical by construction (screenshot 1) | **no**: layout and type match closely, but `glassPane` (specular rim, sheen, lifted shadow) cannot be expressed; the spike falls back to a flat translucent fill plus 1 dp stroke. Colors are baked into the JSON from the theme at bind time (DivKit cannot read Compose tokens); app font needs a `DivTypefaceProvider` (not done) |
+| Code: LOC for the cards + registry | 106 (registry, 7 primitives, shelf, tile, hero) + about 12 of JSON; tile/hero reuse about 90 existing kit lines | 116 total, of which about 65 are JSON, plus image loader (Coil 2 adapter), action handler, context. So (a) needs nowhere near 2x |
+| New card by JSON only | yes, exercised (box/column/image/text/button card in screenshot 3) | yes by construction, not exercised |
+| Safety: unknown type skipped | yes (`registry[type]?.invoke`) | DivKit tolerates unknown fields but not our vocabulary rules |
+| Safety: actions limited to `juke://` | yes (single `act`) | yes, by overriding `DivActionHandler.handleAction` and not calling super (drops typed actions and `div-action://`); but DivKit's expression language (`@{...}`), variables and any image URL stay live unless a separate JSON pre-validator forbids them, and that validator is the same work as our own decoder |
+
+### 13.3 Decision (rule in section 9)
+
+**(a) own registry.** The default holds: DivKit fails the look gate (glass cannot be reproduced) and, although it passes the size gate (+1.26 MiB, 4.35 to 5.67 MB, about 30%) and the warm-render gate, it adds 15k methods, 37 artifacts including AppCompat, a 100 ms first-mount cost, and a second vocabulary to validate; and (a) does not need more than 2x its LOC. Stage 4 proceeds as written in 3.6 and the task list (item 1 done by this section).
+
+Things the spike surfaced for Stage 4:
+- Registry composables must take only validated models; the spike's `Node` is a loose map model and is not the final `UiNode`.
+- `tile`/`hero` as kit wrappers cost 0 ms and 7.5 KB; most Stage 4 work is the decoder, limits and tests, not drawing.
+- The spike did not implement image host allowlisting, depth/size limits or per-node error boundaries (section 6); those are Stage 4 items 2-3.
+- If DivKit is ever revisited: cache its context per activity lifecycle, not per process (the spike's cached `Div2Context` lost its images after a dark-mode activity recreation).
