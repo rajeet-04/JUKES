@@ -21,10 +21,10 @@ import com.example.juke.utils.rememberJukeHaptics
 
 /** The clear liquid-glass pill of Home's mood row; a picked one is a brighter body of the same glass. */
 @Composable
-internal fun GlassChip(label: String, on: Boolean, clickLabel: String, onClick: () -> Unit) {
+internal fun GlassChip(label: String, on: Boolean, clickLabel: String, touchTarget: Boolean = false, onClick: () -> Unit) {
     val haptic = rememberJukeHaptics()
-    // The pill stays 38 dp tall; the touch target is 48.
-    Box(Modifier.minimumInteractiveComponentSize()) { Box(
+    // [touchTarget] grows the layout to a 48 dp target around the pill; Home's own mood row stays as it was (no growth).
+    Box(if (touchTarget) Modifier.minimumInteractiveComponentSize() else Modifier) { Box(
         Modifier
             .clip(GlassShapes.Pill)
             .liquidGlass(shape = GlassShapes.Pill, fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.22f else 0.05f), blur = 2.dp)
