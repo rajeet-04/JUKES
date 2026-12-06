@@ -14,6 +14,8 @@ import com.example.juke.home.FeedPager
 import com.example.juke.home.HomeSection
 import com.example.juke.home.LocalSections
 import com.example.juke.home.YtmCharts
+import com.example.juke.home.layout.HomeHead
+import com.example.juke.home.layout.HomeParts
 import com.example.juke.models.SpotifyAlbum
 import com.example.juke.models.Track
 import com.example.juke.network.JukesApi
@@ -187,16 +189,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(sections = moodSections) }
             return
         }
-        val head = buildList {
-            page1.getOrNull(0)?.let(::add)
-            if (local.speedDial.size >= Flags[Cfg.homeMinSpeedDial]) add(HomeSection.SpeedDial("speed_dial", "Speed dial", local.speedDial))
-            page1.getOrNull(1)?.let(::add)
-            if (local.forgotten.size >= Flags[Cfg.homeMinForgotten]) add(HomeSection.LocalRow("forgotten", "Forgotten favourites", local.forgotten))
-            if (releases.isNotEmpty()) add(HomeSection.Releases("releases", "New releases", releases))
-            page1.getOrNull(2)?.let(::add)
-            if (trending.isNotEmpty()) add(HomeSection.Ranked("trending", "Trending songs", trending.take(Flags[Cfg.homeTrendingMax])))
-            if (local.rotation.isNotEmpty()) add(HomeSection.LocalRow("rotation", "Back in rotation", local.rotation))
-        }
+        val head = HomeHead.build(HomeParts(page1, local.speedDial, local.forgotten, local.rotation, releases, trending))
         _uiState.update { it.copy(sections = head + tail) }
     }
 
