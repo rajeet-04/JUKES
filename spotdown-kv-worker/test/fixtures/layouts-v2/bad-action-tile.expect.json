@@ -1,1 +1,1 @@
-{"app":40,"now":"2026-12-06T12:00:00Z","rejected":false,"surviving":["picks","picks/ok","picks/teleport","picks/noarg","picks/evilurl"],"image_omitted":[],"style_dropped":[],"no_action":["picks/teleport","picks/noarg","picks/evilurl"]}
+{"app":40,"now":"2026-12-06T12:00:00Z","rejected":false,"surviving":["picks","picks/ok","picks/teleport","picks/noarg","picks/evilurl","picks/shortid"],"image_omitted":[],"style_dropped":[],"no_action":["picks/teleport","picks/noarg","picks/evilurl","picks/shortid"]}

@@ -13,18 +13,19 @@ const ITEM_TYPES = ['tile', 'wide_card', 'hero', 'chip', 'text_block'];
 const REQUIRED: Record<string, string> = { tile: 'title', wide_card: 'title', hero: 'title', chip: 'label', text_block: 'body', banner: 'title', text: 'text', image: 'url', button: 'label' };
 const IMAGE_KEYS = ['image', 'url'];
 
-// Style tokens by name only (spec 3.6). Unknown token or key = renderer default; never raw hex or dp.
+// Style tokens by name only (renderer visual spec section 1, 34 tokens). Unknown token or key = renderer default; never raw hex or dp.
 export const TOKENS: Record<string, string[]> = {
-    text: ['title.lg', 'title.md', 'body.md', 'body.sm', 'label.md'],
-    color: ['on_surface', 'on_surface_variant', 'primary', 'accent'],
-    surface: ['none', 'glass', 'glass.thin'],
+    text: ['display', 'title.lg', 'title.md', 'body', 'caption', 'label'],
+    weight: ['semibold', 'bold'],
+    color: ['on_surface', 'muted', 'accent'],
+    surface: ['plain', 'glass.thin', 'glass', 'glass.raised'],
     padding: ['xs', 's', 'm', 'l', 'xl'],
     gap: ['xs', 's', 'm', 'l', 'xl'],
-    size: ['xs', 's', 'm', 'l', 'xl'],
-    corner: ['card', 'pill', 'none'],
-    aspect: ['1_1', '16_9', '4_3'],
+    size: ['xs', 's', 'm', 'l', 'xl', 'thumb', 'art', 'cover', 'fill'], // spacing (spacer) and image sizes
+    corner: ['card', 'art', 'pill', 'none'],
+    aspect: ['1_1'],
     align: ['start', 'center', 'end'],
-    max_lines: ['1', '2', '3', '4'],
+    max_lines: ['1', '2', '3', '4', '5', '6'],
     kind: ['pill', 'text'],
 };
 const LAYOUTS = ['row', 'grid2', 'list'];

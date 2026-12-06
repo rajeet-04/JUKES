@@ -24,7 +24,8 @@
      },
      "style": {
       "text": "title.huge",
-      "color": "primary"
+      "color": "primary",
+      "max_lines": "7"
      }
     }
    ]

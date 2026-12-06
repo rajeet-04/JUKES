@@ -65,7 +65,7 @@
       "title": "W",
       "badge": "new"
      },
-     "action": "juke://album/abc"
+     "action": "juke://album/4aawyAB9vmqN3uQ7FjRGTy"
     }
    ]
   },
@@ -89,7 +89,7 @@
     "title": "H",
     "eyebrow": "E"
    },
-   "action": "juke://mix?seed=abc&title=T"
+   "action": "juke://mix?seed=dQw4w9WgXcQ&title=T"
   },
   {
    "type": "text_block",
@@ -99,7 +99,7 @@
     "body": "hello"
    },
    "style": {
-    "text": "body.md"
+    "text": "body"
    }
   },
   {
@@ -128,8 +128,8 @@
        },
        "style": {
         "text": "title.lg",
-        "color": "primary",
-        "max_lines": "2"
+        "color": "muted",
+        "max_lines": "6"
        }
       },
       {
@@ -139,7 +139,7 @@
         "url": "https://j.rajeet.in/x.png"
        },
        "style": {
-        "aspect": "16_9",
+        "aspect": "1_1",
         "corner": "card"
        }
       },

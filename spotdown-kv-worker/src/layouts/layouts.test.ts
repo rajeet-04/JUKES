@@ -91,11 +91,11 @@ test('authoring rules: banner', () => {
 
 test('authoring rules: every action verb of spec section 4', () => {
     const ok = [
-        'juke://play/abc123?t=Song&a=Artist', 'juke://queue/abc123', 'juke://album/4aawyAB9vmqN3uQ7FjRGTy', 'juke://artist/0TnOYISbd1XYRBk9myaseg',
-        'juke://mix?seed=abc123&title=Chill', 'juke://mood/Chill', 'juke://screen/home', 'juke://screen/spun',
+        'juke://play/dQw4w9WgXcQ?t=Song&a=Artist', 'juke://queue/dQw4w9WgXcQ', 'juke://album/4aawyAB9vmqN3uQ7FjRGTy', 'juke://artist/0TnOYISbd1XYRBk9myaseg',
+        'juke://mix?seed=dQw4w9WgXcQ&title=Chill', 'juke://mood/Chill', 'juke://screen/home', 'juke://screen/spun',
         'juke://url?u=https%3A%2F%2Fgithub.com%2Fx', 'juke://url?u=https%3A%2F%2Fj.rajeet.in%2Fp%2Fabc', 'juke://p/abcdefghij', 'juke://j/ABC234',
     ];
     for (const action of ok) expect([action, validateLayout(banner({ action }))]).toEqual([action, []]);
-    for (const action of ['juke://play', 'juke://mix', 'juke://mix?title=x', 'juke://url', 'juke://url?u=http%3A%2F%2Fgithub.com', 'juke://', 'juke://play/' + 'a'.repeat(1000)])
+    for (const action of ['juke://play', 'juke://mix', 'juke://mix?title=x', 'juke://url', 'juke://url?u=http%3A%2F%2Fgithub.com', 'juke://', 'juke://play/abc123', 'juke://album/nope', 'juke://mix?seed=x', 'juke://p/short', 'juke://j/ABC10I', 'juke://url?u=https%3A%2F%2Fgithub.com%40evil.example%2F', 'juke://play/' + 'a'.repeat(1000)])
         expect(validateLayout(banner({ action })).length).toBeGreaterThan(0);
 });

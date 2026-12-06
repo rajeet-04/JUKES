@@ -46,6 +46,15 @@
     },
     {
      "type": "tile",
+     "id": "shortid",
+     "data": {
+      "title": "shortid",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://play/abc"
+    },
+    {
+     "type": "tile",
      "id": "https",
      "data": {
       "title": "https",

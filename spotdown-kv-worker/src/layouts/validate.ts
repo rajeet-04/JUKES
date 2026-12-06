@@ -27,20 +27,28 @@ export const IMAGE_HOSTS = ['i.ytimg.com', 'lh3.googleusercontent.com', 'i.scdn.
 const URL_HOSTS = ['github.com', 'j.rajeet.in', 'rajeet.in'];
 const SCREENS = ['home', 'search', 'library', 'settings', 'spun'];
 
-/** Spec section 4 grammar. Null = parses; the client treats an unparseable action as "card without action". */
+const VIDEO = /^[A-Za-z0-9_-]{11}$/;
+const SPOTIFY = /^[0-9A-Za-z]{22}$/;
+
+/** Spec section 4 grammar, as strict as the app's `parseAction`. Null = parses; the client treats an unparseable action as "card without action". */
 export function actionError(uri: string): string | null {
+    if (uri.length > 1000 || /[\s<>"{}|\\^`]/.test(uri)) return 'not a valid juke:// uri';
     const m = /^juke:\/\/([a-z]+)(?:\/([^?]*))?(?:\?(.*))?$/.exec(uri);
     if (!m) return 'not a juke:// action';
     const [, verb, arg, query] = m;
     const q = new URLSearchParams(query ?? '');
     const need = (ok: boolean) => (ok ? null : `bad argument for ${verb}`);
     switch (verb) {
-        case 'play': case 'queue': case 'album': case 'artist': case 'mood': case 'p': case 'j': return need(!!arg);
-        case 'mix': return need(!!q.get('seed'));
+        case 'play': case 'queue': return need(VIDEO.test(arg ?? ''));
+        case 'album': case 'artist': return need(SPOTIFY.test(arg ?? ''));
+        case 'mix': return need(VIDEO.test(q.get('seed') ?? ''));
+        case 'mood': try { const t = decodeURIComponent(arg ?? ''); return need(t.length >= 1 && t.length <= 60); } catch { return need(false); }
+        case 'p': return need(/^[0-9A-Za-z]{10}$/.test(arg ?? ''));
+        case 'j': return need(/^[A-HJKMNP-Za-hjkmnp-z2-9]{6}$/.test(arg ?? ''));
         case 'screen': return need(SCREENS.includes(arg ?? ''));
         case 'url': try {
             const u = new URL(q.get('u') ?? '');
-            return need(u.protocol === 'https:' && URL_HOSTS.includes(u.hostname));
+            return need(u.protocol === 'https:' && URL_HOSTS.includes(u.hostname) && !u.username && !u.password);
         } catch { return need(false); }
         default: return `unknown verb ${verb}`;
     }
