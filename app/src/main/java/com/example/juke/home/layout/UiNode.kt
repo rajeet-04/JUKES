@@ -49,7 +49,17 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
     private var count = 0
 
     /** One top-level node (the parser has already gated and de-duplicated it). */
-    fun decode(el: JsonElement): UiNode? = node(el, "", 1, true)?.takeUnless { overflow }
+    fun decode(el: JsonElement): UiNode? = top(el)?.takeUnless { overflow }
+
+    /** A top-level node plus the card rules: a primitive card that breaks one is dropped whole, with what it reported and counted. */
+    private fun top(el: JsonElement): UiNode? {
+        val snap = intArrayOf(surviving.size, imageOmitted.size, styleDropped.size, noAction.size, count)
+        val n = node(el, "", 1, true, null) ?: return null
+        val why = CardRules.problem(n) ?: return n
+        surviving.subList(snap[0], surviving.size).clear(); imageOmitted.subList(snap[1], imageOmitted.size).clear()
+        styleDropped.subList(snap[2], styleDropped.size).clear(); noAction.subList(snap[3], noAction.size).clear(); count = snap[4]
+        return bad("${n.id}: $why")
+    }
 
     /** The client view of a whole document, as `analyzeV2`. Returns true when it is rejected. */
     fun analyze(text: String): Boolean {
@@ -59,14 +69,14 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         for (s in raw.take(HomeLayoutParser.MAX_SECTIONS)) {
             val id = ((s as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (id != null && id in seen) { why = "duplicate id"; continue }
-            node(s, "", 1, true)
+            top(s)
             if (id != null && ID.matches(id)) seen += id
         }
         if (overflow) surviving.clear()
         return overflow || surviving.none { '/' !in it }
     }
 
-    private fun node(el: JsonElement, parent: String, depth: Int, top: Boolean): UiNode? {
+    private fun node(el: JsonElement, parent: String, depth: Int, top: Boolean, parentType: String?): UiNode? {
         val o = el as? JsonObject ?: return bad("not an object")
         val id = str(o["id"])?.takeIf(ID::matches) ?: return bad("bad id")
         val path = if (parent.isEmpty()) id else "$parent/$id"
@@ -80,6 +90,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         if ((minApp != null && minApp > app) || (maxApp != null && maxApp < app) || (start != null && now < start) || (end != null && now >= end)) {
             why = "$path: outside window"; return null
         }
+        if (type in SHELF_ONLY && parentType != "shelf") return bad("$path: $type only inside a shelf")
         if (depth > MAX_DEPTH) return bad("$path: deeper than $MAX_DEPTH")
 
         var style = emptyMap<String, String>(); var data = emptyMap<String, String>(); var params = emptyMap<String, String>()
@@ -95,7 +106,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
             source = o["source"]?.let { str(it)?.takeIf { s -> s.length <= 40 } ?: return bad("$path: bad source") }
             action = o["action"]?.let { str(it)?.takeIf { a -> a.startsWith("juke://") && a.length <= MAX_ACTION } ?: return bad("$path: bad action") }
             params = o["params"]?.let { params(it) ?: return bad("$path: bad params") }.orEmpty()
-            style = o["style"]?.let { it as? JsonObject ?: return bad("$path: bad style") }?.let(::styleOf).orEmpty()
+            style = o["style"]?.let { it as? JsonObject ?: return bad("$path: bad style") }?.let { styleOf(it, top) }.orEmpty()
             val d = o["data"]?.let { it as? JsonObject ?: return bad("$path: bad data") }
             data = d?.let { data(it, type) ?: return bad("$path: bad data") }.orEmpty()
             REQUIRED[type]?.let { k -> if (d?.get(k)?.let { str(it)?.isNotEmpty() } != true) return bad("$path: data.$k required") }
@@ -112,7 +123,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         if (++count > MAX_NODES) { overflow = true; return bad("more than $MAX_NODES nodes") }
         surviving += path
         if (!v1) {
-            o["style"]?.let { (it as JsonObject).forEach { (k, v) -> if (k in TOKENS && (str(v) !in TOKENS[k]!!)) styleDropped += "$path:$k" } }
+            o["style"]?.let { (it as JsonObject).forEach { (k, v) -> if (k in TOKENS && !tokenOk(k, v, top)) styleDropped += "$path:$k" } }
             for (k in listOf("image", "url")) {
                 val u = (o["data"] as? JsonObject)?.get(k)?.let { (it as JsonPrimitive).content } ?: continue
                 if (!(k == "url" && type != "image") && !HomeHead.allowedImage(u)) imageOmitted += path
@@ -125,7 +136,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         for (c in kids.take(MAX_CHILDREN)) {
             val cid = ((c as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (cid != null && cid in seen) { why = "$path/$cid: duplicate id"; continue }
-            node(c, path, depth + 1, false)?.let(out::add)
+            node(c, path, depth + 1, false, type)?.let(out::add)
             if (cid != null && ID.matches(cid)) seen += cid
         }
         return UiNode.Container(type, id, style, action, source, title, params, out)
@@ -134,8 +145,11 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
     private fun bad(m: String): UiNode? { why = m; return null }
 
     /** Known keys with a known token only; the rest is ignored and the renderer's default applies. */
-    private fun styleOf(o: JsonObject): Map<String, String> =
-        o.mapNotNull { (k, v) -> str(v)?.takeIf { it in TOKENS[k].orEmpty() }?.let { k to it } }.toMap()
+    private fun styleOf(o: JsonObject, top: Boolean): Map<String, String> =
+        o.mapNotNull { (k, v) -> str(v)?.takeIf { tokenOk(k, v, top) }?.let { k to it } }.toMap()
+
+    /** In the vocabulary, and `display` text only on a top-level node. */
+    private fun tokenOk(k: String, v: JsonElement, top: Boolean) = str(v)?.let { it in TOKENS[k].orEmpty() && !(k == "text" && it == "display" && !top) } == true
 
     /** Primitives only, <= 500 chars; an `image` (or an `image` node's `url`) outside the allow-list is omitted, the node stays. */
     private fun data(o: JsonObject, type: String): Map<String, String>? {
@@ -173,6 +187,7 @@ class UiNodeDecoder(private val app: Int, private val now: Instant) {
         val CHROME = setOf("chips", "spun_card")
         private val NEW_TYPES = TYPES + CHROME + "banner"
         private val V1_BOUND = HomeLayoutParser.TYPES - "banner"
+        private val SHELF_ONLY = setOf("wide_card", "chip")
         private val ITEM_TYPES = setOf("tile", "wide_card", "hero", "chip", "text_block")
         /** Required string in `data` per type. */
         private val REQUIRED = mapOf("tile" to "title", "wide_card" to "title", "hero" to "title", "chip" to "label", "text_block" to "body",

@@ -14,6 +14,8 @@ class UiNodeTest {
     private fun obj(s: String) = Json.parseToJsonElement(s) as JsonObject
     private fun text(extra: String = "", id: String = "t") = """{"type":"text","id":"$id","data":{"text":"hi"}${if (extra.isEmpty()) "" else ",$extra"}}"""
     private fun col(vararg kids: String, extra: String = "") = """{"type":"column","id":"c","children":[${kids.joinToString(",")}]${if (extra.isEmpty()) "" else ",$extra"}}"""
+    /** A shelf has no card rules, so the size and depth limits can be tested alone. */
+    private fun shelf(vararg kids: String) = """{"type":"shelf","id":"c","children":[${kids.joinToString(",")}]}"""
 
     @Test fun `a leaf keeps its data and only known style tokens`() {
         val n = dec().decode(obj(text("\"style\":{\"text\":\"title.lg\",\"color\":\"neon\",\"wiggle\":\"yes\",\"padding\":\"m\"}"))) as UiNode.Leaf
@@ -32,7 +34,7 @@ class UiNodeTest {
     }
 
     @Test fun `a node deeper than 8 is dropped with its subtree, the rest stays`() {
-        fun nest(d: Int): String = if (d == 1) text() else col(nest(d - 1))
+        fun nest(d: Int): String = if (d == 1) text() else shelf(nest(d - 1))
         val d = dec()
         assertNotNull(d.decode(obj(nest(8))))
         val n = d.decode(obj(nest(9))) as UiNode.Container // 9 deep: the text leaf at depth 9 is gone
@@ -42,12 +44,12 @@ class UiNodeTest {
     }
 
     @Test fun `children past 50 are dropped and a document over 500 nodes overflows`() {
-        val n = dec().decode(obj(col(*Array(51) { text(id = "n$it") }))) as UiNode.Container
+        val n = dec().decode(obj(shelf(*Array(51) { text(id = "n$it") }))) as UiNode.Container
         assertEquals(50, n.children.size)
         val d = dec()
-        repeat(9) { d.decode(obj(col(*Array(50) { text(id = "n$it") }))) } // 9 x 51 = 459
+        repeat(9) { d.decode(obj(shelf(*Array(50) { text(id = "n$it") }))) } // 9 x 51 = 459
         assertEquals(false, d.overflow)
-        d.decode(obj(col(*Array(50) { text(id = "n$it") })))
+        d.decode(obj(shelf(*Array(50) { text(id = "n$it") })))
         assertEquals(true, d.overflow)
     }
 
@@ -113,5 +115,26 @@ class UiNodeTest {
         assertEquals(listOf("moods", "spun"), p.layout!!.sections.map { it.id })
         assertEquals(listOf("chips", "spun_card"), p.layout!!.sections.map { it.node!!.type })
         assertEquals(listOf("bad_section"), p.issues.map { it.kind })
+    }
+
+    @Test fun `chip and wide_card live only directly in a shelf, display text only at the top`() {
+        val chip = { id: String -> """{"type":"chip","id":"$id","data":{"label":"x"}}""" }
+        val shelf = """{"type":"shelf","id":"s","children":[${chip("a")},${chip("b")}]}"""
+        assertEquals(listOf("a", "b"), (dec().decode(obj(shelf)) as UiNode.Container).children.map { it.id })
+        assertNull(dec().decode(obj(chip("a"))))
+        val col = dec().decode(obj(col(text(id = "t"), chip("c"), extra = "\"style\":{\"surface\":\"glass\"}"))) as UiNode.Container
+        assertEquals(listOf("t"), col.children.map { it.id })
+        val d = dec()
+        val blk = """{"type":"text_block","id":"b","style":{"text":"display"},"data":{"body":"x"}}"""
+        assertEquals("display", d.decode(obj(blk))!!.style["text"])
+        val nested = d.decode(obj("""{"type":"shelf","id":"s2","children":[$blk,{"type":"text_block","id":"c","data":{"body":"y"}}]}""")) as UiNode.Container
+        assertNull(nested.children[0].style["text"]); assertEquals(listOf("s2/b:text"), d.styleDropped)
+    }
+
+    @Test fun `a primitive card that breaks a card rule is dropped whole with what it reported`() {
+        val d = dec()
+        assertNull(d.decode(obj("""{"type":"box","id":"c","children":[{"type":"image","id":"i","data":{"url":"https://evil.example/x.png"}}]}""")))
+        assertEquals(emptyList<String>(), d.surviving); assertEquals(emptyList<String>(), d.imageOmitted)
+        assertEquals("c: no text", d.why)
     }
 }
