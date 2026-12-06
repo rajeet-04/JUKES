@@ -1,0 +1,82 @@
+package com.example.juke.config
+
+import android.content.Context
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.ConcurrentHashMap
+
+enum class Source { OVERRIDE, POSTHOG, CACHE, DEFAULT }
+
+/**
+ * Typed settings with compiled defaults. Values are a frozen snapshot of what was stored at [init]: a new PostHog answer
+ * or override only shows on the next cold start. [get] never blocks and never throws.
+ */
+object Flags {
+    private const val MAX_PAYLOAD = 4096
+
+    private var store: FlagStore? = null
+    @Volatile private var frozen = StoredConfig()
+    /** What is persisted; differs from [frozen] once an answer or override arrives this session. */
+    private var latest = StoredConfig()
+    @Volatile private var analyticsOn = true
+    private val resolved = ConcurrentHashMap<String, Pair<Any, Source>>()
+
+    fun init(context: Context) = init(SharedPrefsFlagStore(context), com.example.juke.analytics.AnalyticsManager.isEnabled(context))
+
+    internal fun init(store: FlagStore, analyticsOn: Boolean) {
+        this.store = store
+        this.analyticsOn = analyticsOn
+        frozen = store.read() ?: StoredConfig()
+        latest = frozen
+        resolved.clear()
+    }
+
+    /** null clears. Applies on the next cold start. */
+    @Synchronized
+    fun setOverride(flag: Flag<*>, value: Any?) {
+        val raw: JsonElement? = when (value) {
+            null -> null
+            is Boolean -> JsonPrimitive(value)
+            is Number -> JsonPrimitive(value)
+            else -> JsonPrimitive(value.toString())
+        }
+        update { it.copy(overrides = if (raw == null) it.overrides - flag.key else it.overrides + (flag.key to raw)) }
+    }
+
+    @Synchronized
+    private fun update(f: (StoredConfig) -> StoredConfig) {
+        latest = f(latest)
+        store?.write(latest)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    operator fun <T : Any> get(flag: Flag<T>): T = pick(flag).first as T
+
+    fun source(flag: Flag<*>): Source = pick(flag).second
+
+    private fun pick(flag: Flag<*>): Pair<Any, Source> = resolved.getOrPut(flag.key) { resolve(flag) }
+
+    private fun resolve(flag: Flag<*>): Pair<Any, Source> {
+        val c = frozen
+        c.overrides[flag.key]?.let { flag.parse(it) }?.let { return it to Source.OVERRIDE }
+        if (!analyticsOn) return flag.default to Source.DEFAULT
+        val raw = rawFor(flag.remote, c.answer) ?: return flag.default to Source.DEFAULT
+        flag.parse(raw)?.let { return it to Source.POSTHOG }
+        c.lastGood[flag.key]?.let { flag.parse(it) }?.let { return it to Source.CACHE }
+        return flag.default to Source.DEFAULT
+    }
+
+    /** null = absent. An oversized payload field counts as present but invalid ([JsonNull] fails every parse). */
+    private fun rawFor(remote: Remote, answer: StoredAnswer?): JsonElement? {
+        val r = answer?.flags?.get(if (remote is Remote.Field) remote.flag else (remote as Remote.Variant).flag) ?: return null
+        return when (remote) {
+            is Remote.Variant -> r.variant?.let { JsonPrimitive(it) }
+            is Remote.Field -> {
+                val payload = r.payload as? JsonObject ?: return null
+                if (payload.toString().length > MAX_PAYLOAD) JsonNull else payload[remote.field]
+            }
+        }
+    }
+}
