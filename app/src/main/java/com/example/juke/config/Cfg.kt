@@ -23,7 +23,7 @@ object Cfg {
     val homeCacheFreshMin = IntFlag("home.cache_fresh_min", 30, 0..240, LocalDate.of(2027, 12, 31))
     val recsSeedCount = IntFlag("recs.seed_count", 8, 1..20, LocalDate.of(2027, 12, 31))
     /** Which Home layout to render (Stage 2); the variant key of PostHog flag home-layout. */
-    val homeLayout = StringFlag("home.layout", "default", Regex("^[a-z0-9_-]{1,40}$"), LocalDate.of(2027, 12, 31), Remote.Variant("home-layout"), experiment = true)
+    val homeLayout = StringFlag("home.layout", "default", Regex("^[a-z0-9_-]{1,40}$"), LocalDate.of(2027, 3, 6), Remote.Variant("home-layout"), experiment = true)
 
     val all: List<Flag<*>> = listOf(
         feedPageSize,
