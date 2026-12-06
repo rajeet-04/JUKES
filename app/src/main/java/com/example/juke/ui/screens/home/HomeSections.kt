@@ -68,6 +68,13 @@ import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.theme.GlassLevel
 import com.example.juke.ui.theme.GlassShapes
 import com.example.juke.ui.theme.glassPane
+import com.example.juke.ui.screens.home.kit.ArtImage
+import com.example.juke.ui.screens.home.kit.CoverCard
+import com.example.juke.ui.screens.home.kit.HeroMixCard
+import com.example.juke.ui.screens.home.kit.LoadingVeil
+import com.example.juke.ui.screens.home.kit.MenuSlot
+import com.example.juke.ui.screens.home.kit.ReleaseCard
+import com.example.juke.ui.screens.home.kit.SectionHeader
 import com.example.juke.utils.rememberJukeHaptics
 import com.example.juke.viewmodels.MusicViewModel
 import java.time.LocalDate
@@ -153,31 +160,6 @@ fun HomeSectionView(
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
         is HomeSection.Banner -> Unit // drawn in the next commit
-    }
-}
-
-@Composable
-internal fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (action != null) {
-            TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-            }
-        }
     }
 }
 
@@ -328,138 +310,6 @@ private fun DialTile(track: Track, modifier: Modifier, menu: MenuSlot, onClick: 
         )
     }
 }
-
-/** One mix as a big clear-glass card: a 2×2 cover collage, its name, Play, and a few songs. */
-@Composable
-private fun HeroMixCard(section: HomeSection.HeroMix, loadingId: String?, play: (FeedSong) -> Unit, menu: FeedMenu, onOpen: () -> Unit) {
-    val songs = section.songs
-    Box(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth()
-            .glassPane(GlassShapes.Card, GlassLevel.Thick)
-            .clickable(role = Role.Button, onClickLabel = "Open ${section.subtitle}", onClick = onOpen)
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(112.dp).clip(RoundedCornerShape(16.dp))) {
-                    Column {
-                        songs.take(4).chunked(2).forEach { pair ->
-                            Row { pair.forEach { ArtImage(it.art, Modifier.size(56.dp)) } }
-                        }
-                    }
-                }
-                Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                    Text(section.subtitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${songs.size} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-                    GlassPillButton(text = "Play", onClick = { play(songs.first()) })
-                }
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            songs.drop(4).take(3).forEach { song -> SongLine(song, loadingId == song.videoId, leading = null, menu) { play(song) } }
-        }
-    }
-}
-
-@Composable
-private fun LoadingVeil() {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-    }
-}
-
-private val releaseDateFormat = DateTimeFormatter.ofPattern("MMM d")
-
-@Composable
-private fun ReleaseCard(album: SpotifyAlbum, onClick: () -> Unit, actions: List<MenuAction>) {
-    val haptic = rememberJukeHaptics()
-    var menuOpen by remember { mutableStateOf(false) }
-    val date = remember(album.releaseDate) {
-        album.releaseDate?.let { runCatching { LocalDate.parse(it).format(releaseDateFormat) }.getOrNull() }
-    }
-    val artist = album.artists.joinToString(", ") { it.name }
-    val kind = if (album.albumType == "single") "Single" else "Album"
-    Column(
-        modifier = Modifier
-            .width(148.dp)
-            .glassPane(GlassShapes.Card, GlassLevel.Regular)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${album.name}, $kind by $artist${date?.let { ", released $it" }.orEmpty()}"
-            }
-            .onRightClick { menuOpen = true }
-            .combinedClickable(
-                role = Role.Button,
-                onClickLabel = "Open ${album.name}",
-                onLongClickLabel = "More options for ${album.name}",
-                onLongClick = { haptic.heavyClick(); menuOpen = true }
-            ) { haptic.click(); onClick() }
-    ) {
-        ActionMenu(menuOpen, { menuOpen = false }, actions)
-        ArtImage(album.images.firstOrNull()?.url, Modifier.fillMaxWidth().height(148.dp))
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(album.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(artist, date).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** Square art with a caption over a dark fade, on a glass card; the shared shape for song lanes. */
-@Composable
-private fun CoverCard(
-    title: String,
-    subtitle: String,
-    imageUrl: String?,
-    description: String,
-    loading: Boolean = false,
-    menu: MenuSlot? = null,
-    onClick: () -> Unit,
-) {
-    val haptic = rememberJukeHaptics()
-    var menuOpen by remember { mutableStateOf(false) }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), label = "coverCardScale")
-    Box(
-        modifier = Modifier
-            .size(148.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .glassPane(GlassShapes.Card, GlassLevel.Regular)
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .onRightClick { if (menu != null) menuOpen = true }
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = "Play $title",
-                onLongClickLabel = if (menu == null) null else "More options for $title",
-                onLongClick = if (menu == null) null else ({ haptic.heavyClick(); menuOpen = true })
-            ) { haptic.click(); onClick() }
-    ) {
-        menu?.invoke(menuOpen) { menuOpen = false }
-        ArtImage(imageUrl, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), startY = 160f)))
-        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (loading) LoadingVeil()
-    }
-}
-
-@Composable
-internal fun ArtImage(url: String?, modifier: Modifier) {
-    if (url != null) {
-        AsyncImage(model = url, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
-    } else {
-        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            Icon(JukeIcons.MusicNote, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
-        }
-    }
-}
-
-/** A long-press menu drawn by the card that owns it: (open, close). */
-private typealias MenuSlot = @Composable (Boolean, () -> Unit) -> Unit
 
 /** The long-press menu for one feed song: (song, open, close). */
 internal typealias FeedMenu = @Composable (FeedSong, Boolean, () -> Unit) -> Unit

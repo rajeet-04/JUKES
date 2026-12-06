@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.juke.models.SpotifyAlbum
-import com.example.juke.ui.screens.home.ArtImage
+import com.example.juke.ui.screens.home.kit.ArtImage
 import com.example.juke.ui.theme.GlassLevel
 import com.example.juke.ui.theme.GlassShapes
 import com.example.juke.ui.theme.glassPane
