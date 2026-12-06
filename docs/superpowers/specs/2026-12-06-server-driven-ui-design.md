@@ -361,17 +361,7 @@ Node schema additions (v2):
 }
 ```
 
-Style tokens (closed; unknown token → renderer default):
-
-| Key | Tokens |
-|---|---|
-| `text` | `title.lg` `title.md` `body.md` `body.sm` `label.md` (MaterialTheme typography) |
-| `color` | `on_surface` `on_surface_variant` `primary` `accent` |
-| `surface` | `none` `glass` `glass.thin` (GlassLevel) |
-| `padding`, `gap`, `size` | `xs` 4 · `s` 8 · `m` 12 · `l` 16 · `xl` 24 dp |
-| `corner` | `card` `pill` `none` (GlassShapes) |
-| `aspect` | `1_1` `16_9` `4_3` |
-| `align` | `start` `center` `end` |
+Style tokens (closed; unknown token or key = renderer default): the 34-token vocabulary is in `2026-12-06-renderer-visual-spec.md` section 1, which replaces the table that was here.
 
 Data-bound items: a `shelf` with `source` renders each produced item with `params.item`, filling `data` from closed slots (`{item.title}`, `{item.subtitle}`, `{item.image}`, `{item.action}`); the action defaults to the source's native click (play/queue as today).
 
