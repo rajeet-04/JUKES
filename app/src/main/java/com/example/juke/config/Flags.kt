@@ -15,18 +15,26 @@ enum class Source { OVERRIDE, POSTHOG, CACHE, DEFAULT }
  */
 object Flags {
     private const val MAX_PAYLOAD = 4096
+    /** A boolean PostHog flag at 100% that is never deleted: proves an answer is real. */
+    const val SENTINEL = "jukes-config"
+
 
     private var store: FlagStore? = null
     @Volatile private var frozen = StoredConfig()
     /** What is persisted; differs from [frozen] once an answer or override arrives this session. */
     private var latest = StoredConfig()
     @Volatile private var analyticsOn = true
+    private var registry: List<Flag<*>> = emptyList()
     private val resolved = ConcurrentHashMap<String, Pair<Any, Source>>()
+
+    /** Every declared flag, for Power Tools, the expiry test and answer validation. */
+    val all: List<Flag<*>> = emptyList()
 
     fun init(context: Context) = init(SharedPrefsFlagStore(context), com.example.juke.analytics.AnalyticsManager.isEnabled(context))
 
-    internal fun init(store: FlagStore, analyticsOn: Boolean) {
+    internal fun init(store: FlagStore, analyticsOn: Boolean, registry: List<Flag<*>> = all) {
         this.store = store
+        this.registry = registry
         this.analyticsOn = analyticsOn
         frozen = store.read() ?: StoredConfig()
         latest = frozen
@@ -43,6 +51,19 @@ object Flags {
             else -> JsonPrimitive(value.toString())
         }
         update { it.copy(overrides = if (raw == null) it.overrides - flag.key else it.overrides + (flag.key to raw)) }
+    }
+
+    /**
+     * PostHog.onFeatureFlags. Keeps the previous answer when this one is an error or lacks the sentinel (PostHog returns
+     * no flags over quota; that must not reset everyone to defaults). Applies on the next cold start.
+     */
+    fun onPostHogFlags(a: PostHogAnswer) {
+        if (a.errorsLoading || a.flags[SENTINEL] == null) return
+        val stored = StoredAnswer(java.time.Instant.now().toString(), com.example.juke.BuildConfig.VERSION_CODE, a.flags)
+        update { c ->
+            val good = registry.mapNotNull { f -> rawFor(f.remote, stored)?.takeIf { f.parse(it) != null }?.let { f.key to it } }
+            c.copy(answer = stored, lastGood = c.lastGood + good)
+        }
     }
 
     @Synchronized

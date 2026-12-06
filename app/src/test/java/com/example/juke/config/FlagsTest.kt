@@ -18,7 +18,9 @@ class FlagsTest {
 
     private fun answer(vararg f: Pair<String, FlagResult?>) = StoredAnswer(flags = mapOf(*f))
     private fun cfg(field: String, v: Int) = "cfg-feed" to FlagResult(payload = JsonObject(mapOf(field to JsonPrimitive(v))))
-    private fun boot(c: StoredConfig?, on: Boolean = true) = Flags.init(FakeStore(c), on)
+    private fun boot(c: StoredConfig?, on: Boolean = true) = Flags.init(FakeStore(c), on, listOf(picks, layout))
+    private val sentinel = Flags.SENTINEL to FlagResult()
+    private fun answer(errors: Boolean, vararg f: Pair<String, FlagResult?>) = PostHogAnswer(errors, mapOf(*f))
 
     @Test fun `nothing stored gives the default`() {
         boot(null)
@@ -90,5 +92,48 @@ class FlagsTest {
         assertEquals(9, Flags[picks])
         Flags.setOverride(picks, null); Flags.init(store, true)
         assertEquals(20, Flags[picks])
+    }
+
+    private fun ph(a: PostHogAnswer): StoredConfig { val st = FakeStore(); Flags.init(st, true, listOf(picks, layout)); Flags.onPostHogFlags(a); return st.stored!! }
+
+    @Test fun `a good answer is stored with last good values`() {
+        val c = ph(answer(false, sentinel, cfg("quick_picks", 12), "home-layout" to FlagResult(variant = "releases-first")))
+        assertEquals(JsonPrimitive(12), c.lastGood["feed.quick_picks"])
+        assertEquals(JsonPrimitive("releases-first"), c.lastGood["home.layout"])
+        assertEquals(setOf(Flags.SENTINEL, "cfg-feed", "home-layout"), c.answer!!.flags.keys)
+    }
+
+    @Test fun `errors loading keeps the previous answer`() {
+        val st = FakeStore(); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 12)))
+        Flags.onPostHogFlags(answer(true, sentinel, cfg("quick_picks", 5)))
+        assertEquals(JsonPrimitive(12), st.stored!!.answer!!.flags["cfg-feed"]!!.payload!!.let { (it as JsonObject)["quick_picks"] })
+    }
+
+    @Test fun `an answer without the sentinel is dropped`() {
+        val st = FakeStore(); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, cfg("quick_picks", 12)))
+        assertEquals(null, st.stored)
+        Flags.onPostHogFlags(answer(false, sentinel, "cfg-feed" to null))
+        assertEquals(null, st.stored!!.answer!!.flags["cfg-feed"])
+    }
+
+    @Test fun `an invalid value does not replace last good, an absent flag keeps it too`() {
+        val st = FakeStore(); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 12)))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 999)))
+        assertEquals(JsonPrimitive(12), st.stored!!.lastGood["feed.quick_picks"])
+        Flags.onPostHogFlags(answer(false, sentinel, "cfg-feed" to null))
+        assertEquals(JsonPrimitive(12), st.stored!!.lastGood["feed.quick_picks"])
+        Flags.init(st, true, listOf(picks))
+        assertEquals(20, Flags[picks])
+    }
+
+    @Test fun `a new answer does not change the running snapshot`() {
+        val st = FakeStore(); Flags.init(st, true, listOf(picks))
+        Flags.onPostHogFlags(answer(false, sentinel, cfg("quick_picks", 12)))
+        assertEquals(20, Flags[picks])
+        Flags.init(st, true, listOf(picks))
+        assertEquals(12, Flags[picks])
     }
 }
