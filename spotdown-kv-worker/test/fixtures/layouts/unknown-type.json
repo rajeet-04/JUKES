@@ -1,0 +1,5 @@
+{ "v": 1, "id": "fixture-unknown-type", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "carousel3d", "id": "fancy", "source": "ytm_trending" },
+  { "type": "carousel3d", "id": "fancy_future", "source": "ytm_trending", "min_app": 999 }
+] }

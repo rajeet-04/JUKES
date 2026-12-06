@@ -1,0 +1,2 @@
+{ "v": 1, "id": "fixture-empty", "screen": "home", "sections": [
+  { "type": "carousel3d", "id": "a", "source": "ytm_trending" } ] }

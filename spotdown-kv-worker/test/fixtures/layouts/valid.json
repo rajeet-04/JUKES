@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "fixture-valid",
+  "screen": "home",
+  "future_field": true,
+  "sections": [
+    { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+    { "type": "speed_dial", "id": "speed_dial", "source": "local_speed_dial", "title": "Speed dial", "min_items": 4 },
+    { "type": "local_row", "id": "forgotten", "source": "local_forgotten", "title": "Forgotten favourites", "min_items": 3 },
+    { "type": "releases", "id": "releases", "source": "spotify_releases", "title": "New releases" },
+    { "type": "ranked", "id": "trending", "source": "ytm_trending", "title": "Trending songs", "params": { "limit": 10, "play_all": true } },
+    { "type": "hero_mix", "id": "hero", "source": "radio_page:3", "extra": 1 }
+  ]
+}

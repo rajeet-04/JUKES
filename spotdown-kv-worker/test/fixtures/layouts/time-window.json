@@ -1,0 +1,6 @@
+{ "v": 1, "id": "fixture-time-window", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "releases", "id": "expired", "source": "spotify_releases", "end": "2026-12-01T00:00:00Z" },
+  { "type": "releases", "id": "not_yet", "source": "spotify_releases", "start": "2026-12-07T00:00:00+05:30" },
+  { "type": "ranked", "id": "live", "source": "ytm_trending", "start": "2026-12-01T00:00:00Z", "end": "2026-12-31T00:00:00Z" }
+] }

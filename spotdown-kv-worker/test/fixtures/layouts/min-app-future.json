@@ -1,0 +1,6 @@
+{ "v": 1, "id": "fixture-min-app", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "releases", "id": "needs_new", "source": "spotify_releases", "min_app": 37 },
+  { "type": "releases", "id": "this_app_ok", "source": "spotify_releases", "min_app": 36, "max_app": 36 },
+  { "type": "ranked", "id": "retired", "source": "ytm_trending", "max_app": 35 }
+] }

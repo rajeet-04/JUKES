@@ -1,0 +1,8 @@
+{ "v": 1, "id": "fixture-bad-id", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "ranked", "id": "Bad Id!", "source": "ytm_trending" },
+  { "type": "ranked", "id": "no_source" },
+  { "type": "ranked", "id": 7, "source": "ytm_trending" },
+  { "type": "hero_mix", "id": "wrong_shape", "source": "ytm_trending" },
+  "not an object"
+] }

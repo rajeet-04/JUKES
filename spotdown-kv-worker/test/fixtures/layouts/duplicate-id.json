@@ -1,0 +1,5 @@
+{ "v": 1, "id": "fixture-duplicate-id", "screen": "home", "sections": [
+  { "type": "auto", "id": "same", "source": "radio_page:0" },
+  { "type": "ranked", "id": "same", "source": "ytm_trending" },
+  { "type": "releases", "id": "other", "source": "spotify_releases" }
+] }

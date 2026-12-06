@@ -1,0 +1,49 @@
+import { expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { survivingIds, validateLayout } from './validate';
+
+// Shared with the Kotlin parser test: both assert the same expectations (spec 5.3).
+export const FIXTURES = new URL('../../test/fixtures/layouts/', import.meta.url).pathname;
+const names = readdirSync(FIXTURES)
+    .filter((f) => f.endsWith('.json') && !f.endsWith('.expect.json') && !f.startsWith('bundled-'))
+    .map((f) => f.slice(0, -5));
+
+test('corpus is present', () => expect(names.length).toBeGreaterThanOrEqual(10));
+
+for (const name of names) {
+    test(`corpus ${name}: surviving sections match the sidecar`, () => {
+        const text = readFileSync(`${FIXTURES}${name}.json`, 'utf8');
+        const exp = JSON.parse(readFileSync(`${FIXTURES}${name}.expect.json`, 'utf8'));
+        const got = survivingIds(text, exp.app, new Date(exp.now).getTime());
+        expect(got === null).toBe(exp.rejected);
+        expect(got ?? []).toEqual(exp.surviving);
+    });
+}
+
+test('authoring rules accept the valid fixture', () => {
+    expect(validateLayout(JSON.parse(readFileSync(`${FIXTURES}valid.json`, 'utf8')))).toEqual([]);
+});
+
+for (const bad of ['bad-id', 'duplicate-id', 'unknown-type', 'unknown-source']) {
+    test(`authoring rules reject ${bad}`, () => {
+        expect(validateLayout(JSON.parse(readFileSync(`${FIXTURES}${bad}.json`, 'utf8'))).length).toBeGreaterThan(0);
+    });
+}
+
+test('authoring rules: envelope, size, nodes, depth', () => {
+    const ok = { v: 1, id: 'x', screen: 'home', sections: [{ type: 'auto', id: 'a', source: 'radio_page:0' }] };
+    expect(validateLayout(ok)).toEqual([]);
+    expect(validateLayout(null).length).toBeGreaterThan(0);
+    expect(validateLayout({ ...ok, v: 2 }).length).toBeGreaterThan(0);
+    expect(validateLayout({ ...ok, screen: 'other' }).length).toBeGreaterThan(0);
+    expect(validateLayout({ ...ok, id: 'Bad' }).length).toBeGreaterThan(0);
+    const many = Array.from({ length: 41 }, (_, i) => ({ type: 'auto', id: `s${i}`, source: 'radio_page:0' }));
+    expect(validateLayout({ ...ok, sections: many }).length).toBeGreaterThan(0);
+    const big = [{ ...ok.sections[0], params: { note: 'x'.repeat(65 * 1024) } }];
+    expect(validateLayout({ ...ok, sections: big }).length).toBeGreaterThan(0);
+    const deep = [{ ...ok.sections[0], params: { a: { b: {} } } }];
+    expect(validateLayout({ ...ok, sections: deep }).length).toBeGreaterThan(0); // params values must be scalars
+    expect(validateLayout({ ...ok, sections: [{ ...ok.sections[0], title: 'x'.repeat(121) }] }).length).toBeGreaterThan(0);
+    expect(validateLayout({ ...ok, sections: [{ ...ok.sections[0], min_items: 0 }] }).length).toBeGreaterThan(0);
+    expect(validateLayout({ ...ok, sections: [{ ...ok.sections[0], start: 'tomorrow' }] }).length).toBeGreaterThan(0);
+});

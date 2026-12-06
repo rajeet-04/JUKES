@@ -1,0 +1,5 @@
+{ "v": 1, "id": "fixture-unknown-source", "screen": "home", "sections": [
+  { "type": "auto", "id": "radio_0", "source": "radio_page:0" },
+  { "type": "ranked", "id": "charts", "source": "ytm_moods" },
+  { "type": "ranked", "id": "charts_future", "source": "future_source", "min_app": 999 }
+] }
