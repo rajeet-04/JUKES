@@ -45,6 +45,7 @@ internal fun CoverCard(
     description: String,
     loading: Boolean = false,
     menu: MenuSlot? = null,
+    clickLabel: String = "Play $title",
     onClick: () -> Unit,
 ) {
     val haptic = rememberJukeHaptics()
@@ -63,7 +64,7 @@ internal fun CoverCard(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
-                onClickLabel = "Play $title",
+                onClickLabel = clickLabel,
                 onLongClickLabel = if (menu == null) null else "More options for $title",
                 onLongClick = if (menu == null) null else ({ haptic.heavyClick(); menuOpen = true })
             ) { haptic.click(); onClick() }

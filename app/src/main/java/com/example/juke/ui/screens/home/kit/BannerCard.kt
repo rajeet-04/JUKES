@@ -34,13 +34,13 @@ import com.example.juke.ui.theme.glassPane
  * then it is plain text, not tappable, and has no button.
  */
 @Composable
-internal fun BannerCard(section: HomeSection.Banner, onClick: (() -> Unit)?) {
+internal fun BannerCard(section: HomeSection.Banner, onClick: (() -> Unit)?, level: GlassLevel = GlassLevel.Thick) {
     val tap = if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = section.button ?: section.title, onClick = onClick) else Modifier
     Box(
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .glassPane(GlassShapes.Card, GlassLevel.Thick)
+            .glassPane(GlassShapes.Card, level)
             .then(tap)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

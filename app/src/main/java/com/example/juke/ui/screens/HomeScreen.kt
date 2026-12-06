@@ -74,6 +74,7 @@ import com.example.juke.ui.components.HomeSkeleton
 import com.example.juke.ui.components.ShapedSkeletonBlock
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.screens.home.HomeSectionView
+import com.example.juke.ui.screens.home.kit.GlassChip
 import com.example.juke.ui.theme.GlassLevel
 import com.example.juke.ui.theme.GlassShapes
 import com.example.juke.ui.theme.glassPane
@@ -306,7 +307,6 @@ private fun MoodChips(
     selectedTitle: String?,
     onMoodClick: (com.example.juke.home.YtmMoods.Mood) -> Unit
 ) {
-    val haptic = rememberJukeHaptics()
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -314,29 +314,7 @@ private fun MoodChips(
     ) {
         items(moods, key = { it.params }) { mood ->
             val on = mood.title == selectedTitle
-            Box(
-                Modifier
-                    .clip(GlassShapes.Pill)
-                    .liquidGlass(
-                        shape = GlassShapes.Pill,
-                        // Picked: a brighter body of the same clear glass, never a colour tint.
-                        fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.22f else 0.05f),
-                        blur = 2.dp,
-                    )
-                    .clickable(role = Role.Button, onClickLabel = if (on) "Back to For you" else "Show ${mood.title}") {
-                        haptic.click()
-                        onMoodClick(mood)
-                    }
-                    .semantics { selected = on }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
-            ) {
-                Text(
-                    mood.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            GlassChip(mood.title, on, if (on) "Back to For you" else "Show ${mood.title}") { onMoodClick(mood) }
         }
     }
 }

@@ -35,33 +35,41 @@ internal val releaseDateFormat = DateTimeFormatter.ofPattern("MMM d")
 
 @Composable
 internal fun ReleaseCard(album: SpotifyAlbum, onClick: () -> Unit, actions: List<MenuAction>) {
-    val haptic = rememberJukeHaptics()
-    var menuOpen by remember { mutableStateOf(false) }
     val date = remember(album.releaseDate) {
         album.releaseDate?.let { runCatching { LocalDate.parse(it).format(releaseDateFormat) }.getOrNull() }
     }
     val artist = album.artists.joinToString(", ") { it.name }
     val kind = if (album.albumType == "single") "Single" else "Album"
+    ReleaseCard(
+        album.name, listOfNotNull(artist, date).joinToString(" · "), album.images.firstOrNull()?.url,
+        "${album.name}, $kind by $artist${date?.let { ", released $it" }.orEmpty()}", "Open ${album.name}", onClick, actions,
+    )
+}
+
+/** The release card from plain fields: art on top, a name and one muted line. [actions] empty = no long-press menu. */
+@Composable
+internal fun ReleaseCard(title: String, line: String, imageUrl: String?, description: String, clickLabel: String, onClick: () -> Unit, actions: List<MenuAction> = emptyList()) {
+    val haptic = rememberJukeHaptics()
+    var menuOpen by remember { mutableStateOf(false) }
+    val menu = actions.isNotEmpty()
     Column(
         modifier = Modifier
             .width(148.dp)
             .glassPane(GlassShapes.Card, GlassLevel.Regular)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${album.name}, $kind by $artist${date?.let { ", released $it" }.orEmpty()}"
-            }
-            .onRightClick { menuOpen = true }
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .onRightClick { if (menu) menuOpen = true }
             .combinedClickable(
                 role = Role.Button,
-                onClickLabel = "Open ${album.name}",
-                onLongClickLabel = "More options for ${album.name}",
-                onLongClick = { haptic.heavyClick(); menuOpen = true }
+                onClickLabel = clickLabel,
+                onLongClickLabel = if (menu) "More options for $title" else null,
+                onLongClick = if (menu) ({ haptic.heavyClick(); menuOpen = true }) else null
             ) { haptic.click(); onClick() }
     ) {
-        ActionMenu(menuOpen, { menuOpen = false }, actions)
-        ArtImage(album.images.firstOrNull()?.url, Modifier.fillMaxWidth().height(148.dp))
+        if (menu) ActionMenu(menuOpen, { menuOpen = false }, actions)
+        ArtImage(imageUrl, Modifier.fillMaxWidth().height(148.dp))
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(album.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(artist, date).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
