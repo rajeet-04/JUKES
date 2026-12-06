@@ -1,0 +1,101 @@
+{
+ "v": 2,
+ "id": "fx2-source-shelf",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "shelf",
+   "id": "rot",
+   "min_app": 40,
+   "title": "T",
+   "source": "local_rotation",
+   "params": {
+    "layout": "row",
+    "item": "tile"
+   }
+  },
+  {
+   "type": "shelf",
+   "id": "rel",
+   "min_app": 40,
+   "title": "T",
+   "source": "spotify_releases",
+   "params": {
+    "item": "wide_card"
+   }
+  },
+  {
+   "type": "shelf",
+   "id": "radio",
+   "min_app": 40,
+   "title": "T",
+   "source": "radio_page:1"
+  },
+  {
+   "type": "shelf",
+   "id": "trend",
+   "min_app": 40,
+   "title": "T",
+   "source": "ytm_trending",
+   "params": {
+    "limit": 10
+   }
+  },
+  {
+   "type": "shelf",
+   "id": "bad_item",
+   "min_app": 40,
+   "title": "T",
+   "source": "local_rotation",
+   "params": {
+    "item": "hero"
+   }
+  },
+  {
+   "type": "shelf",
+   "id": "bad_item2",
+   "min_app": 40,
+   "title": "T",
+   "source": "local_rotation",
+   "params": {
+    "item": "chip"
+   }
+  },
+  {
+   "type": "shelf",
+   "id": "moods_src",
+   "min_app": 40,
+   "title": "T",
+   "source": "ytm_moods"
+  },
+  {
+   "type": "shelf",
+   "id": "unknown_src",
+   "min_app": 40,
+   "title": "T",
+   "source": "nope"
+  },
+  {
+   "type": "shelf",
+   "id": "both",
+   "min_app": 40,
+   "source": "local_rotation",
+   "children": [
+    {
+     "type": "tile",
+     "id": "a",
+     "data": {
+      "title": "a"
+     }
+    },
+    {
+     "type": "tile",
+     "id": "b",
+     "data": {
+      "title": "b"
+     }
+    }
+   ]
+  }
+ ]
+}

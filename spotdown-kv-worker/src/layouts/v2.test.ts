@@ -33,6 +33,13 @@ test('authoring accepts the valid tree and the debug showcase', () => {
     expect(validateLayoutV2(read('debug-showcase'))).toEqual([]);
 });
 
+test('authoring: source-bound shelves are fine with item tile or wide_card, and named errors otherwise', () => {
+    const doc = read('source-shelf');
+    const errs = validateLayoutV2(doc).join('\n');
+    for (const why of ['unknown params.item hero', 'unknown params.item chip', 'unknown source ytm_moods', 'unknown source nope', 'exactly one of source or children']) expect(errs).toContain(why);
+    expect(validateLayoutV2({ ...doc, sections: doc.sections.slice(0, 4) })).toEqual([]);
+});
+
 test('authoring rejects every flawed fixture', () => {
     for (const n of ['unknown-nested-type', 'too-deep', 'too-many-children', 'bad-token', 'bad-image-host', 'bad-action-tile', 'bad-nodes'])
         expect([n, validateLayoutV2(read(n)).length > 0]).toEqual([n, true]);

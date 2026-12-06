@@ -8,7 +8,7 @@ export const MAX_CHILDREN = 50;
 const V1_BOUND = TYPES.filter((t) => t !== 'banner'); // source-bound v1 shapes
 const CONTAINERS = ['shelf', 'box', 'row', 'column'];
 const NEW_TYPES = ['shelf', 'tile', 'wide_card', 'hero', 'chip', 'text_block', 'banner', 'chips', 'spun_card', 'box', 'row', 'column', 'text', 'image', 'spacer', 'button'];
-const ITEM_TYPES = ['tile', 'wide_card', 'hero', 'chip', 'text_block'];
+const ITEM_TYPES = ['tile', 'wide_card']; // what a source-bound shelf may draw its items as
 // Required data field per type (strings, <= 500 chars; titles <= 120).
 const REQUIRED: Record<string, string> = { tile: 'title', wide_card: 'title', hero: 'title', chip: 'label', text_block: 'body', banner: 'title', text: 'text', image: 'url', button: 'label' };
 const IMAGE_KEYS = ['image', 'url'];
