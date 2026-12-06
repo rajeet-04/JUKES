@@ -25,3 +25,9 @@ export type Banner = Node & { type: 'banner'; min_app: number; data: { title: st
 export type Section = Banner | (Node & { type: Exclude<SectionType, 'banner'>; source: string });
 
 export type Layout = { v: 1; id: string; screen: 'home'; sections: Section[] };
+
+// Stage 4 (spec 3.6): same envelope with v 2; any node type below may also carry data/style/action/children.
+export type NodeType =
+    | SectionType | 'shelf' | 'tile' | 'wide_card' | 'hero' | 'chip' | 'text_block' | 'chips' | 'spun_card'
+    | 'box' | 'row' | 'column' | 'text' | 'image' | 'spacer' | 'button';
+export type LayoutV2 = { v: 2; id: string; screen: 'home'; sections: (Node & { type: NodeType })[] };

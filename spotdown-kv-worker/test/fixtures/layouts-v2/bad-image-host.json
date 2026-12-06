@@ -1,0 +1,48 @@
+{
+ "v": 2,
+ "id": "fx2-bad-image",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "shelf",
+   "id": "picks",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "ok",
+     "data": {
+      "title": "ok",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "evil",
+     "data": {
+      "title": "e",
+      "image": "https://evil.example/x.png"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "plain",
+     "data": {
+      "title": "p",
+      "image": "http://i.ytimg.com/x.png"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "image",
+     "id": "img",
+     "data": {
+      "url": "https://evil.example/pixel.gif"
+     }
+    }
+   ]
+  }
+ ]
+}

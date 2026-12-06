@@ -1,0 +1,183 @@
+{
+ "v": 2,
+ "id": "fx2-valid",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "chips",
+   "id": "moods",
+   "source": "ytm_moods",
+   "min_app": 40
+  },
+  {
+   "type": "auto",
+   "id": "radio_0",
+   "source": "radio_page:0"
+  },
+  {
+   "type": "banner",
+   "id": "promo",
+   "min_app": 40,
+   "data": {
+    "title": "Your 2026 is ready",
+    "body": "Spun",
+    "image": "https://i.ytimg.com/b.jpg",
+    "button": "Open"
+   },
+   "action": "juke://screen/spun"
+  },
+  {
+   "type": "spun_card",
+   "id": "spun",
+   "min_app": 40
+  },
+  {
+   "type": "shelf",
+   "id": "picks",
+   "min_app": 40,
+   "title": "Picks",
+   "params": {
+    "layout": "row"
+   },
+   "children": [
+    {
+     "type": "tile",
+     "id": "a",
+     "data": {
+      "title": "a",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "b",
+     "data": {
+      "title": "b",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "wide_card",
+     "id": "w",
+     "data": {
+      "title": "W",
+      "badge": "new"
+     },
+     "action": "juke://album/abc"
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "rotation",
+   "min_app": 40,
+   "source": "local_rotation",
+   "title": "Back in rotation",
+   "params": {
+    "layout": "row",
+    "item": "tile",
+    "see_all": true
+   }
+  },
+  {
+   "type": "hero",
+   "id": "hero",
+   "min_app": 40,
+   "data": {
+    "title": "H",
+    "eyebrow": "E"
+   },
+   "action": "juke://mix?seed=abc&title=T"
+  },
+  {
+   "type": "text_block",
+   "id": "note",
+   "min_app": 40,
+   "data": {
+    "body": "hello"
+   },
+   "style": {
+    "text": "body.md"
+   }
+  },
+  {
+   "type": "box",
+   "id": "card",
+   "min_app": 40,
+   "style": {
+    "surface": "glass",
+    "padding": "l",
+    "corner": "card"
+   },
+   "children": [
+    {
+     "type": "column",
+     "id": "col",
+     "style": {
+      "gap": "s",
+      "align": "start"
+     },
+     "children": [
+      {
+       "type": "text",
+       "id": "t",
+       "data": {
+        "text": "Hi"
+       },
+       "style": {
+        "text": "title.lg",
+        "color": "primary",
+        "max_lines": "2"
+       }
+      },
+      {
+       "type": "image",
+       "id": "img",
+       "data": {
+        "url": "https://j.rajeet.in/x.png"
+       },
+       "style": {
+        "aspect": "16_9",
+        "corner": "card"
+       }
+      },
+      {
+       "type": "spacer",
+       "id": "sp",
+       "style": {
+        "size": "m"
+       }
+      },
+      {
+       "type": "row",
+       "id": "r",
+       "children": [
+        {
+         "type": "button",
+         "id": "btn",
+         "data": {
+          "label": "Go"
+         },
+         "action": "juke://screen/home",
+         "style": {
+          "kind": "pill"
+         }
+        },
+        {
+         "type": "chip",
+         "id": "c",
+         "data": {
+          "label": "Chill"
+         },
+         "action": "juke://mood/Chill"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

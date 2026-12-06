@@ -1,0 +1,33 @@
+{
+ "v": 2,
+ "id": "fx2-bad-token",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "box",
+   "id": "card",
+   "min_app": 40,
+   "style": {
+    "surface": "glass",
+    "padding": "12dp",
+    "corner": "round",
+    "color": "#ff0000",
+    "gap": "m",
+    "bogus_key": "x"
+   },
+   "children": [
+    {
+     "type": "text",
+     "id": "t",
+     "data": {
+      "text": "x"
+     },
+     "style": {
+      "text": "title.huge",
+      "color": "primary"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "v": 2,
+ "id": "fx2-unknown-nested",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "shelf",
+   "id": "picks",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "a",
+     "data": {
+      "title": "a",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "carousel9",
+     "id": "mystery",
+     "children": [
+      {
+       "type": "tile",
+       "id": "hidden",
+       "data": {
+        "title": "hidden",
+        "image": "https://i.scdn.co/a.jpg"
+       },
+       "action": "juke://screen/spun"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "id": "b",
+     "data": {
+      "title": "b",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    }
+   ]
+  }
+ ]
+}

@@ -1,13 +1,13 @@
 // Same rules as the Kotlin client (spec 3.2 table), plus authoring rules (spec 5.2).
 export const TYPES = ['auto', 'quick_picks', 'speed_dial', 'song_row', 'local_row', 'releases', 'hero_mix', 'ranked', 'banner'];
 const NEWER_THAN_V1 = ['banner']; // authoring: these need a min_app
-const ID = /^[a-z0-9_-]{1,40}$/;
+export const ID = /^[a-z0-9_-]{1,40}$/;
 const SOURCE = /^[a-z_]+(:[0-9]{1,2})?$/;
 const DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
-const MAX_BYTES = 64 * 1024;
-const MAX_SECTIONS = 40;
-const MAX_NODES = 500;
-const MAX_DEPTH = 8;
+export const MAX_BYTES = 64 * 1024;
+export const MAX_SECTIONS = 40;
+export const MAX_NODES = 500;
+export const MAX_DEPTH = 8;
 
 // Shapes each v1 source may use; `auto` (the source's own default shape) is always allowed.
 const RADIO = ['song_row', 'hero_mix', 'quick_picks', 'ranked'];
@@ -19,11 +19,11 @@ const SHAPES: Record<string, string[]> = {
     spotify_releases: ['releases'],
 };
 const sourceName = (s: string) => (/^radio_page:\d{1,2}$/.test(s) ? 'radio' : s);
-const knownSource = (s: string) => sourceName(s) === 'radio' || s in SHAPES;
-const shapeOk = (type: string, source: string) =>
+export const knownSource = (s: string) => sourceName(s) === 'radio' || s in SHAPES;
+export const shapeOk = (type: string, source: string) =>
     type === 'auto' || (sourceName(source) === 'radio' ? RADIO : SHAPES[source] ?? []).includes(type);
 
-const IMAGE_HOSTS = ['i.ytimg.com', 'lh3.googleusercontent.com', 'i.scdn.co', 'j.rajeet.in'];
+export const IMAGE_HOSTS = ['i.ytimg.com', 'lh3.googleusercontent.com', 'i.scdn.co', 'j.rajeet.in'];
 const URL_HOSTS = ['github.com', 'j.rajeet.in', 'rajeet.in'];
 const SCREENS = ['home', 'search', 'library', 'settings', 'spun'];
 
@@ -46,16 +46,16 @@ export function actionError(uri: string): string | null {
     }
 }
 
-const httpsImage = (x: unknown) => {
+export const httpsImage = (x: unknown) => {
     try { const u = new URL(String(x)); return u.protocol === 'https:' && IMAGE_HOSTS.includes(u.hostname); } catch { return false; }
 };
 
-const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-const int = (x: unknown, min: number, max = Infinity) => Number.isInteger(x) && (x as number) >= min && (x as number) <= max;
-const instant = (x: unknown) => typeof x === 'string' && DATE.test(x) && !isNaN(Date.parse(x));
+export const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+export const int = (x: unknown, min: number, max = Infinity) => Number.isInteger(x) && (x as number) >= min && (x as number) <= max;
+export const instant = (x: unknown) => typeof x === 'string' && DATE.test(x) && !isNaN(Date.parse(x));
 
 /** Why a section is structurally invalid (the client's `bad_section`), or null. */
-function badSection(s: unknown): string | null {
+export function badSection(s: unknown): string | null {
     if (!obj(s)) return 'not an object';
     if (typeof s.id !== 'string' || !ID.test(s.id)) return 'bad id';
     if (typeof s.type !== 'string') return 'bad type';
@@ -85,6 +85,10 @@ function badSection(s: unknown): string | null {
     return null;
 }
 
+/** True when this app/clock is outside the node's min_app/max_app/start/end window. */
+export const gated = (n: Record<string, any>, app: number, now: number) =>
+    n.min_app > app || n.max_app < app || (n.start !== undefined && now < Date.parse(n.start)) || (n.end !== undefined && now >= Date.parse(n.end));
+
 /**
  * Client view of a layout document: ids of the sections that survive on `app` at `now` (ms), in order,
  * or null when the whole document is rejected (too big, unparseable, no `sections`, zero survivors).
@@ -103,9 +107,7 @@ export function survivingIds(text: string, app: number, now: number): string[] |
         seen.add(n.id);
         if (!TYPES.includes(n.type)) continue;
         if (n.type !== 'banner' && (!knownSource(n.source) || !shapeOk(n.type, n.source))) continue;
-        if (n.min_app > app || n.max_app < app) continue;
-        if (n.start !== undefined && now < Date.parse(n.start)) continue;
-        if (n.end !== undefined && now >= Date.parse(n.end)) continue;
+        if (gated(n, app, now)) continue;
         out.push(n.id);
     }
     return out.length ? out : null;

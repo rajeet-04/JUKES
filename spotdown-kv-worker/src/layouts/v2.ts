@@ -1,0 +1,161 @@
+// Stage 4 node tree (spec 3.6, 6): one walker serves the client view (analyzeV2, mirrored by the Kotlin
+// decoder through the layouts-v2 corpus) and the authoring check (validateLayoutV2).
+import {
+    actionError, badSection, gated, httpsImage, ID, instant, int, knownSource, MAX_BYTES, MAX_DEPTH, MAX_NODES, MAX_SECTIONS, obj, shapeOk, TYPES,
+} from './validate';
+
+export const MAX_CHILDREN = 50;
+const V1_BOUND = TYPES.filter((t) => t !== 'banner'); // source-bound v1 shapes
+const CONTAINERS = ['shelf', 'box', 'row', 'column'];
+const NEW_TYPES = ['shelf', 'tile', 'wide_card', 'hero', 'chip', 'text_block', 'banner', 'chips', 'spun_card', 'box', 'row', 'column', 'text', 'image', 'spacer', 'button'];
+const ITEM_TYPES = ['tile', 'wide_card', 'hero', 'chip', 'text_block'];
+// Required data field per type (strings, <= 500 chars; titles <= 120).
+const REQUIRED: Record<string, string> = { tile: 'title', wide_card: 'title', hero: 'title', chip: 'label', text_block: 'body', banner: 'title', text: 'text', image: 'url', button: 'label' };
+const IMAGE_KEYS = ['image', 'url'];
+
+// Style tokens by name only (spec 3.6). Unknown token or key = renderer default; never raw hex or dp.
+export const TOKENS: Record<string, string[]> = {
+    text: ['title.lg', 'title.md', 'body.md', 'body.sm', 'label.md'],
+    color: ['on_surface', 'on_surface_variant', 'primary', 'accent'],
+    surface: ['none', 'glass', 'glass.thin'],
+    padding: ['xs', 's', 'm', 'l', 'xl'],
+    gap: ['xs', 's', 'm', 'l', 'xl'],
+    size: ['xs', 's', 'm', 'l', 'xl'],
+    corner: ['card', 'pill', 'none'],
+    aspect: ['1_1', '16_9', '4_3'],
+    align: ['start', 'center', 'end'],
+    max_lines: ['1', '2', '3', '4'],
+    kind: ['pill', 'text'],
+};
+const LAYOUTS = ['row', 'grid2', 'list'];
+
+export type Analysis = {
+    rejected: boolean;
+    surviving: string[]; // node paths: ids joined by "/"
+    image_omitted: string[];
+    style_dropped: string[]; // "<path>:<key>"
+    no_action: string[]; // node renders, not clickable
+    problems: string[]; // dropped nodes and other client-visible faults, for authors
+    authoring: string[]; // authoring-only complaints
+};
+
+type Ctx = { app: number; now: number; all: boolean; nodes: number; res: Analysis };
+
+function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx, at: string): void {
+    const { res } = ctx;
+    if (!obj(n)) return void res.problems.push(`${at}: not an object`);
+    if (typeof n.id !== 'string' || !ID.test(n.id)) return void res.problems.push(`${at}: bad id`);
+    const path = parent ? `${parent}/${n.id}` : n.id;
+    const bad = (why: string) => void res.problems.push(`${path}: ${why}`);
+    const type = n.type;
+    if (typeof type !== 'string') return bad('bad type');
+    const v1 = top && V1_BOUND.includes(type);
+    if (!v1 && !NEW_TYPES.includes(type)) return bad(`unknown type ${type}`);
+    for (const k of ['min_app', 'max_app']) if (n[k] !== undefined && !int(n[k], 1)) return bad(`bad ${k}`);
+    for (const k of ['start', 'end']) if (n[k] !== undefined && !instant(n[k])) return bad(`bad ${k}`);
+    if (!ctx.all && gated(n, ctx.app, ctx.now)) return;
+    if (top && !V1_BOUND.includes(type) && n.min_app === undefined) res.authoring.push(`${path}: ${type} needs min_app`);
+    if (depth > MAX_DEPTH) return bad(`deeper than ${MAX_DEPTH}`);
+
+    if (v1) { // today's source-bound shapes, v1 rules
+        const b = badSection(n);
+        if (b) return bad(b);
+        if (!knownSource(n.source as string) || !shapeOk(type, n.source as string)) return bad('unknown source or shape');
+    } else {
+        if (n.title !== undefined && !(typeof n.title === 'string' && n.title.length <= 120)) return bad('bad title');
+        if (n.min_items !== undefined && !int(n.min_items, 1, 50)) return bad('bad min_items');
+        if (n.source !== undefined && !(typeof n.source === 'string' && n.source.length <= 40)) return bad('bad source');
+        if (n.action !== undefined && !(typeof n.action === 'string' && n.action.startsWith('juke://') && n.action.length <= 1000)) return bad('bad action');
+        if (n.params !== undefined) {
+            if (!obj(n.params)) return bad('bad params');
+            for (const [k, v] of Object.entries(n.params)) if (!['string', 'number', 'boolean'].includes(typeof v)) return bad(`bad params.${k}`);
+        }
+        if (n.style !== undefined && !obj(n.style)) return bad('bad style');
+        const d = n.data;
+        if (d !== undefined && !obj(d)) return bad('bad data');
+        for (const [k, v] of Object.entries(d ?? {})) if (!(['string', 'number', 'boolean'].includes(typeof v) && String(v).length <= 500)) return bad(`bad data.${k}`);
+        const need = REQUIRED[type];
+        if (need && !(typeof (d as any)?.[need] === 'string' && (d as any)[need])) return bad(`data.${need} required`);
+        if (typeof (d as any)?.title === 'string' && (d as any).title.length > 120) return bad('data.title too long');
+        const kids = n.children;
+        if (kids !== undefined && !Array.isArray(kids)) return bad('bad children');
+        if (kids && !CONTAINERS.includes(type)) return bad(`${type} cannot have children`);
+        if (type === 'shelf') {
+            if ((n.source === undefined) === (kids === undefined)) return bad('shelf needs exactly one of source or children');
+            if (typeof n.source === 'string' && (n.source === 'ytm_moods' || !knownSource(n.source))) return bad(`unknown source ${n.source}`);
+            const item = (n.params as any)?.item;
+            if (item !== undefined && !ITEM_TYPES.includes(item)) return bad(`unknown params.item ${item}`);
+            if ((n.params as any)?.layout !== undefined && !LAYOUTS.includes((n.params as any).layout)) res.authoring.push(`${path}: unknown params.layout`);
+        }
+        if (type === 'chips' && n.source !== 'ytm_moods') return bad('chips needs source ytm_moods');
+    }
+
+    if (++ctx.nodes > MAX_NODES) return;
+    res.surviving.push(path);
+
+    // Per-node defaults, never fatal
+    if (!v1) {
+        for (const [k, v] of Object.entries((n.style as object) ?? {})) {
+            if (!(k in TOKENS)) { res.authoring.push(`${path}: unknown style key ${k}`); continue; }
+            if (!TOKENS[k].includes(v as string)) { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.${k} token ${JSON.stringify(v)} is not in the vocabulary`); }
+        }
+        for (const k of IMAGE_KEYS) {
+            const u = (n.data as any)?.[k];
+            if (u !== undefined && !(k === 'url' && type !== 'image') && !httpsImage(u)) res.image_omitted.push(path);
+        }
+        if (typeof n.action === 'string') {
+            const e = actionError(n.action);
+            if (e) { res.no_action.push(path); res.authoring.push(`${path}: action: ${e}`); }
+        }
+    }
+    if (Array.isArray(n.children) && !v1) {
+        if (n.children.length > MAX_CHILDREN) res.authoring.push(`${path}: more than ${MAX_CHILDREN} children`);
+        const seen = new Set<string>();
+        n.children.slice(0, MAX_CHILDREN).forEach((c, i) => {
+            const cid = obj(c) ? c.id : undefined;
+            if (typeof cid === 'string' && seen.has(cid)) return void res.problems.push(`${path}/${cid}: duplicate id`);
+            node(c, path, depth + 1, false, ctx, `${path}[${i}]`);
+            if (typeof cid === 'string' && ID.test(cid)) seen.add(cid); // ids are taken once structurally valid
+        });
+    }
+}
+
+/**
+ * Client view of a v2 document on `app` at `now` (ms). Nodes that are unknown, invalid, gated or too deep are
+ * dropped with their subtree; extras past 50 children are dropped; the document is rejected when it is over 64 KiB,
+ * unparseable, over 500 nodes, or no top-level section survives. `all` skips gating (authoring).
+ */
+export function analyzeV2(text: string, app: number, now: number, all = false): Analysis {
+    const res: Analysis = { rejected: true, surviving: [], image_omitted: [], style_dropped: [], no_action: [], problems: [], authoring: [] };
+    const stop = (why: string) => (res.problems.push(why), res);
+    if (new TextEncoder().encode(text).length > MAX_BYTES) return stop('larger than 64 KiB');
+    let doc: unknown;
+    try { doc = JSON.parse(text); } catch { return stop('not JSON'); }
+    if (!obj(doc) || !Array.isArray(doc.sections)) return stop('no sections array');
+    const ctx: Ctx = { app, now, all, nodes: 0, res };
+    const seen = new Set<string>();
+    doc.sections.slice(0, MAX_SECTIONS).forEach((s, i) => {
+        const id = obj(s) ? s.id : undefined;
+        if (typeof id === 'string' && seen.has(id)) return void res.problems.push(`${id}: duplicate id`);
+        node(s, '', 1, true, ctx, `sections[${i}]`);
+        if (typeof id === 'string' && ID.test(id)) seen.add(id);
+    });
+    if (doc.sections.length > MAX_SECTIONS) res.authoring.push(`more than ${MAX_SECTIONS} sections`);
+    if (ctx.nodes > MAX_NODES) { res.authoring.push(`more than ${MAX_NODES} nodes`); return { ...res, surviving: [], rejected: true }; }
+    res.rejected = res.surviving.length === 0 || !res.surviving.some((p) => !p.includes('/'));
+    return res;
+}
+
+/** Authoring check for v2 layouts: envelope plus everything the client would drop, default or omit. Returns errors. */
+export function validateLayoutV2(x: unknown): string[] {
+    if (!obj(x)) return ['layout is not an object'];
+    const errs: string[] = [];
+    if (x.v !== 2) errs.push('v must be 2');
+    if (typeof x.id !== 'string' || !ID.test(x.id)) errs.push('bad layout id');
+    if (x.screen !== 'home') errs.push('screen must be "home"');
+    const text = JSON.stringify(x);
+    if (new TextEncoder().encode(text).length > MAX_BYTES) errs.push('larger than 64 KiB');
+    const r = analyzeV2(text.length > 4 * MAX_BYTES ? '{}' : text, Number.MAX_SAFE_INTEGER, 0, true);
+    return [...errs, ...r.problems.filter((p) => p !== 'larger than 64 KiB'), ...r.authoring,
+        ...r.image_omitted.map((p) => `${p}: image must be https on an allowed host`)];
+}

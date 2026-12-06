@@ -1,0 +1,64 @@
+{
+ "v": 2,
+ "id": "fx2-gated",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "auto",
+   "id": "radio_0",
+   "source": "radio_page:0"
+  },
+  {
+   "type": "shelf",
+   "id": "picks",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "now",
+     "data": {
+      "title": "now",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "later",
+     "data": {
+      "title": "later",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun",
+     "min_app": 41
+    },
+    {
+     "type": "tile",
+     "id": "retired",
+     "data": {
+      "title": "retired",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun",
+     "max_app": 39
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "future",
+   "min_app": 41,
+   "children": [
+    {
+     "type": "tile",
+     "id": "inside",
+     "data": {
+      "title": "inside",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    }
+   ]
+  }
+ ]
+}

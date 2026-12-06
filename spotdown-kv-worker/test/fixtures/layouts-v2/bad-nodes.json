@@ -1,0 +1,106 @@
+{
+ "v": 2,
+ "id": "fx2-bad-nodes",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "shelf",
+   "id": "both",
+   "min_app": 40,
+   "source": "local_rotation",
+   "children": [
+    {
+     "type": "tile",
+     "id": "a",
+     "data": {
+      "title": "a",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "neither",
+   "min_app": 40
+  },
+  {
+   "type": "shelf",
+   "id": "badsrc",
+   "min_app": 40,
+   "source": "nope"
+  },
+  {
+   "type": "chips",
+   "id": "chips_wrong",
+   "min_app": 40,
+   "source": "ytm_trending"
+  },
+  {
+   "type": "box",
+   "id": "dup",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "x",
+     "data": {
+      "title": "x",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "x",
+     "data": {
+      "title": "x",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "Bad Id",
+     "data": {
+      "title": "z"
+     }
+    },
+    {
+     "type": "tile",
+     "id": "notitle",
+     "data": {}
+    },
+    {
+     "type": "tile",
+     "id": "datanum",
+     "data": {
+      "title": "a",
+      "n": {
+       "x": 1
+      }
+     }
+    },
+    {
+     "type": "text",
+     "id": "stylestr",
+     "data": {
+      "text": "x"
+     },
+     "style": "big"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "dup",
+   "min_app": 40
+  },
+  {
+   "type": "spun_card",
+   "id": "spun",
+   "min_app": 40
+  }
+ ]
+}

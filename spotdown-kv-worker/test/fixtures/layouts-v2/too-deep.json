@@ -1,0 +1,69 @@
+{
+ "v": 2,
+ "id": "fx2-too-deep",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "box",
+   "id": "d9",
+   "children": [
+    {
+     "type": "box",
+     "id": "d8",
+     "children": [
+      {
+       "type": "box",
+       "id": "d7",
+       "children": [
+        {
+         "type": "box",
+         "id": "d6",
+         "children": [
+          {
+           "type": "box",
+           "id": "d5",
+           "children": [
+            {
+             "type": "box",
+             "id": "d4",
+             "children": [
+              {
+               "type": "box",
+               "id": "d3",
+               "children": [
+                {
+                 "type": "box",
+                 "id": "d2",
+                 "children": [
+                  {
+                   "type": "box",
+                   "id": "d1",
+                   "children": [
+                    {
+                     "type": "text",
+                     "id": "leaf",
+                     "data": {
+                      "text": "x"
+                     }
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "min_app": 40
+  }
+ ]
+}

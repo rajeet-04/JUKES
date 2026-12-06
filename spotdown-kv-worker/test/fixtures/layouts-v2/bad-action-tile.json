@@ -1,0 +1,68 @@
+{
+ "v": 2,
+ "id": "fx2-bad-action",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "shelf",
+   "id": "picks",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "tile",
+     "id": "ok",
+     "data": {
+      "title": "ok",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://screen/spun"
+    },
+    {
+     "type": "tile",
+     "id": "teleport",
+     "data": {
+      "title": "teleport",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://teleport/mars"
+    },
+    {
+     "type": "tile",
+     "id": "noarg",
+     "data": {
+      "title": "noarg",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://play"
+    },
+    {
+     "type": "tile",
+     "id": "evilurl",
+     "data": {
+      "title": "evilurl",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "juke://url?u=https%3A%2F%2Fevil.example%2F"
+    },
+    {
+     "type": "tile",
+     "id": "https",
+     "data": {
+      "title": "https",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": "https://example.com"
+    },
+    {
+     "type": "tile",
+     "id": "num",
+     "data": {
+      "title": "num",
+      "image": "https://i.scdn.co/a.jpg"
+     },
+     "action": 7
+    }
+   ]
+  }
+ ]
+}
