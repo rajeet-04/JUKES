@@ -17,6 +17,9 @@ android {
     namespace = "com.example.juke"
     compileSdk = 37
 
+    // Debug builds carry the v2 layout fixtures so Power Tools can show them on Home (home/layout/DebugSamples.kt).
+    sourceSets.getByName("debug").assets.srcDir("../spotdown-kv-worker/test/fixtures/layouts-v2")
+
     defaultConfig {
         applicationId = "com.example.juke"
         minSdk = 26

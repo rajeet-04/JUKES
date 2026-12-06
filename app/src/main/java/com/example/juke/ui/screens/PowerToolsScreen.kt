@@ -1,5 +1,6 @@
 package com.example.juke.ui.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -168,6 +169,16 @@ fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose
                         context.startActivity(launch)
                         Runtime.getRuntime().exit(0)
                     }) { Text("Restart now") }
+                }
+            }
+
+            if (com.example.juke.BuildConfig.DEBUG) item {
+                Section("Debug: server-driven UI") {
+                    val on by com.example.juke.home.layout.DebugSamples.cards.collectAsStateWithLifecycle()
+                    SwitchRow("Show v2 sample cards on Home", "The static nodes of the layouts-v2 valid-tree fixture, drawn by the real renderers, above the feed.", on.isNotEmpty()) {
+                        haptic.toggle()
+                        com.example.juke.home.layout.DebugSamples.toggle(context)
+                    }
                 }
             }
 

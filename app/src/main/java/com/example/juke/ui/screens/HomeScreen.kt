@@ -194,7 +194,8 @@ private fun HomeFeed(
     val listState = rememberLazyListState()
     // Songs with no Spotify match are found on tap or long-press; Home drops them from then on.
     val misses by com.example.juke.home.FeedMisses.ids.collectAsStateWithLifecycle()
-    val shown = remember(state.sections, misses) { com.example.juke.home.withoutMisses(state.sections, misses) }
+    val debugCards by com.example.juke.home.layout.DebugSamples.cards.collectAsStateWithLifecycle()
+    val shown = remember(state.sections, misses, debugCards) { debugCards + com.example.juke.home.withoutMisses(state.sections, misses) }
     val inMood = state.selectedMood != null
     val emptyLibrary = !inMood && state.recentlyPlayed.isEmpty() && state.mostPlayed.isEmpty() && state.favorites.isEmpty()
     // A new mood starts at the top.
