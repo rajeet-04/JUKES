@@ -25,12 +25,22 @@ class RendererRegistryTest {
         assertEquals(listOf("bad"), failed)
     }
 
-    @Test fun `the default registry has a renderer for every tree type except the chrome nodes`() {
+    private fun sample(type: String): UiNode {
+        val data = mapOf("tile" to "title", "wide_card" to "title", "hero" to "title", "chip" to "label", "text_block" to "body", "text" to "text", "image" to "url", "button" to "label")
+        fun leaf(t: String, id: String = "n") = UiNode.Leaf(t, id, emptyMap(), if (t == "button") "juke://screen/home" else null, null, data[t]?.let { mapOf(it to "x") }.orEmpty())
+        return if (type in UiNodeDecoder.CONTAINERS) UiNode.Container(type, "n", emptyMap(), null, null, null, emptyMap(), listOf(leaf("tile", "a"), leaf("tile", "b"))) else leaf(type)
+    }
+
+    @Test fun `the default registry draws every tree type and has no chrome renderers yet`() {
         val r = RendererRegistry.default()
-        for (t in UiNodeDecoder.TYPES) assertNotNull(t, r.resolve(UiNodeDecoder.CONTAINERS.contains(t).let { c ->
-            if (c) UiNode.Container(t, "n", emptyMap(), null, null, null, emptyMap(), emptyList()) else leaf(t)
-        }))
-        assertNull(r.resolve(leaf("chips")))
+        for (t in UiNodeDecoder.TYPES) assertNotNull(t, r.resolve(sample(t)))
+    }
+
+    @Test fun `an image without a url and a button without an action are dropped`() {
+        val r = RendererRegistry.default()
+        assertNull(r.resolve(leaf("image")))
+        assertNull(r.resolve(UiNode.Leaf("button", "b", emptyMap(), null, null, mapOf("label" to "Go"))))
+        assertNull(r.resolve(leaf("text")))
     }
 
     @Test fun `a static node section is placed as a RemoteCard under its layout id`() {
