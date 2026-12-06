@@ -6,6 +6,7 @@ import { account, authed } from './account';
 import { claimInstalls, precompute, wrapped } from './wrapped';
 import { spotifyToken } from './spotify';
 import { createReport, REPORT_KEEP_MS } from './report';
+import { uiLayout } from './ui';
 
 export interface Env {
     KV: KVNamespace;
@@ -153,6 +154,8 @@ export default {
             relation: ['delegate_permission/common.handle_all_urls'],
             target: { namespace: 'android_app', package_name: 'com.example.juke', sha256_cert_fingerprints: (env.CERT_SHA256 ?? '').split(',').filter(Boolean) },
         }]);
+        const ui = pathname.match(/^\/ui\/layout\/([a-z0-9_-]{1,40})$/);
+        if (ui) return uiLayout(request, ui[1]);
         if (pathname !== '/spotify-token') return new Response('Not Found', { status: 404 });
         if (request.headers.get('X-App-Secret') !== env.APP_SECRET) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
