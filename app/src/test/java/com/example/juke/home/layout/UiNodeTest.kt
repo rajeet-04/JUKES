@@ -34,13 +34,13 @@ class UiNodeTest {
     }
 
     @Test fun `a node deeper than 8 is dropped with its subtree, the rest stays`() {
-        fun nest(d: Int): String = if (d == 1) text() else shelf(nest(d - 1))
-        val d = dec()
-        assertNotNull(d.decode(obj(nest(8))))
-        val n = d.decode(obj(nest(9))) as UiNode.Container // 9 deep: the text leaf at depth 9 is gone
-        var c: UiNode = n; var depth = 1
-        while (c is UiNode.Container && c.children.isNotEmpty()) { c = c.children.single(); depth++ }
-        assertEquals(8, depth)
+        fun chain(d: Int): String = if (d == 1) text(id = "leaf") else """{"type":"column","id":"k$d","children":[${chain(d - 1)}]}"""
+        val side = """{"type":"column","id":"z","children":[${text()}]}"""
+        val ok = dec(); ok.decode(obj(shelf(chain(7), side)))
+        assertEquals(true, ok.surviving.any { it.endsWith("/leaf") })
+        val deep = dec(); deep.decode(obj(shelf(chain(8), side))) // the leaf would sit at depth 9
+        assertEquals(false, deep.surviving.any { it.endsWith("/leaf") })
+        assertEquals(true, deep.surviving.any { it.endsWith("/k2") })
     }
 
     @Test fun `children past 50 are dropped and a document over 500 nodes overflows`() {
@@ -88,7 +88,7 @@ class UiNodeTest {
     }
 
     @Test fun `containers keep title and params`() {
-        val n = dec().decode(obj("""{"type":"shelf","id":"s","title":"Hi","params":{"layout":"row"},"children":[]}""")) as UiNode.Container
+        val n = dec().decode(obj("""{"type":"shelf","id":"s","title":"Hi","params":{"layout":"row"},"children":[${tile("a")},${tile("b")}]}""")) as UiNode.Container
         assertEquals("Hi", n.title); assertEquals(mapOf("layout" to "row"), n.params)
     }
 
@@ -117,18 +117,48 @@ class UiNodeTest {
         assertEquals(listOf("bad_section"), p.issues.map { it.kind })
     }
 
-    @Test fun `chip and wide_card live only directly in a shelf, display text only at the top`() {
+    @Test fun `chip and wide_card live only directly in a shelf`() {
         val chip = { id: String -> """{"type":"chip","id":"$id","data":{"label":"x"}}""" }
         val shelf = """{"type":"shelf","id":"s","children":[${chip("a")},${chip("b")}]}"""
         assertEquals(listOf("a", "b"), (dec().decode(obj(shelf)) as UiNode.Container).children.map { it.id })
         assertNull(dec().decode(obj(chip("a"))))
         val col = dec().decode(obj(col(text(id = "t"), chip("c"), extra = "\"style\":{\"surface\":\"glass\"}"))) as UiNode.Container
         assertEquals(listOf("t"), col.children.map { it.id })
+    }
+
+    @Test fun `display text is reserved for the greeting and never kept`() {
         val d = dec()
         val blk = """{"type":"text_block","id":"b","style":{"text":"display"},"data":{"body":"x"}}"""
-        assertEquals("display", d.decode(obj(blk))!!.style["text"])
-        val nested = d.decode(obj("""{"type":"shelf","id":"s2","children":[$blk,{"type":"text_block","id":"c","data":{"body":"y"}}]}""")) as UiNode.Container
-        assertNull(nested.children[0].style["text"]); assertEquals(listOf("s2/b:text"), d.styleDropped)
+        assertNull(d.decode(obj(blk))!!.style["text"]); assertEquals(listOf("b:text"), d.styleDropped)
+    }
+
+    private fun tile(id: String) = """{"type":"tile","id":"$id","data":{"title":"$id","image":"https://i.ytimg.com/vi/x/hqdefault.jpg"}}"""
+    private fun wide(id: String) = """{"type":"wide_card","id":"$id","data":{"title":"$id"}}"""
+
+    @Test fun `a shelf keeps its first child type, and a shelf left with fewer than two is dropped whole`() {
+        val d = dec()
+        val n = d.decode(obj(shelf(tile("a"), tile("b"), wide("w"), tile("c")))) as UiNode.Container
+        assertEquals(listOf("a", "b", "c"), n.children.map { it.id })
+        assertEquals(listOf("c", "c/a", "c/b", "c/c"), d.surviving)
+        val e = dec()
+        assertNull(e.decode(obj(shelf(tile("a"), wide("w")))))
+        assertEquals(emptyList<String>(), e.surviving)
+        assertEquals(emptyList<String>(), e.imageOmitted)
+    }
+
+    @Test fun `a hero needs an image on an allowed host`() {
+        fun hero(image: String) = """{"type":"hero","id":"h","data":{"title":"t"$image}}"""
+        assertNotNull(dec().decode(obj(hero(",\"image\":\"https://i.scdn.co/a.jpg\""))))
+        assertNull(dec().decode(obj(hero(""))))
+        assertNull(dec().decode(obj(hero(",\"image\":\"https://evil.example/a.jpg\""))))
+        assertNotNull(dec().decode(obj("""{"type":"banner","id":"b","data":{"title":"t"}}""")))
+    }
+
+    @Test fun `ytimg art is the mqdefault the natives use`() {
+        val n = dec().decode(obj(tile("a"))) as UiNode.Leaf
+        assertEquals("https://i.ytimg.com/vi/x/mqdefault.jpg", n.data["image"])
+        assertEquals("https://i.ytimg.com/vi/x/mqdefault.jpg", HomeHead.art("https://i.ytimg.com/vi/x/sddefault.jpg"))
+        assertEquals("https://i.scdn.co/a.jpg", HomeHead.art("https://i.scdn.co/a.jpg"))
     }
 
     @Test fun `a primitive card that breaks a card rule is dropped whole with what it reported`() {

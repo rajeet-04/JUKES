@@ -9,7 +9,7 @@ class DebugSamplesTest {
     @Test fun `the v2 valid-tree fixture becomes cards for its static nodes and banner`() {
         val text = File("../spotdown-kv-worker/test/fixtures/layouts-v2/valid-tree.json").readText()
         val cards = DebugSamples.cardsFrom(text)
-        assertEquals(listOf("moods", "promo", "spun", "picks", "hero", "note", "card"), cards.map { it.id })
+        assertEquals(listOf("moods", "promo", "spun", "picks", "fresh", "hero", "note", "card"), cards.map { it.id })
         assertEquals(true, cards.all { it is HomeSection.RemoteCard || it is HomeSection.Banner })
     }
 

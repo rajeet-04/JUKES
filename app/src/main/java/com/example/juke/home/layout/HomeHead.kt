@@ -34,7 +34,7 @@ object HomeHead {
         fun add(s: HomeSection, slot: String, source: String) { if (used.add(s.id)) out += Placed(s, slot, source) }
         for (node in layout.sections) {
             node.banner?.let { b ->
-                add(HomeSection.Banner(node.id, b.title, b.body, b.image?.takeIf(::allowedImage), b.button, node.action), node.id, node.source)
+                add(HomeSection.Banner(node.id, b.title, b.body, b.image?.takeIf(::allowedImage)?.let(::art), b.button, node.action), node.id, node.source)
                 continue
             }
             node.node?.let { add(HomeSection.RemoteCard(node.id, it), node.id, node.source); continue }
@@ -74,6 +74,11 @@ object HomeHead {
     /** https on a known image host only: a layout cannot make the app fetch from anywhere else. */
     internal fun allowedImage(url: String) =
         runCatching { java.net.URI(url) }.getOrNull()?.let { it.scheme == "https" && it.host?.lowercase() in IMAGE_HOSTS && it.rawUserInfo == null } == true
+
+    private val YTIMG_ART = Regex("^(https://i\\.ytimg\\.com/vi/[^/]+/)(?:hq|sd)default(\\.jpg)$")
+
+    /** Natives show YouTube art as `mqdefault`; a layout's `hqdefault` or `sddefault` is fetched as that, so a card costs the same bytes. */
+    internal fun art(url: String) = YTIMG_ART.replace(url) { it.groupValues[1] + "mqdefault" + it.groupValues[2] }
 
     private fun <T> List<T>.limited(n: LayoutSection) = n.limit?.let(::take) ?: this
 
