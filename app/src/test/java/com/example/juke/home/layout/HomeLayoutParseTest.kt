@@ -47,7 +47,7 @@ class HomeLayoutParseTest {
     }
 
     @Test fun `unknown type for a newer app or outside max_app is skipped quietly`() {
-        val p = parse(doc(sec(), sec("\"min_app\":99", id = "b", type = "carousel"), sec("\"max_app\":10", id = "c", type = "banner")))
+        val p = parse(doc(sec(), sec("\"min_app\":99", id = "b", type = "carousel"), sec("\"max_app\":10", id = "c", type = "carousel")))
         assertEquals(listOf("a"), ids(p)); assertEquals(emptyList<String>(), kinds(p))
     }
 
@@ -81,5 +81,29 @@ class HomeLayoutParseTest {
     @Test fun `only the first 40 sections count`() {
         val p = parse(doc(*(1..45).map { sec(id = "s$it") }.toTypedArray()))
         assertEquals(40, p.layout!!.sections.size)
+    }
+
+    private fun banner(data: String = "{\"title\":\"T\"}", extra: String = "", id: String = "b") =
+        """{"id":"$id","type":"banner","min_app":36,"data":$data${if (extra.isEmpty()) "" else ",$extra"}}"""
+
+    @Test fun `a banner is a static section with data and an action, no source`() {
+        val p = parse(doc(sec(), banner("""{"title":"Your 2026","body":"b","image":"https://i.ytimg.com/x.jpg","button":"Open"}""", "\"action\":\"juke://screen/spun\"")))
+        assertEquals(listOf("a", "b"), ids(p)); assertEquals(emptyList<String>(), kinds(p))
+        val b = p.layout!!.sections[1]
+        assertEquals(BannerData("Your 2026", "b", "https://i.ytimg.com/x.jpg", "Open"), b.banner)
+        assertEquals("juke://screen/spun", b.action)
+    }
+
+    @Test fun `a banner survives an action the app does not know, and an image on any host`() {
+        val p = parse(doc(banner(extra = "\"action\":\"juke://teleport/mars\"", id = "x"), banner("""{"title":"T","image":"https://evil.example/p.png"}""", id = "y")))
+        assertEquals(listOf("x", "y"), ids(p)); assertEquals(emptyList<String>(), kinds(p))
+    }
+
+    @Test fun `malformed banners are bad_section`() {
+        val long = "x".repeat(121)
+        val p = parse(doc(sec(), """{"id":"n","type":"banner","min_app":36}""", banner("""{"body":"x"}""", id = "o"), banner("""{"title":5}""", id = "q"),
+            banner(extra = "\"action\":\"https://example.com\"", id = "r"), banner(extra = "\"action\":7", id = "s"),
+            banner("""{"title":"$long"}""", id = "t"), banner("""{"title":"T","x":{"a":1}}""", id = "u")))
+        assertEquals(listOf("a"), ids(p)); assertEquals(List(7) { "bad_section" }, kinds(p))
     }
 }

@@ -86,4 +86,14 @@ class HomeLayoutResolveTest {
         val out = HomeHead.place(parts)
         assertEquals(listOf("radio_0", "speed_dial", "radio_1", "forgotten", "radio_2", "trending", "rotation"), out.map { it.slotId })
     }
+
+    @Test fun `a banner is placed by its layout id and drops an image from a host outside the allowlist`() {
+        val l = layout("""{"id":"promo","type":"banner","min_app":1,"data":{"title":"Hi","image":"https://evil.example/p.png"},"action":"juke://screen/spun"}""",
+            """{"id":"ok","type":"banner","min_app":1,"data":{"title":"Ok","image":"https://i.ytimg.com/vi/x/hq.jpg"}}""")
+        val out = place(l)
+        val a = out[0].section as HomeSection.Banner; val b = out[1].section as HomeSection.Banner
+        assertEquals(listOf("promo", "ok"), out.take(2).map { it.slotId })
+        assertEquals(null, a.image); assertEquals("juke://screen/spun", a.action); assertEquals("https://i.ytimg.com/vi/x/hq.jpg", b.image)
+        assertEquals("static", out[0].source)
+    }
 }

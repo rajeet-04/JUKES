@@ -20,7 +20,12 @@ data class LayoutSection(
     val limit: Int? = null,
     val seeAll: Boolean? = null,
     val playAll: Boolean? = null,
+    /** `banner` only: the static content (no source) and the optional `juke://` action, kept as written. */
+    val banner: BannerData? = null,
+    val action: String? = null,
 )
+
+data class BannerData(val title: String, val body: String? = null, val image: String? = null, val button: String? = null)
 
 data class HomeLayout(val id: String, val sections: List<LayoutSection>)
 
@@ -37,7 +42,7 @@ class ParsedLayout(val layout: HomeLayout?, val issues: List<LayoutIssue>)
 object HomeLayoutParser {
     const val MAX_BYTES = 64 * 1024
     private const val MAX_SECTIONS = 40
-    private val TYPES = setOf("auto", "quick_picks", "speed_dial", "song_row", "local_row", "releases", "hero_mix", "ranked")
+    private val TYPES = setOf("auto", "quick_picks", "speed_dial", "song_row", "local_row", "releases", "hero_mix", "ranked", "banner")
     private val ID = Regex("^[a-z0-9_-]{1,40}$")
     private val SOURCE = Regex("^[a-z_]+(:[0-9]{1,2})?$")
     private val RADIO_SOURCE = Regex("^radio_page:\\d{1,2}$")
@@ -67,12 +72,13 @@ object HomeLayoutParser {
             val id = str(s["id"])!!
             if (!seen.add(id)) { issues += LayoutIssue("bad_section", id, "duplicate id"); continue }
             val type = str(s["type"])!!
-            val source = str(s["source"])!!
+            val banner = type == "banner"
+            val source = if (banner) str(s["source"]) ?: "static" else str(s["source"])!!
             val minApp = int(s["min_app"]); val maxApp = int(s["max_app"])
             val outsideApp = (minApp != null && minApp > app) || (maxApp != null && maxApp < app)
-            val known = type in TYPES && knownSource(source)
+            val known = type in TYPES && (banner || knownSource(source))
             if (!known) { if (!outsideApp) issues += LayoutIssue("unknown_type", id, "$type/$source"); continue }
-            if (!shapeOk(type, source)) { issues += LayoutIssue("bad_section", id, "type $type does not fit $source"); continue }
+            if (!banner && !shapeOk(type, source)) { issues += LayoutIssue("bad_section", id, "type $type does not fit $source"); continue }
             if (outsideApp) continue
             str(s["start"])?.let { if (now < instant(it)) continue }
             str(s["end"])?.let { if (now >= instant(it)) continue }
@@ -80,6 +86,8 @@ object HomeLayoutParser {
             out += LayoutSection(
                 id, type, source, str(s["title"]), int(s["min_items"]) ?: 1,
                 int(params?.get("limit")), bool(params?.get("see_all")), bool(params?.get("play_all")),
+                banner = if (banner) (s["data"] as JsonObject).let { d -> BannerData(str(d["title"])!!, str(d["body"]), str(d["image"]), str(d["button"])) } else null,
+                action = str(s["action"]),
             )
         }
         if (out.isEmpty()) return reject("no section survives")
@@ -102,7 +110,16 @@ object HomeLayoutParser {
     private fun badSection(s: JsonObject): String? {
         if (str(s["id"])?.let { ID.matches(it) } != true) return "bad id"
         if (str(s["type"]) == null) return "bad type"
-        if (str(s["source"])?.let { SOURCE.matches(it) } != true) return "bad source"
+        val banner = str(s["type"]) == "banner" // a static node: no source needed
+        if ((s["source"] != null || !banner) && str(s["source"])?.let { SOURCE.matches(it) } != true) return "bad source"
+        s["action"]?.let { if (str(it)?.let { a -> a.startsWith("juke://") && a.length <= 1000 } != true) return "bad action" }
+        if (banner) {
+            val d = s["data"] as? JsonObject
+            if (d == null || str(d["title"]).isNullOrEmpty()) return "bad data"
+            for ((k, v) in d) if (v !is JsonPrimitive || v is JsonNull || (v.isString && v.content.length > 500)) return "bad data.$k"
+            if (str(d["title"])!!.length > 120) return "bad data.title"
+            for (k in listOf("body", "image", "button")) d[k]?.let { if (str(it) == null) return "bad data.$k" }
+        }
         s["title"]?.let { if ((str(it)?.length ?: 999) > 120) return "bad title" }
         s["min_items"]?.let { if (int(it) !in 1..50) return "bad min_items" }
         s["min_app"]?.let { if ((int(it) ?: 0) < 1) return "bad min_app" }

@@ -58,4 +58,7 @@ sealed interface HomeSection {
 
     /** Numbered list (Trending). */
     data class Ranked(override val id: String, override val title: String, val songs: List<FeedSong>, val playAll: Boolean = true) : HomeSection
+
+    /** A static card from a layout: a headline, optional body, image and button, and an optional `juke://` action (null = not tappable). */
+    data class Banner(override val id: String, override val title: String, val body: String?, val image: String?, val button: String?, val action: String?) : HomeSection
 }

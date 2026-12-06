@@ -33,6 +33,10 @@ object HomeHead {
         val used = HashSet<String>()
         fun add(s: HomeSection, slot: String, source: String) { if (used.add(s.id)) out += Placed(s, slot, source) }
         for (node in layout.sections) {
+            node.banner?.let { b ->
+                add(HomeSection.Banner(node.id, b.title, b.body, b.image?.takeIf(::allowedImage), b.button, node.action), node.id, node.source)
+                continue
+            }
             val produced = SectionSources.produce(node.source, p) ?: continue
             build(node, produced)?.let { add(it, node.id, node.source) }
         }
@@ -63,6 +67,12 @@ object HomeHead {
             is Items.Albums -> items.albums.limited(node).takeIf { it.size >= node.minItems }?.let { HomeSection.Releases(id, title, it) }
         }
     }
+
+    private val IMAGE_HOSTS = setOf("i.ytimg.com", "lh3.googleusercontent.com", "i.scdn.co", "j.rajeet.in")
+
+    /** https on a known image host only: a layout cannot make the app fetch from anywhere else. */
+    internal fun allowedImage(url: String) =
+        runCatching { java.net.URI(url) }.getOrNull()?.let { it.scheme == "https" && it.host?.lowercase() in IMAGE_HOSTS && it.rawUserInfo == null } == true
 
     private fun <T> List<T>.limited(n: LayoutSection) = n.limit?.let(::take) ?: this
 

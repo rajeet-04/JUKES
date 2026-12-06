@@ -55,13 +55,13 @@ object HomeTelemetry {
     internal fun shape(s: HomeSection) = when (s) {
         is HomeSection.QuickPicks -> "quick_picks"; is HomeSection.SpeedDial -> "speed_dial"; is HomeSection.SongRow -> "song_row"
         is HomeSection.LocalRow -> "local_row"; is HomeSection.Releases -> "releases"; is HomeSection.HeroMix -> "hero_mix"
-        is HomeSection.Ranked -> "ranked"
+        is HomeSection.Ranked -> "ranked"; is HomeSection.Banner -> "banner"
     }
 
     internal fun items(s: HomeSection) = when (s) {
         is HomeSection.QuickPicks -> s.songs.size; is HomeSection.SpeedDial -> s.tracks.size; is HomeSection.SongRow -> s.songs.size
         is HomeSection.LocalRow -> s.tracks.size; is HomeSection.Releases -> s.albums.size; is HomeSection.HeroMix -> s.songs.size
-        is HomeSection.Ranked -> s.songs.size
+        is HomeSection.Ranked -> s.songs.size; is HomeSection.Banner -> 1
     }
 
     internal fun reset() { impressed.clear(); errored.clear() }

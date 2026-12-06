@@ -152,6 +152,7 @@ fun HomeSectionView(
             SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { onClick("play_all", null); section.songs.firstOrNull()?.let(musicViewModel::playRec) }
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
+        is HomeSection.Banner -> Unit // drawn in the next commit
     }
 }
 
