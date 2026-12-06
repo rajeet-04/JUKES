@@ -19,6 +19,12 @@ object Cfg {
     val homeReleasesMax = IntFlag("home.releases_max", 12, 1..30, LocalDate.of(2027, 12, 31))
     val homeCacheFreshMin = IntFlag("home.cache_fresh_min", 30, 0..240, LocalDate.of(2027, 12, 31))
     val recsSeedCount = IntFlag("recs.seed_count", 8, 1..20, LocalDate.of(2027, 12, 31))
+    val recsMostPlayedMax = IntFlag("recs.most_played_max", 1000, 0..1000, LocalDate.of(2027, 12, 31))
+    val recsFavouritesMax = IntFlag("recs.favourites_max", 1000, 0..1000, LocalDate.of(2027, 12, 31))
+    /** Percent of a row that may be songs already in the library; 0 = none, as before. */
+    val recsFamiliarityPct = IntFlag("recs.familiarity_pct", 0, 0..100, LocalDate.of(2027, 12, 31))
+    /** Most songs by one artist in a row; 0 = no cap, as before. */
+    val recsArtistCap = IntFlag("recs.artist_cap", 0, 0..16, LocalDate.of(2027, 12, 31))
     /** Which Home layout to render (Stage 2); the variant key of PostHog flag home-layout. */
     val homeLayout = StringFlag("home.layout", "default", Regex("^[a-z0-9_-]{1,40}$"), LocalDate.of(2027, 3, 6), Remote.Variant("home-layout"), experiment = true)
 
@@ -38,6 +44,10 @@ object Cfg {
         homeReleasesMax,
         homeCacheFreshMin,
         recsSeedCount,
+        recsMostPlayedMax,
+        recsFavouritesMax,
+        recsFamiliarityPct,
+        recsArtistCap,
         homeLayout,
     )
 }

@@ -11,6 +11,7 @@ import com.example.juke.database.toTrack
 import com.example.juke.config.Cfg
 import com.example.juke.config.Flags
 import com.example.juke.home.FeedPager
+import com.example.juke.home.SeedPicker
 import com.example.juke.home.HomeSection
 import com.example.juke.home.LocalSections
 import com.example.juke.home.YtmCharts
@@ -219,6 +220,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             rowMax = Flags[Cfg.feedRowMax],
             minSongs = Flags[Cfg.feedMinSongs],
             heroEvery = Flags[Cfg.feedHeroEvery],
+            familiarityPct = Flags[Cfg.recsFamiliarityPct],
+            artistCap = Flags[Cfg.recsArtistCap],
         ),
     )
 
@@ -230,9 +233,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     ) = coroutineScope {
         val known = recent + mostPlayed + favorites
         val knownKeys = known.mapTo(HashSet()) { RecommenderApi.songKey(it.title, it.artist) }
-        val seeds = (recent.filter { it.ytVideoId != null }.distinctBy { it.artist }.take(Flags[Cfg.recsSeedCount]) +
-                mostPlayed.filter { it.ytVideoId != null } +
-                favorites.filter { it.ytVideoId != null }).distinctBy { it.uuid }
+        val seeds = SeedPicker.pick(recent, mostPlayed, favorites, Flags[Cfg.recsSeedCount], Flags[Cfg.recsMostPlayedMax], Flags[Cfg.recsFavouritesMax])
         val key = listOf(seeds.take(Flags[Cfg.recsSeedCount]).map { it.uuid }, known.map { it.uuid }.sorted()).hashCode()
 
         val cached = DiscoveryCache.snapshot

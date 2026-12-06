@@ -122,4 +122,20 @@ class FeedPagerTest {
         assertEquals(9, sections.size)
         assertFalse(sections.any { it is HomeSection.HeroMix })
     }
+
+    @Test fun `familiarity lets known songs into a row up to the ratio`() = runTest {
+        val shared = (0 until 20).map { YouTubeRecommendation("s$it", "Shared $it", "Band$it", "3:00") }
+        val known = shared.take(10).map { FeedSong.from(it).key }.toSet()
+        val p = FeedPager(radio = { shared }, isSpam = { false }, tuning = FeedPager.Tuning(familiarityPct = 25))
+        p.reset(listOf(seed(1)), known)
+        val qp = p.nextPage().sections.first() as HomeSection.QuickPicks
+        assertEquals(5, qp.songs.count { it.key in known })
+    }
+
+    @Test fun `artist cap limits songs per artist in a row`() = runTest {
+        val p = FeedPager(radio = { v -> recs(v) }, isSpam = { false }, tuning = FeedPager.Tuning(artistCap = 2, minSongs = 1))
+        p.reset(listOf(seed(1)), emptySet())
+        val qp = p.nextPage().sections.first() as HomeSection.QuickPicks
+        assertEquals(2, qp.songs.size)
+    }
 }

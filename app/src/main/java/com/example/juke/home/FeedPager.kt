@@ -29,6 +29,10 @@ class FeedPager(
         val rowMax: Int = 16,
         val minSongs: Int = 4,
         val heroEvery: Int = 4,
+        /** Percent of a row's size that may be songs the listener already has. */
+        val familiarityPct: Int = 0,
+        /** 0 = no limit. */
+        val artistCap: Int = 0,
     )
 
     data class Page(val sections: List<HomeSection>, val failed: Boolean)
@@ -39,6 +43,7 @@ class FeedPager(
     private val seeds = ArrayDeque<Seed>()
     private val derivedPool = ArrayDeque<Seed>()
     private val seen = HashSet<String>()
+    private val known = HashSet<String>()
     private var produced = 0
 
     val exhausted: Boolean get() = seeds.isEmpty() && derivedPool.isEmpty()
@@ -47,8 +52,9 @@ class FeedPager(
         this.seeds.clear()
         derivedPool.clear()
         seen.clear()
+        known.clear()
         produced = 0
-        seen += knownKeys
+        known += knownKeys
         seeds.filter { it.ytVideoId != null }.distinctBy { it.uuid }
             .forEach { this.seeds.addLast(Seed(it, derived = false)) }
     }
@@ -94,12 +100,15 @@ class FeedPager(
         val limit = if (n == 0) tuning.quickPicks else tuning.rowMax
         val seedKey = SongTitle.key(seed.track.title, seed.track.artist)
         val picked = ArrayList<FeedSong>()
+        var familiar = limit * tuning.familiarityPct / 100
         for (rec in recs) {
             if (picked.size >= limit) break
             if (rec.id.isBlank() || isSpam(rec.title)) continue
             val song = FeedSong.from(rec)
             val key = song.key
             if (key == seedKey || key in seen || picked.any { it.key == key }) continue
+            if (key in known && familiar-- <= 0) continue
+            if (tuning.artistCap > 0 && picked.count { it.artist == song.artist } >= tuning.artistCap) continue
             picked += song
         }
         if (picked.size < tuning.minSongs) return null
