@@ -101,7 +101,7 @@ class ChooseLayoutTest {
 
     @Test fun `the default variant is the compiled default`() {
         val a = choose("default")
-        assertEquals("default", a.layoutId); assertEquals(8, a.layout.sections.size)
+        assertEquals("default", a.layoutId); assertEquals(10, a.layout.sections.size)
     }
 
     @Test fun `analytics off is the compiled default even with a cache`() {

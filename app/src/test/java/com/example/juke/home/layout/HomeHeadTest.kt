@@ -23,8 +23,8 @@ class HomeHeadTest {
         rotation = tracks(12), releases = albums, trending = songs(12, "tr"),
     )
 
-    /** class:id:title:count */
-    private fun shape(l: List<HomeSection>) = l.map {
+    /** class:id:title:count, of the data sections: the layout-driven chrome (mood row, Spun card) is checked on its own. */
+    private fun shape(l: List<HomeSection>) = l.filterNot { it is HomeSection.RemoteCard }.map {
         val n = when (it) {
             is HomeSection.QuickPicks -> it.songs.size; is HomeSection.SongRow -> it.songs.size; is HomeSection.HeroMix -> it.songs.size
             is HomeSection.Ranked -> it.songs.size; is HomeSection.SpeedDial -> it.tracks.size; is HomeSection.LocalRow -> it.tracks.size
@@ -66,4 +66,11 @@ class HomeHeadTest {
         assertEquals(true, shape(HomeHead.build(full)).contains("Ranked:trending:Trending songs:10"))
 
     @Test fun `empty everything gives an empty head`() = assertEquals(emptyList<String>(), shape(HomeHead.build(HomeParts())))
+
+    @Test fun `the head starts with the mood row and the Spun card, which the screen draws as it always did`() {
+        val head = HomeHead.build(full)
+        assertEquals(listOf("moods" to "chips", "spun" to "spun_card"), head.take(2).map { it.id to (it as HomeSection.RemoteCard).tree.type })
+        assertEquals("QuickPicks", head[2]::class.simpleName)
+        assertEquals(2, HomeHead.build(HomeParts()).size) // even with no data: the head is just the chrome
+    }
 }

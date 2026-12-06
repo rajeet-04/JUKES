@@ -84,7 +84,7 @@ class HomeLayoutResolveTest {
 
     @Test fun `default layout slots use manifest ids`() {
         val out = HomeHead.place(parts)
-        assertEquals(listOf("radio_0", "speed_dial", "radio_1", "forgotten", "radio_2", "trending", "rotation"), out.map { it.slotId })
+        assertEquals(listOf("moods", "spun", "radio_0", "speed_dial", "radio_1", "forgotten", "radio_2", "trending", "rotation"), out.map { it.slotId })
     }
 
     @Test fun `a banner is placed by its layout id and drops an image from a host outside the allowlist`() {

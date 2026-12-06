@@ -251,6 +251,26 @@ private fun HomeFeed(
     // A layout that places the mood row or the Spun card itself replaces the fixed one at the top.
     val layoutHas = { type: String -> shown.any { (it as? HomeSection.RemoteCard)?.tree?.type == type } }
     val layoutMoods = layoutHas("chips"); val layoutSpun = layoutHas("spun_card")
+    val isChrome = { s: HomeSection -> (s as? HomeSection.RemoteCard)?.tree?.type.let { it == "chips" || it == "spun_card" } }
+    val headChrome = shown.takeWhile(isChrome)
+    val feed = shown.drop(headChrome.size)
+    val sectionView: @Composable (HomeSection) -> Unit = { section ->
+        HomeSectionView(
+            section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix,
+            onClick = { action, index ->
+                val applied = state.applied
+                val slot = state.slots[section.id]
+                if (applied != null && slot != null) HomeTelemetry.click(section, slot, applied, action, index)
+            },
+            router = router,
+            onRenderError = { n, e ->
+                state.applied?.let { HomeTelemetry.nodeError("style", n.type, section.id, "${section.id}/${n.id}", it.layoutId, it.etag, e.message.orEmpty()) }
+            },
+            onUnknownAction = { verb ->
+                state.applied?.let { HomeTelemetry.uiError("unknown_action", null, it.layoutId, it.etag, verb, dedupe = verb) }
+            },
+        )
+    }
     CompositionLocalProvider(LocalMoodChrome provides MoodChrome(state.moods, state.selectedMood, onMoodClick)) {
     LazyColumn(
         state = listState,
@@ -264,6 +284,9 @@ private fun HomeFeed(
             else MoodChips(state.moods, state.selectedMood, onMoodClick)
         }
         if (!layoutSpun) item(key = "wrapped", contentType = "wrapped") { com.example.juke.wrapped.WrappedHomeCard(Modifier.padding(top = 4.dp, bottom = 24.dp)) }
+
+        // The mood row and Spun card the layout puts first: drawn exactly as the fixed rows above (no gap, no motion), before the states below.
+        items(headChrome, key = { it.id }, contentType = { "chrome" }) { section -> sectionView(section) }
 
         if (emptyLibrary) {
             item(key = "empty", contentType = "empty") {
@@ -282,23 +305,9 @@ private fun HomeFeed(
             item(key = "offline", contentType = "offline") { OfflineNotice(onRetry = onRetry) }
         }
 
-        items(shown, key = { it.id }, contentType = { it::class.simpleName }) { section ->
+        items(feed, key = { it.id }, contentType = { it::class.simpleName }) { section ->
             Column(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = spring(dampingRatio = 0.85f, stiffness = 300f))) {
-                HomeSectionView(
-                    section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix,
-                    onClick = { action, index ->
-                        val applied = state.applied
-                        val slot = state.slots[section.id]
-                        if (applied != null && slot != null) HomeTelemetry.click(section, slot, applied, action, index)
-                    },
-                    router = router,
-                    onRenderError = { n, e ->
-                        state.applied?.let { HomeTelemetry.nodeError("style", n.type, section.id, "${section.id}/${n.id}", it.layoutId, it.etag, e.message.orEmpty()) }
-                    },
-                    onUnknownAction = { verb ->
-                        state.applied?.let { HomeTelemetry.uiError("unknown_action", null, it.layoutId, it.etag, verb, dedupe = verb) }
-                    },
-                )
+                sectionView(section)
                 Spacer(Modifier.height(28.dp))
             }
         }

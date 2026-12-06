@@ -5,10 +5,12 @@ import java.time.Instant
 /** What Home looked like before layouts existed; the layout id `default` is reserved for it and is never fetched. */
 const val DEFAULT_LAYOUT_JSON = """
 {
-  "v": 1,
+  "v": 2,
   "id": "default",
   "screen": "home",
   "sections": [
+    { "type": "chips",      "id": "moods",      "source": "ytm_moods", "min_app": 36 },
+    { "type": "spun_card",  "id": "spun",       "min_app": 36 },
     { "type": "auto",       "id": "radio_0",    "source": "radio_page:0" },
     { "type": "speed_dial", "id": "speed_dial", "source": "local_speed_dial", "title": "Speed dial", "min_items": 4 },
     { "type": "auto",       "id": "radio_1",    "source": "radio_page:1" },
