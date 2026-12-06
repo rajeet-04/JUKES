@@ -1,5 +1,7 @@
 package com.example.juke.home.layout
 
+import java.time.Instant
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -7,81 +9,141 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
-/** A validated static node of the Stage 4 tree (design section 3.6). Composables only ever see these: no parsing, no `!!`. */
+/** A validated node of the Stage 4 tree (design section 3.6). Composables only ever see these: no parsing, no `!!`. */
 sealed interface UiNode {
     val type: String
-    val id: String?
+    val id: String
     val style: Map<String, String>
+    /** A `juke://` action whose grammar holds, else null (the node renders, not clickable). */
     val action: String?
+    /** `shelf` (source-bound) and `chips`: the named content source. */
+    val source: String?
 
     /** `shelf`, `box`, `row`, `column`: lays out [children]. */
     data class Container(
-        override val type: String, override val id: String?, override val style: Map<String, String>, override val action: String?,
-        val title: String?, val params: Map<String, String>, val children: List<UiNode>,
+        override val type: String, override val id: String, override val style: Map<String, String>, override val action: String?,
+        override val source: String?, val title: String?, val params: Map<String, String>, val children: List<UiNode>,
     ) : UiNode
 
-    /** Everything else: a card, chip, text, image, spacer or button, drawn from [data] slots. */
+    /** Everything else: a card, chip, text, image, spacer, button, banner, chips or spun_card, drawn from [data] slots. */
     data class Leaf(
-        override val type: String, override val id: String?, override val style: Map<String, String>, override val action: String?,
-        val data: Map<String, String>,
+        override val type: String, override val id: String, override val style: Map<String, String>, override val action: String?,
+        override val source: String?, val data: Map<String, String>,
     ) : UiNode
 }
 
 /**
- * Decodes one document's static nodes. One instance per document: it counts nodes against the document limit.
- * A node that is invalid, outside its `min_app`/`max_app`, or of an unknown type decodes to null (a child is then dropped
- * on its own); [why] says what the last drop was for the caller to report.
+ * Kotlin mirror of the Worker's `analyzeV2` (`layouts/v2.ts`); both run the layouts-v2 fixture corpus. One instance per
+ * document: it counts nodes against the document limit. A node that is invalid, gated, too deep or of an unknown type
+ * decodes to null with its subtree (a child is then dropped on its own); [why] says what the last drop was for.
+ * The report lists (node paths = ids joined by "/") fill as nodes survive.
  */
-class UiNodeDecoder(private val app: Int) {
+class UiNodeDecoder(private val app: Int, private val now: Instant) {
     var why: String = ""; private set
+    val surviving = mutableListOf<String>()
+    val imageOmitted = mutableListOf<String>()
+    val styleDropped = mutableListOf<String>()
+    val noAction = mutableListOf<String>()
+    /** More than [MAX_NODES] nodes survived: the whole document is to be rejected. */
+    var overflow = false; private set
     private var count = 0
 
-    private var overflow = false
+    /** One top-level node (the parser has already gated and de-duplicated it). */
+    fun decode(el: JsonElement): UiNode? = node(el, "", 1, true)?.takeUnless { overflow }
 
-    /** One top-level section node. Exceeding a size limit anywhere in it drops the whole node, not just the offending child. */
-    fun decode(el: JsonElement): UiNode? {
-        overflow = false
-        return node(el, 1)?.takeUnless { overflow }
+    /** The client view of a whole document, as `analyzeV2`. Returns true when it is rejected. */
+    fun analyze(text: String): Boolean {
+        if (text.toByteArray(Charsets.UTF_8).size > HomeLayoutParser.MAX_BYTES) return true.also { why = "larger than 64 KiB" }
+        val raw = (runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject)?.get("sections") as? JsonArray ?: return true
+        val seen = HashSet<String>()
+        for (s in raw.take(HomeLayoutParser.MAX_SECTIONS)) {
+            val id = ((s as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (id != null && id in seen) { why = "duplicate id"; continue }
+            node(s, "", 1, true)
+            if (id != null && ID.matches(id)) seen += id
+        }
+        if (overflow) surviving.clear()
+        return overflow || surviving.none { '/' !in it }
     }
 
-    private fun node(el: JsonElement, depth: Int): UiNode? {
+    private fun node(el: JsonElement, parent: String, depth: Int, top: Boolean): UiNode? {
         val o = el as? JsonObject ?: return bad("not an object")
-        val type = str(o["type"]) ?: return bad("bad type")
-        val container = type in CONTAINERS
-        if (!container && type !in LEAVES) return bad("unknown type $type")
-        if (depth > MAX_DEPTH) return over("deeper than $MAX_DEPTH")
-        if (++count > MAX_NODES) return over("more than $MAX_NODES nodes")
-        val id = o["id"]?.let { str(it)?.takeIf(ID::matches) ?: return bad("bad id") }
-        val minApp = o["min_app"]?.let { int(it) ?: return bad("bad min_app") }
-        val maxApp = o["max_app"]?.let { int(it) ?: return bad("bad max_app") }
-        if ((minApp != null && minApp > app) || (maxApp != null && maxApp < app)) return null.also { why = "outside app range" }
-        val action = o["action"]?.let { str(it)?.takeIf { a -> a.startsWith("juke://") && a.length <= MAX_ACTION } ?: return bad("bad action") }
-        val style = style(o["style"])
-        val data = o["data"]?.let { data(it) ?: return bad("bad data") }.orEmpty()
-        val title = o["title"]?.let { str(it)?.takeIf { t -> t.length <= MAX_TITLE } ?: return bad("bad title") }
-        val params = o["params"]?.let { params(it) ?: return bad("bad params") }.orEmpty()
-        if (!container) return UiNode.Leaf(type, id, style, action, data)
-        val raw = o["children"]?.let { it as? JsonArray ?: return bad("bad children") }.orEmpty()
-        if (raw.size > MAX_CHILDREN) return over("more than $MAX_CHILDREN children")
-        val kids = raw.mapNotNull { node(it, depth + 1) }
-        return UiNode.Container(type, id, style, action, title, params, kids)
+        val id = str(o["id"])?.takeIf(ID::matches) ?: return bad("bad id")
+        val path = if (parent.isEmpty()) id else "$parent/$id"
+        val type = str(o["type"]) ?: return bad("$path: bad type")
+        val v1 = top && type in V1_BOUND
+        if (!v1 && type !in NEW_TYPES) return bad("$path: unknown type $type")
+        val minApp = o["min_app"]?.let { int(it) ?: return bad("$path: bad min_app") }
+        val maxApp = o["max_app"]?.let { int(it) ?: return bad("$path: bad max_app") }
+        val start = o["start"]?.let { HomeLayoutParser.instantOrNull(it) ?: return bad("$path: bad start") }
+        val end = o["end"]?.let { HomeLayoutParser.instantOrNull(it) ?: return bad("$path: bad end") }
+        if ((minApp != null && minApp > app) || (maxApp != null && maxApp < app) || (start != null && now < start) || (end != null && now >= end)) {
+            why = "$path: outside window"; return null
+        }
+        if (depth > MAX_DEPTH) return bad("$path: deeper than $MAX_DEPTH")
+
+        var style = emptyMap<String, String>(); var data = emptyMap<String, String>(); var params = emptyMap<String, String>()
+        var title: String? = null; var action: String? = null; var source: String? = null
+        var kids: JsonArray? = null
+        if (v1) {
+            HomeLayoutParser.badSection(o)?.let { return bad("$path: $it") }
+            source = str(o["source"])!!
+            if (!HomeLayoutParser.knownSource(source) || !HomeLayoutParser.shapeOk(type, source)) return bad("$path: unknown source or shape")
+        } else {
+            title = o["title"]?.let { str(it)?.takeIf { t -> t.length <= MAX_TITLE } ?: return bad("$path: bad title") }
+            o["min_items"]?.let { if ((int(it) ?: 0) !in 1..50) return bad("$path: bad min_items") }
+            source = o["source"]?.let { str(it)?.takeIf { s -> s.length <= 40 } ?: return bad("$path: bad source") }
+            action = o["action"]?.let { str(it)?.takeIf { a -> a.startsWith("juke://") && a.length <= MAX_ACTION } ?: return bad("$path: bad action") }
+            params = o["params"]?.let { params(it) ?: return bad("$path: bad params") }.orEmpty()
+            style = o["style"]?.let { it as? JsonObject ?: return bad("$path: bad style") }?.let(::styleOf).orEmpty()
+            val d = o["data"]?.let { it as? JsonObject ?: return bad("$path: bad data") }
+            data = d?.let { data(it, type) ?: return bad("$path: bad data") }.orEmpty()
+            REQUIRED[type]?.let { k -> if (d?.get(k)?.let { str(it)?.isNotEmpty() } != true) return bad("$path: data.$k required") }
+            kids = o["children"]?.let { it as? JsonArray ?: return bad("$path: bad children") }
+            if (kids != null && type !in CONTAINERS) return bad("$path: $type cannot have children")
+            if (type == "shelf") {
+                if ((source == null) == (kids == null)) return bad("$path: shelf needs exactly one of source or children")
+                if (source != null && (source == "ytm_moods" || !HomeLayoutParser.knownSource(source))) return bad("$path: unknown source $source")
+                params["item"]?.let { if (it !in ITEM_TYPES) return bad("$path: unknown params.item $it") }
+            }
+            if (type == "chips" && source != "ytm_moods") return bad("$path: chips needs source ytm_moods")
+        }
+
+        if (++count > MAX_NODES) { overflow = true; return bad("more than $MAX_NODES nodes") }
+        surviving += path
+        if (!v1) {
+            o["style"]?.let { (it as JsonObject).forEach { (k, v) -> if (k in TOKENS && (str(v) !in TOKENS[k]!!)) styleDropped += "$path:$k" } }
+            for (k in listOf("image", "url")) {
+                val u = (o["data"] as? JsonObject)?.get(k)?.let { (it as JsonPrimitive).content } ?: continue
+                if (!(k == "url" && type != "image") && !HomeHead.allowedImage(u)) imageOmitted += path
+            }
+            if (action != null && !actionGrammarOk(action)) { noAction += path; action = null }
+        }
+        if (kids == null || v1) return if (type in CONTAINERS) UiNode.Container(type, id, style, action, source, title, params, emptyList()) else UiNode.Leaf(type, id, style, action, source, data)
+        val seen = HashSet<String>()
+        val out = ArrayList<UiNode>()
+        for (c in kids.take(MAX_CHILDREN)) {
+            val cid = ((c as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (cid != null && cid in seen) { why = "$path/$cid: duplicate id"; continue }
+            node(c, path, depth + 1, false)?.let(out::add)
+            if (cid != null && ID.matches(cid)) seen += cid
+        }
+        return UiNode.Container(type, id, style, action, source, title, params, out)
     }
 
-    private fun over(m: String): UiNode? { overflow = true; return bad(m) }
     private fun bad(m: String): UiNode? { why = m; return null }
 
-    private fun style(e: JsonElement?): Map<String, String> =
-        (e as? JsonObject)?.mapNotNull { (k, v) -> str(v)?.takeIf { it in TOKENS[k].orEmpty() }?.let { k to it } }?.toMap().orEmpty()
+    /** Known keys with a known token only; the rest is ignored and the renderer's default applies. */
+    private fun styleOf(o: JsonObject): Map<String, String> =
+        o.mapNotNull { (k, v) -> str(v)?.takeIf { it in TOKENS[k].orEmpty() }?.let { k to it } }.toMap()
 
-    /** Primitives only, strings <= 500 chars; an image outside the allow-list is omitted, the node stays. */
-    private fun data(e: JsonElement): Map<String, String>? {
-        val o = e as? JsonObject ?: return null
+    /** Primitives only, <= 500 chars; an `image` (or an `image` node's `url`) outside the allow-list is omitted, the node stays. */
+    private fun data(o: JsonObject, type: String): Map<String, String>? {
         val out = LinkedHashMap<String, String>()
         for ((k, v) in o) {
-            if (v !is JsonPrimitive || v is JsonNull) return null
-            if (v.isString && v.content.length > MAX_TEXT) return null
-            if (k == "title" && v.content.length > MAX_TITLE) return null
-            if ((k == "image" || k == "url") && !HomeHead.allowedImage(v.content)) continue
+            if (v !is JsonPrimitive || v is JsonNull || v.content.length > MAX_TEXT) return null
+            if (k == "title" && v.isString && v.content.length > MAX_TITLE) return null
+            if ((k == "image" || (k == "url" && type == "image")) && !HomeHead.allowedImage(v.content)) continue
             out[k] = v.content
         }
         return out
@@ -105,10 +167,17 @@ class UiNodeDecoder(private val app: Int) {
         private val ID = Regex("^[a-z0-9_-]{1,40}$")
         val CONTAINERS = setOf("shelf", "box", "row", "column")
         val LEAVES = setOf("tile", "wide_card", "hero", "chip", "text_block", "text", "image", "spacer", "button")
+        /** The static tree types the layout parser hands to the decoder. */
         val TYPES = CONTAINERS + LEAVES
+        private val NEW_TYPES = TYPES + setOf("banner", "chips", "spun_card")
+        private val V1_BOUND = HomeLayoutParser.TYPES - "banner"
+        private val ITEM_TYPES = setOf("tile", "wide_card", "hero", "chip", "text_block")
+        /** Required string in `data` per type. */
+        private val REQUIRED = mapOf("tile" to "title", "wide_card" to "title", "hero" to "title", "chip" to "label", "text_block" to "body",
+            "banner" to "title", "text" to "text", "image" to "url", "button" to "label")
 
         private val SPACE = setOf("xs", "s", "m", "l", "xl")
-        /** The closed style vocabulary (design 3.6); anything else is ignored and the renderer's default applies. */
+        /** The closed style vocabulary, equal to the Worker's `TOKENS`. */
         val TOKENS: Map<String, Set<String>> = mapOf(
             "text" to setOf("title.lg", "title.md", "body.md", "body.sm", "label.md"),
             "color" to setOf("on_surface", "on_surface_variant", "primary", "accent"),
@@ -118,7 +187,7 @@ class UiNodeDecoder(private val app: Int) {
             "aspect" to setOf("1_1", "16_9", "4_3"),
             "align" to setOf("start", "center", "end"),
             "kind" to setOf("pill", "text"),
-            "max_lines" to (1..10).map(Int::toString).toSet(),
+            "max_lines" to setOf("1", "2", "3", "4"),
         )
     }
 }

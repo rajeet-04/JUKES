@@ -43,8 +43,8 @@ class ParsedLayout(val layout: HomeLayout?, val issues: List<LayoutIssue>)
  */
 object HomeLayoutParser {
     const val MAX_BYTES = 64 * 1024
-    private const val MAX_SECTIONS = 40
-    private val TYPES = setOf("auto", "quick_picks", "speed_dial", "song_row", "local_row", "releases", "hero_mix", "ranked", "banner")
+    internal const val MAX_SECTIONS = 40
+    internal val TYPES = setOf("auto", "quick_picks", "speed_dial", "song_row", "local_row", "releases", "hero_mix", "ranked", "banner")
     private val ID = Regex("^[a-z0-9_-]{1,40}$")
     private val SOURCE = Regex("^[a-z_]+(:[0-9]{1,2})?$")
     private val RADIO_SOURCE = Regex("^radio_page:\\d{1,2}$")
@@ -64,7 +64,7 @@ object HomeLayoutParser {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return reject("larger than 64 KiB")
         val doc = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return reject("not a JSON object")
         val raw = doc["sections"] as? kotlinx.serialization.json.JsonArray ?: return reject("no sections array")
-        val nodes = UiNodeDecoder(app)
+        val nodes = UiNodeDecoder(app, now)
         val seen = HashSet<String>()
         val out = mutableListOf<LayoutSection>()
         for (el in raw.take(MAX_SECTIONS)) {
@@ -99,6 +99,7 @@ object HomeLayoutParser {
                 action = str(s["action"]), node = node,
             )
         }
+        if (nodes.overflow) return reject("more than ${UiNodeDecoder.MAX_NODES} nodes")
         if (out.isEmpty()) return reject("no section survives")
         return ParsedLayout(HomeLayout(str(doc["id"]).orEmpty(), out), issues)
     }
@@ -107,8 +108,8 @@ object HomeLayoutParser {
     private fun isStatic(s: JsonObject) = str(s["type"]).let { it == "banner" || (it in UiNodeDecoder.TYPES && s["source"] == null) }
 
     private fun sourceName(s: String) = if (RADIO_SOURCE.matches(s)) "radio" else s
-    private fun knownSource(s: String) = sourceName(s) == "radio" || s in SHAPES
-    private fun shapeOk(type: String, source: String) =
+    internal fun knownSource(s: String) = sourceName(s) == "radio" || s in SHAPES
+    internal fun shapeOk(type: String, source: String) =
         type == "auto" || (if (sourceName(source) == "radio") RADIO_SHAPES else SHAPES[source].orEmpty()).contains(type)
 
     private fun str(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -116,10 +117,11 @@ object HomeLayoutParser {
     private fun int(e: JsonElement?): Int? = num(e)?.takeIf { it == Math.rint(it) && it in -2e9..2e9 }?.toInt()
     private fun bool(e: JsonElement?): Boolean? = (e as? JsonPrimitive)?.takeUnless { it.isString || it is JsonNull }?.booleanOrNull
     private fun instant(s: String): Instant = OffsetDateTime.parse(s).toInstant()
+    internal fun instantOrNull(e: JsonElement): Instant? = if (validInstant(e)) instant(str(e)!!) else null
     private fun validInstant(e: JsonElement) = str(e)?.let { DATE.matches(it) && runCatching { instant(it) }.isSuccess } == true
 
     /** Why a section is structurally invalid, or null. */
-    private fun badSection(s: JsonObject): String? {
+    internal fun badSection(s: JsonObject): String? {
         if (str(s["id"])?.let { ID.matches(it) } != true) return "bad id"
         if (str(s["type"]) == null) return "bad type"
         val banner = str(s["type"]) == "banner"

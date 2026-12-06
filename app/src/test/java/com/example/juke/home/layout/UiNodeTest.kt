@@ -9,7 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiNodeTest {
-    private fun dec(app: Int = 36) = UiNodeDecoder(app)
+    private val now = java.time.Instant.parse("2026-12-06T12:00:00Z")
+    private fun dec(app: Int = 36) = UiNodeDecoder(app, now)
     private fun obj(s: String) = Json.parseToJsonElement(s) as JsonObject
     private fun text(extra: String = "", id: String = "t") = """{"type":"text","id":"$id","data":{"text":"hi"}${if (extra.isEmpty()) "" else ",$extra"}}"""
     private fun col(vararg kids: String, extra: String = "") = """{"type":"column","id":"c","children":[${kids.joinToString(",")}]${if (extra.isEmpty()) "" else ",$extra"}}"""
@@ -30,18 +31,35 @@ class UiNodeTest {
         assertEquals(listOf("c"), n.children.map { it.id })
     }
 
-    @Test fun `depth is limited to 8`() {
+    @Test fun `a node deeper than 8 is dropped with its subtree, the rest stays`() {
         fun nest(d: Int): String = if (d == 1) text() else col(nest(d - 1))
-        assertNotNull(dec().decode(obj(nest(8))))
-        assertNull(dec().decode(obj(nest(9))))
+        val d = dec()
+        assertNotNull(d.decode(obj(nest(8))))
+        val n = d.decode(obj(nest(9))) as UiNode.Container // 9 deep: the text leaf at depth 9 is gone
+        var c: UiNode = n; var depth = 1
+        while (c is UiNode.Container && c.children.isNotEmpty()) { c = c.children.single(); depth++ }
+        assertEquals(8, depth)
     }
 
-    @Test fun `at most 50 children per node and 500 nodes per document`() {
-        assertNotNull(dec().decode(obj(col(*Array(50) { text(id = "n$it") }))))
-        assertNull(dec().decode(obj(col(*Array(51) { text(id = "n$it") }))))
+    @Test fun `children past 50 are dropped and a document over 500 nodes overflows`() {
+        val n = dec().decode(obj(col(*Array(51) { text(id = "n$it") }))) as UiNode.Container
+        assertEquals(50, n.children.size)
         val d = dec()
-        repeat(9) { assertNotNull(d.decode(obj(col(*Array(50) { text(id = "n$it") })))) } // 9 x 51 = 459
-        assertNull(d.decode(obj(col(*Array(50) { text(id = "n$it") }))))
+        repeat(9) { d.decode(obj(col(*Array(50) { text(id = "n$it") }))) } // 9 x 51 = 459
+        assertEquals(false, d.overflow)
+        d.decode(obj(col(*Array(50) { text(id = "n$it") })))
+        assertEquals(true, d.overflow)
+    }
+
+    @Test fun `duplicate sibling ids and a non-object style drop the later node`() {
+        val n = dec().decode(obj(col(text(id = "a"), text(id = "a"), """{"type":"text","id":"s","data":{"text":"x"},"style":"big"}"""))) as UiNode.Container
+        assertEquals(listOf("a"), n.children.map { it.id })
+    }
+
+    @Test fun `an action that does not parse is kept off the node and reported`() {
+        val d = dec()
+        val n = d.decode(obj(text("\"action\":\"juke://teleport/mars\""))) as UiNode.Leaf
+        assertNull(n.action); assertEquals(listOf("t"), d.noAction)
     }
 
     @Test fun `images only from https on the allowed hosts`() {
@@ -59,6 +77,7 @@ class UiNodeTest {
         assertNull(dec().decode(obj("""{"type":"tile","id":"t","data":{"title":"${"x".repeat(121)}"}}""")))
         assertNull(dec().decode(obj(text("\"action\":\"https://x.example\""))))
         assertNull(dec().decode(obj("""{"type":"text","id":"BAD ID","data":{}}""")))
+        assertNull(dec().decode(obj("""{"type":"tile","id":"t","data":{}}"""))) // title required
     }
 
     @Test fun `a bad child is dropped without losing its siblings`() {
@@ -72,7 +91,6 @@ class UiNodeTest {
     }
 
     // --- parser integration ---
-    private val now = java.time.Instant.parse("2026-12-06T12:00:00Z")
     private fun parse(vararg s: String) = HomeLayoutParser.parse("""{"v":2,"id":"t","screen":"home","sections":[${s.joinToString(",")}]}""", 36, now)
 
     @Test fun `the parser keeps a static node section without a source`() {
