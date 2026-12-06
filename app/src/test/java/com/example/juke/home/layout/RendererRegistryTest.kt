@@ -44,6 +44,16 @@ class RendererRegistryTest {
         for (t in listOf("tile", "wide_card", "hero", "banner", "chip", "text_block")) assertNull(t, r.resolve(leaf(t))) // title is required
     }
 
+    @Test fun `a shelf with fewer than two drawable children or a source is skipped`() {
+        val r = RendererRegistry.default()
+        fun shelf(vararg kids: UiNode, source: String? = null) = UiNode.Container("shelf", "s", emptyMap(), null, source, null, emptyMap(), kids.toList())
+        val tile = { id: String -> UiNode.Leaf("tile", id, emptyMap(), null, null, mapOf("title" to "x")) }
+        assertNotNull(r.resolve(shelf(tile("a"), tile("b"))))
+        assertNull(r.resolve(shelf(tile("a"))))
+        assertNull(r.resolve(shelf(tile("a"), leaf("tile", "bad")))) // the second has no title
+        assertNull(r.resolve(shelf(source = "local_rotation")))
+    }
+
     @Test fun `a static node section is placed as a RemoteCard under its layout id`() {
         val l = HomeLayoutParser.parse(
             """{"v":2,"id":"t","screen":"home","sections":[{"type":"column","id":"promo","min_app":36,"children":[{"type":"text","id":"t","data":{"text":"hi"}}]}]}""",
