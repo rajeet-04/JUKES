@@ -89,6 +89,10 @@ object CrashReporter {
         dir.listFiles()?.sortedByDescending { it.name }?.drop(KEEP)?.forEach { it.delete() }
     }
 
+    /** True if a crash was saved at or after [at] (ms). Files are named by crash time and kept until sent. */
+    fun crashedSince(context: Context, at: Long): Boolean =
+        dir(context).listFiles()?.any { (it.nameWithoutExtension.toLongOrNull() ?: 0L) >= at } == true
+
     /** Sends crashes saved by earlier runs; kept for the next launch if the Worker can't be reached. */
     suspend fun sendPending(context: Context) = withContext(Dispatchers.IO) {
         val files = dir(context).listFiles()?.sortedBy { it.name } ?: return@withContext

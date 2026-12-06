@@ -19,21 +19,26 @@ class SharedPrefsGuardStore(context: Context) : GuardStore {
 }
 
 /**
- * Crash-loop guard for remote layouts. A marker `<id>@<etag>` is written before a non-default layout is first rendered
- * and cleared a few seconds after Home is up. A marker still there at the next start means the layout took the app
- * down: that exact version (id and etag) is ignored from then on, and a new etag gets a fresh chance.
+ * Crash-loop guard for remote layouts. A marker `<id>@<etag>|<time>` is written before a non-default layout is first
+ * rendered and cleared a few seconds after Home is up. At the next start a leftover marker only means the app died: if
+ * a crash was saved since the marker was written ([recoverFromCrash]'s `crashedSince`) it was this layout, and that exact
+ * version (id and etag) is ignored from then on; a new etag gets a fresh chance. Swiping the app away leaves no crash, so
+ * it bans nothing.
  */
-class LayoutGuard(private val store: GuardStore) {
-    /** Process start. Returns the marker left by a run that died while a layout was applied, and bans it. */
-    fun recoverFromCrash(): String? {
+class LayoutGuard(private val store: GuardStore, private val now: () -> Long = System::currentTimeMillis) {
+    /** Process start. Returns the layout key if the last run crashed while it was applied (and bans it). The marker is cleared either way. */
+    fun recoverFromCrash(crashedSince: (Long) -> Boolean): String? {
         val marker = store.applying ?: return null
-        store.bad = store.bad + marker
         store.applying = null
-        return marker
+        val key = marker.substringBeforeLast('|')
+        val at = marker.substringAfterLast('|', "").toLongOrNull() ?: return null
+        if (!crashedSince(at)) return null
+        store.bad = store.bad + key
+        return key
     }
 
     fun isBad(key: String) = key in store.bad
-    fun begin(key: String) { store.applying = key }
+    fun begin(key: String) { store.applying = "$key|${now()}" }
     fun rendered() { if (store.applying != null) store.applying = null }
 
     companion object {

@@ -88,7 +88,8 @@ object RemoteConfig {
     fun appliedLayout(context: android.content.Context, refresh: Boolean = false): AppliedLayout {
         applied?.takeUnless { refresh }?.let { return it }
         val guard = guard ?: LayoutGuard(SharedPrefsGuardStore(context)).also { guard = it }
-        val crashed = if (applied == null) guard.recoverFromCrash() else null
+        // Runs on Home's first load, well before CrashReporter.sendPending (1.5 s after the first frame, after a network call) can delete a crash file
+        val crashed = if (applied == null) guard.recoverFromCrash { com.example.juke.report.CrashReporter.crashedSince(context, it) } else null
         val variant = applied?.variant ?: Flags[Cfg.homeLayout]
         val on = com.example.juke.analytics.AnalyticsManager.isEnabled(context)
         val choice = chooseLayout(variant, on, cache(context), com.example.juke.BuildConfig.VERSION_CODE, Instant.now(), guard::isBad)
