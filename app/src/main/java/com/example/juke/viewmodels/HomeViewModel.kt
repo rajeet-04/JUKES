@@ -284,6 +284,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Picks a mood, or goes back to the "For you" feed when it is the mood already picked (or null). */
+    /** `juke://mood/<title>`: no mood with that title (or none loaded yet) does nothing. */
+    fun selectMoodByTitle(title: String) {
+        _uiState.value.moods.firstOrNull { it.title.equals(title, ignoreCase = true) }?.let { if (it.title != mood?.title) selectMood(it) }
+    }
+
     fun selectMood(next: com.example.juke.home.YtmMoods.Mood?) {
         moodJob?.cancel()
         moreJob?.cancel()

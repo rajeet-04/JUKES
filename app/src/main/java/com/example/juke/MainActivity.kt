@@ -372,6 +372,46 @@ class MainActivity : ComponentActivity() {
                 // Menus are drawn in this window (GlassSheetLayer below) so their glass can refract the app.
                 val sheetHost = remember { com.example.juke.ui.components.GlassSheetHost() }
                 CompositionLocalProvider(com.example.juke.ui.components.LocalGlassSheetHost provides sheetHost) {
+                // What a card's juke:// action does here. Cards call it through ActionRouter with Origin.CARD.
+                val actionScope = androidx.compose.runtime.rememberCoroutineScope()
+                val actionUi = object : com.example.juke.home.layout.ActionUi {
+                    private fun feed(id: String, title: String?, artist: String?) =
+                        com.example.juke.home.FeedSong(id, title.orEmpty(), artist.orEmpty(), com.example.juke.home.FeedSong.art(id), null)
+                    override fun play(a: com.example.juke.home.layout.Action.Play) = musicViewModel.playRec(feed(a.videoId, a.title, a.artist))
+                    override fun queue(a: com.example.juke.home.layout.Action.Queue) = musicViewModel.queueRec(feed(a.videoId, a.title, a.artist))
+                    override fun album(a: com.example.juke.home.layout.Action.Album) {
+                        activityViewModelProvider[AlbumDetailViewModel::class.java].loadAlbumDetailsById(a.spotifyId)
+                        navController.navigate("album/${a.spotifyId}")
+                    }
+                    override fun artist(a: com.example.juke.home.layout.Action.Artist) {
+                        activityViewModelProvider[SearchViewModel::class.java].loadArtistDetailsById(a.spotifyId)
+                        navController.navigate("artist/${a.spotifyId}")
+                    }
+                    override fun mix(a: com.example.juke.home.layout.Action.Mix) {
+                        actionScope.launch {
+                            val songs = runCatching { com.example.juke.network.JukesApi.fullRadio(a.seedVideoId) }.getOrDefault(emptyList())
+                                .map(com.example.juke.home.FeedSong::from)
+                            if (songs.isNotEmpty()) {
+                                com.example.juke.ui.screens.home.MixPreview.title = a.title ?: "Mix"
+                                com.example.juke.ui.screens.home.MixPreview.songs = songs
+                                navController.navigate("mix")
+                            }
+                        }
+                    }
+                    override fun screen(a: com.example.juke.home.layout.Action.Screen) = when (a.name) {
+                        "home" -> onNavigate(Screen.Home)
+                        "search" -> onNavigate(Screen.Search)
+                        "library" -> onNavigate(Screen.Library)
+                        "settings" -> navController.navigate("settings")
+                        else -> com.example.juke.wrapped.SpunLauncher.open() // "spun"
+                    }
+                    override fun url(a: com.example.juke.home.layout.Action.Url) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(a.url))) }
+                    }
+                    override fun playlist(a: com.example.juke.home.layout.Action.Playlist) { pendingShareId.value = a.shareId }
+                    override fun jam(a: com.example.juke.home.layout.Action.Jam) { pendingJamCode.value = a.code }
+                }
+
                 com.example.juke.ui.components.PlayerTransitionHost(expanded = showPlayerModal, musicViewModel = musicViewModel) {
                 val openMedia = remember(navController) {
                     com.example.juke.ui.components.OpenMedia(
@@ -544,6 +584,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             composable(Screen.Home.route) {
                                 HomeScreen(
+                                    actionUi = actionUi,
                                     musicViewModel = musicViewModel,
                                     onSettingsClick = { navController.navigate("settings") },
                                     onSearchClick = { query ->

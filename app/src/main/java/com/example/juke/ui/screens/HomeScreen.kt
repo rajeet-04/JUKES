@@ -41,6 +41,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import com.example.juke.home.layout.Action
+import com.example.juke.home.layout.ActionRouter
+import com.example.juke.home.layout.ActionUi
 import com.example.juke.home.layout.HomeTelemetry
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.derivedStateOf
@@ -90,9 +93,16 @@ fun HomeScreen(
     onSearchClick: (query: String?) -> Unit = {},
     onAlbumClick: (SpotifyAlbum) -> Unit = {},
     onOpenMix: (String, List<com.example.juke.home.FeedSong>) -> Unit = { _, _ -> },
+    /** What a tapped card action does in this app; the mood verb is handled here, on this screen's own view model. */
+    actionUi: ActionUi = object : ActionUi {},
     bottomPadding: Dp = 0.dp
 ) {
     val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    val router = remember(actionUi, homeViewModel) {
+        ActionRouter(object : ActionUi by actionUi {
+            override fun mood(a: Action.Mood) = homeViewModel.selectMoodByTitle(a.title)
+        })
+    }
     val haptic = rememberJukeHaptics()
 
     LaunchedEffect(Unit) {
@@ -152,6 +162,7 @@ fun HomeScreen(
                 onRetry = { homeViewModel.refresh() },
                 onLoadMore = { homeViewModel.loadMore() },
                 onMoodClick = { homeViewModel.selectMood(it) },
+                router = router,
                 bottomPadding = bottomPadding
             )
         }
@@ -173,6 +184,7 @@ private fun HomeFeed(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onMoodClick: (com.example.juke.home.YtmMoods.Mood) -> Unit,
+    router: ActionRouter,
     bottomPadding: Dp
 ) {
     val listState = rememberLazyListState()
@@ -259,11 +271,18 @@ private fun HomeFeed(
 
         items(shown, key = { it.id }, contentType = { it::class.simpleName }) { section ->
             Column(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = spring(dampingRatio = 0.85f, stiffness = 300f))) {
-                HomeSectionView(section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix) { action, index ->
-                    val applied = state.applied
-                    val slot = state.slots[section.id]
-                    if (applied != null && slot != null) HomeTelemetry.click(section, slot, applied, action, index)
-                }
+                HomeSectionView(
+                    section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix,
+                    onClick = { action, index ->
+                        val applied = state.applied
+                        val slot = state.slots[section.id]
+                        if (applied != null && slot != null) HomeTelemetry.click(section, slot, applied, action, index)
+                    },
+                    router = router,
+                    onUnknownAction = { verb ->
+                        state.applied?.let { HomeTelemetry.uiError("unknown_action", null, it.layoutId, it.etag, verb, dedupe = verb) }
+                    },
+                )
                 Spacer(Modifier.height(28.dp))
             }
         }

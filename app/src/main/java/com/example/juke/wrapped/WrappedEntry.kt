@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,12 @@ import java.time.LocalDate
  * until it is opened. To remove Wrapped, delete this package, `res/font/wrapped_archivo.ttf`, and the one
  * line in HomeScreen that calls this.
  */
+/** Lets a Home banner (`juke://screen/spun`) open the story: bumped to ask the card to open. */
+object SpunLauncher {
+    internal val requests = kotlinx.coroutines.flow.MutableStateFlow(0)
+    fun open() { requests.value++ }
+}
+
 @Composable
 fun WrappedHomeCard(modifier: Modifier = Modifier) {
     val today = LocalDate.now()
@@ -39,6 +47,9 @@ fun WrappedHomeCard(modifier: Modifier = Modifier) {
     val email by Account.email.collectAsState()
     if (email == null) return
     var open by rememberSaveable { mutableStateOf(false) }
+    val asked by SpunLauncher.requests.collectAsState()
+    var answered by remember { mutableStateOf(asked) }
+    LaunchedEffect(asked) { if (asked != answered) { answered = asked; open = true } }
 
     Backdrop(
         image = null, accent = W.Coral,

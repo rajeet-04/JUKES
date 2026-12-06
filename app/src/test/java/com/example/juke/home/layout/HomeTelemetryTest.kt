@@ -56,4 +56,11 @@ class HomeTelemetryTest {
         assertEquals(listOf("layout_invalid", "crash_loop"), sent.map { it.second["kind"] })
         assertEquals("rf", sent[0].second["layout_id"])
     }
+
+    @Test fun `unknown actions are reported once per verb`() {
+        HomeTelemetry.uiError("unknown_action", null, "rf", null, "teleport", dedupe = "teleport")
+        HomeTelemetry.uiError("unknown_action", null, "rf", null, "teleport", dedupe = "teleport")
+        HomeTelemetry.uiError("unknown_action", null, "rf", null, "warp", dedupe = "warp")
+        assertEquals(listOf("teleport", "warp"), sent.map { it.second["detail"] })
+    }
 }

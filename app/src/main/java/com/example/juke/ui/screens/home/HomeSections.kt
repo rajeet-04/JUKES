@@ -68,6 +68,12 @@ import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.theme.GlassLevel
 import com.example.juke.ui.theme.GlassShapes
 import com.example.juke.ui.theme.glassPane
+import com.example.juke.home.layout.ActionRouter
+import com.example.juke.home.layout.Origin
+import com.example.juke.home.layout.actionVerb
+import com.example.juke.home.layout.parseAction
+import androidx.compose.runtime.LaunchedEffect
+import com.example.juke.ui.screens.home.kit.BannerCard
 import com.example.juke.ui.screens.home.kit.ArtImage
 import com.example.juke.ui.screens.home.kit.CoverCard
 import com.example.juke.ui.screens.home.kit.HeroMixCard
@@ -90,6 +96,9 @@ fun HomeSectionView(
     onOpenMix: (title: String, songs: List<FeedSong>) -> Unit = { _, _ -> },
     /** Telemetry: [action] is what was tapped (play, play_all, see_all, album, open_mix), [itemIndex] the item within the section. */
     onClick: (action: String, itemIndex: Int?) -> Unit = { _, _ -> },
+    router: ActionRouter? = null,
+    /** A banner carried an action this app cannot parse; the argument is its verb. */
+    onUnknownAction: (verb: String) -> Unit = {},
 ) {
     val loadingId by musicViewModel.recLoading.collectAsStateWithLifecycle()
     val songs = when (section) {
@@ -159,7 +168,11 @@ fun HomeSectionView(
             SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { onClick("play_all", null); section.songs.firstOrNull()?.let(musicViewModel::playRec) }
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
-        is HomeSection.Banner -> Unit // drawn in the next commit
+        is HomeSection.Banner -> {
+            val action = remember(section.action) { section.action?.let(::parseAction) }
+            if (section.action != null && action == null) LaunchedEffect(section.action) { onUnknownAction(actionVerb(section.action).orEmpty()) }
+            BannerCard(section, if (action != null && router != null) ({ onClick("banner", null); router.dispatch(action, Origin.CARD); Unit }) else null)
+        }
     }
 }
 

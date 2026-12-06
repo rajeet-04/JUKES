@@ -1157,6 +1157,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** `juke://queue/...` from a card: match the song like [playRec], then add it at the queue end. */
+    fun queueRec(song: com.example.juke.home.FeedSong) {
+        viewModelScope.launch {
+            val track = matchFeedSong(song)
+            if (track != null) queueSpotifyTrack(track, next = false)
+            else Toast.makeText(getApplication(), "Couldn't find that song", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /** Feed songs already matched on Spotify, by video id, so a menu and a later tap match once. */
     private val feedMatches = java.util.concurrent.ConcurrentHashMap<String, SpotifyTrack>()
 

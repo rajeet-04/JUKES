@@ -33,9 +33,9 @@ object HomeTelemetry {
         emit(EventType.SECTION_CLICK, props(section, slot, applied) + extra)
     }
 
-    /** Once per process per (kind, section). [detail] is cut to 100 characters. */
-    fun uiError(kind: String, sectionId: String?, layoutId: String, etag: String?, detail: String) {
-        if (!errored.add("$kind/$sectionId")) return
+    /** Once per process per (kind, [dedupe]); [dedupe] is the section unless the caller says otherwise (unknown actions: per verb). [detail] is cut to 100 characters. */
+    fun uiError(kind: String, sectionId: String?, layoutId: String, etag: String?, detail: String, dedupe: String? = sectionId) {
+        if (!errored.add("$kind/$dedupe")) return
         emit(EventType.UI_ERROR, buildMap {
             put(EventProperty.KIND, kind); put(EventProperty.LAYOUT_ID, layoutId); put(EventProperty.DETAIL, detail.take(100))
             sectionId?.let { put(EventProperty.SECTION_ID, it) }; etag?.let { put("etag", it) }
