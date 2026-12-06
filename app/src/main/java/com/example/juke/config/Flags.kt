@@ -61,6 +61,9 @@ object Flags {
         capture("\$feature_flag_called", mapOf("\$feature_flag" to name, "\$feature_flag_response" to response))
     }
 
+    /** The stored override (applies on the next cold start), or null. */
+    fun overrideOf(flag: Flag<*>): JsonElement? = latest.overrides[flag.key]
+
     /** null clears. Applies on the next cold start. */
     @Synchronized
     fun setOverride(flag: Flag<*>, value: Any?) {

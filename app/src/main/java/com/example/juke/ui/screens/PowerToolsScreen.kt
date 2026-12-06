@@ -2,6 +2,7 @@ package com.example.juke.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -157,6 +158,20 @@ fun PowerToolsScreen(onNavigateBack: () -> Unit, bottomPadding: androidx.compose
             }
 
             item {
+                Section("Experiments") {
+                    Label("Flags", "Value now, where it came from, and the review date. An override applies after a restart.")
+                    com.example.juke.config.Flags.all.forEach { ExperimentRow(it) }
+                    GlassButton(onClick = {
+                        haptic.confirm()
+                        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        context.startActivity(launch)
+                        Runtime.getRuntime().exit(0)
+                    }) { Text("Restart now") }
+                }
+            }
+
+            item {
                 Section("Lock") {
                     Label("Hide Power Tools", "Locks this page again. Unlock it by tapping the version in Audio Control 7 times.")
                     GlassButton(onClick = {
@@ -222,5 +237,41 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheck
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChecked)
+    }
+}
+
+@Composable
+private fun ExperimentRow(flag: com.example.juke.config.Flag<*>) {
+    val flags = com.example.juke.config.Flags
+    var open by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf(flags.overrideOf(flag)?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()) }
+    var error by remember { mutableStateOf(false) }
+    val expired = java.time.LocalDate.now() > flag.expires
+    val pending = flags.overrideOf(flag)
+    Column(Modifier.fillMaxWidth().clickable { open = !open }) {
+        Text(flag.key, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            "${flags[flag]} · ${flags.source(flag).name.lowercase()} · review by ${flag.expires}" +
+                (if (flag.experiment) " · experiment" else "") + (if (pending != null) " · override pending" else ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    if (open) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(
+            value = text, onValueChange = { text = it; error = false }, singleLine = true, isError = error,
+            label = { Text("Override (default ${flag.default})") }, modifier = Modifier.weight(1f)
+        )
+        GlassButton(onClick = {
+            val v: Any? = when (flag) {
+                is com.example.juke.config.IntFlag -> text.toIntOrNull()
+                is com.example.juke.config.DoubleFlag -> text.toDoubleOrNull()
+                is com.example.juke.config.BoolFlag -> text.toBooleanStrictOrNull()
+                is com.example.juke.config.StringFlag -> text
+            }
+            val raw = when (v) { is Boolean -> kotlinx.serialization.json.JsonPrimitive(v); is Number -> kotlinx.serialization.json.JsonPrimitive(v); is String -> kotlinx.serialization.json.JsonPrimitive(v); else -> null }
+            if (raw != null && flag.parse(raw) != null) { flags.setOverride(flag, v); open = false } else error = true
+        }) { Text("Set") }
+        GlassButton(onClick = { flags.setOverride(flag, null); text = ""; open = false }) { Text("Clear") }
     }
 }
