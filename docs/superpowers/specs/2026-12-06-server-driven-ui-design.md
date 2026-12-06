@@ -507,7 +507,7 @@ pull-to-refresh ─ re-read cache for the APPLIED id (content may update; the va
 PostHog flag `cfg-log` payload, read through `Flags` (a `JsonFlag` added in Stage 5) and enforced in `AnalyticsManager.trackEvent` only:
 
 ```json
-{ "daily_cap": 1500,
+{ "daily_cap": 2000,
   "rules": { "section_impression": { "on": true, "sample": 1.0 },
              "screen_viewed": { "on": true, "sample": 0.25 } },
   "debug": { "install_id": "<uuid>", "until": "2026-12-07T10:00:00Z" } }
@@ -517,7 +517,7 @@ PostHog flag `cfg-log` payload, read through `Flags` (a `JsonFlag` added in Stag
 |---|---|
 | `on: false` | event dropped |
 | `sample` 0..1 | deterministic per device: keep if `hash(installId + event) / 2^32 < sample`; kept events carry `$sample_rate` |
-| `daily_cap` (default 1500) | per device, non-exempt events, counter in prefs reset at local midnight; at the cap, drop and send `log_cap_hit` once that day |
+| `daily_cap` (default 2000: last 30 days per device per day, p50 37, p95 659, p99 1028, max 1635 across 142 devices, so the cap only stops runaway loops) | per device, non-exempt events, counter in prefs reset at local midnight; at the cap, drop and send `log_cap_hit` once that day |
 | `debug` | for that install id until `until` (max 24 h ahead, else ignored): all rules and the cap bypassed |
 | Exempt (never sampled, capped or disabled) | `$`-prefixed events (`$exception`, `$identify`, `$feature_flag_called`, `$set`, `$screen`), `ui_error`, `log_cap_hit` |
 | `daily_listening_report` | untouched by construction: `DailyReport` posts directly to PostHog over HTTP (`DailyReport.kt`), not via `trackEvent`. A unit test asserts `trackEvent` rules have no entry for it and the gate is not on that path |
