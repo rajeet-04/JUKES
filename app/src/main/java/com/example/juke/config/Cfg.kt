@@ -14,9 +14,6 @@ object Cfg {
     val localSpeedDialMax = IntFlag("local.speed_dial_max", 9, 3..12, LocalDate.of(2027, 12, 31))
     val localForgottenMax = IntFlag("local.forgotten_max", 12, 3..30, LocalDate.of(2027, 12, 31))
     val localRotationMax = IntFlag("local.rotation_max", 12, 3..30, LocalDate.of(2027, 12, 31))
-    val homeMinSpeedDial = IntFlag("home.min_speed_dial", 4, 1..12, LocalDate.of(2027, 3, 31))
-    val homeMinForgotten = IntFlag("home.min_forgotten", 3, 1..12, LocalDate.of(2027, 3, 31))
-    val homeTrendingMax = IntFlag("home.trending_max", 10, 1..50, LocalDate.of(2027, 3, 31))
     val homeReleasesDays = IntFlag("home.releases_days", 120, 14..365, LocalDate.of(2027, 12, 31))
     val homeReleasesArtists = IntFlag("home.releases_artists", 6, 1..12, LocalDate.of(2027, 12, 31))
     val homeReleasesMax = IntFlag("home.releases_max", 12, 1..30, LocalDate.of(2027, 12, 31))
@@ -36,9 +33,6 @@ object Cfg {
         localSpeedDialMax,
         localForgottenMax,
         localRotationMax,
-        homeMinSpeedDial,
-        homeMinForgotten,
-        homeTrendingMax,
         homeReleasesDays,
         homeReleasesArtists,
         homeReleasesMax,

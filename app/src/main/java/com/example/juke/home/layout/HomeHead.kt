@@ -15,16 +15,63 @@ data class HomeParts(
     val trending: List<FeedSong> = emptyList(),
 )
 
+/** Where a section sits, for telemetry: the layout's slot id and source, and its position in the whole feed. */
+data class Slot(val id: String, val source: String, val position: Int)
+
+/** A section with the slot it was placed in. */
+class Placed(val section: HomeSection, val slotId: String, val source: String)
+
 object HomeHead {
-    /** Head order alternates shapes so the eye never meets the same row twice in a row. */
-    fun build(p: HomeParts): List<HomeSection> = buildList {
-        p.page1.getOrNull(0)?.let(::add)
-        if (p.speedDial.size >= 4) add(HomeSection.SpeedDial("speed_dial", "Speed dial", p.speedDial))
-        p.page1.getOrNull(1)?.let(::add)
-        if (p.forgotten.size >= 3) add(HomeSection.LocalRow("forgotten", "Forgotten favourites", p.forgotten))
-        if (p.releases.isNotEmpty()) add(HomeSection.Releases("releases", "New releases", p.releases))
-        p.page1.getOrNull(2)?.let(::add)
-        if (p.trending.isNotEmpty()) add(HomeSection.Ranked("trending", "Trending songs", p.trending.take(10)))
-        if (p.rotation.isNotEmpty()) add(HomeSection.LocalRow("rotation", "Back in rotation", p.rotation))
+    fun build(p: HomeParts, layout: HomeLayout = DEFAULT_LAYOUT): List<HomeSection> = place(p, layout).map { it.section }
+
+    /**
+     * Walks the layout in order and keeps each section its source can fill. Radio sections of page 1 that no
+     * `radio_page:N` slot mentions follow, in pager order, so fetched songs are never lost.
+     */
+    fun place(p: HomeParts, layout: HomeLayout = DEFAULT_LAYOUT): List<Placed> {
+        val out = ArrayList<Placed>()
+        val used = HashSet<String>()
+        fun add(s: HomeSection, slot: String, source: String) { if (used.add(s.id)) out += Placed(s, slot, source) }
+        for (node in layout.sections) {
+            val produced = SectionSources.produce(node.source, p) ?: continue
+            build(node, produced)?.let { add(it, node.id, node.source) }
+        }
+        val referenced = layout.sections.mapNotNull { SectionSources.radioIndex(it.source) }.toSet()
+        p.page1.forEachIndexed { i, s -> if (i !in referenced) add(s, "extra_$i", "radio_page:$i") }
+        return out
+    }
+
+    private fun build(node: LayoutSection, p: Produced): HomeSection? {
+        val type = if (node.type == "auto") p.defaultShape else node.type
+        val title = node.title?.let { template(it, p.slots) } ?: p.defaultTitle
+        val id = p.id ?: node.id
+        val playAll = node.playAll ?: true
+        return when (val items = p.items) {
+            is Items.Songs -> {
+                val songs = items.songs.limited(node)
+                when {
+                    songs.size < node.minItems -> null
+                    type == "quick_picks" -> HomeSection.QuickPicks(id, title, songs, items.seed, playAll)
+                    type == "song_row" -> HomeSection.SongRow(id, title, songs, items.seed)
+                    type == "hero_mix" -> items.seed?.let { HomeSection.HeroMix(id, title, "Based on ${it.artist}", songs, it) }
+                    else -> HomeSection.Ranked(id, title, songs, playAll)
+                }
+            }
+            is Items.Tracks -> items.tracks.limited(node).takeIf { it.size >= node.minItems }?.let {
+                if (type == "speed_dial") HomeSection.SpeedDial(id, title, it) else HomeSection.LocalRow(id, title, it, node.seeAll ?: false)
+            }
+            is Items.Albums -> items.albums.limited(node).takeIf { it.size >= node.minItems }?.let { HomeSection.Releases(id, title, it) }
+        }
+    }
+
+    private fun <T> List<T>.limited(n: LayoutSection) = n.limit?.let(::take) ?: this
+
+    private val SLOT = Regex("\\{([a-z_]+)\\}")
+
+    /** `{name}` slots from a closed list; a title naming an unknown slot is dropped for the source's own title. */
+    private fun template(t: String, slots: Map<String, String>): String? {
+        var ok = true
+        val out = SLOT.replace(t) { m -> slots[m.groupValues[1]] ?: run { ok = false; "" } }
+        return out.takeIf { ok }
     }
 }

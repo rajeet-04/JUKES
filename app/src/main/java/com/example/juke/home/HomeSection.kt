@@ -40,7 +40,7 @@ sealed interface HomeSection {
     val title: String
 
     /** 4-row paged grid of songs. */
-    data class QuickPicks(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?) : HomeSection
+    data class QuickPicks(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?, val playAll: Boolean = true) : HomeSection
 
     /** 3×3 tiles of the listener's own most played songs. */
     data class SpeedDial(override val id: String, override val title: String, val tracks: List<Track>) : HomeSection
@@ -49,7 +49,7 @@ sealed interface HomeSection {
     data class SongRow(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?) : HomeSection
 
     /** Horizontal cards of library tracks ("Forgotten favourites", "Back in rotation"). */
-    data class LocalRow(override val id: String, override val title: String, val tracks: List<Track>) : HomeSection
+    data class LocalRow(override val id: String, override val title: String, val tracks: List<Track>, val seeAll: Boolean = false) : HomeSection
 
     data class Releases(override val id: String, override val title: String, val albums: List<SpotifyAlbum>) : HomeSection
 
@@ -57,5 +57,5 @@ sealed interface HomeSection {
     data class HeroMix(override val id: String, override val title: String, val subtitle: String, val songs: List<FeedSong>, val seed: Track) : HomeSection
 
     /** Numbered list (Trending). */
-    data class Ranked(override val id: String, override val title: String, val songs: List<FeedSong>) : HomeSection
+    data class Ranked(override val id: String, override val title: String, val songs: List<FeedSong>, val playAll: Boolean = true) : HomeSection
 }

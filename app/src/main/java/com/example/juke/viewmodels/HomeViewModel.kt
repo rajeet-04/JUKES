@@ -16,6 +16,7 @@ import com.example.juke.home.LocalSections
 import com.example.juke.home.YtmCharts
 import com.example.juke.home.layout.HomeHead
 import com.example.juke.home.layout.HomeParts
+import com.example.juke.home.layout.Slot
 import com.example.juke.models.SpotifyAlbum
 import com.example.juke.models.Track
 import com.example.juke.network.JukesApi
@@ -44,6 +45,8 @@ data class HomeUiState(
     val favorites: List<Track> = emptyList(),
     /** The whole feed in display order: the head, then every page loaded by scrolling. */
     val sections: List<HomeSection> = emptyList(),
+    /** Where each section sits (by [HomeSection.id]), for telemetry. Empty in mood mode. */
+    val slots: Map<String, Slot> = emptyMap(),
     /** The first radio page is still on its way; Home shows a skeleton where it will land. */
     val headPending: Boolean = false,
     val loadingMore: Boolean = false,
@@ -186,11 +189,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** Head order alternates shapes so the eye never meets the same row twice in a row. */
     private fun publish() {
         if (mood != null) {
-            _uiState.update { it.copy(sections = moodSections) }
+            _uiState.update { it.copy(sections = moodSections, slots = emptyMap()) }
             return
         }
-        val head = HomeHead.build(HomeParts(page1, local.speedDial, local.forgotten, local.rotation, releases, trending))
-        _uiState.update { it.copy(sections = head + tail) }
+        val head = HomeHead.place(HomeParts(page1, local.speedDial, local.forgotten, local.rotation, releases, trending))
+        val slots = head.mapIndexed { i, p -> p.section.id to Slot(p.slotId, p.source, i) } +
+            tail.mapIndexed { i, s -> s.id to Slot("tail_$i", "radio_tail", head.size + i) }
+        _uiState.update { it.copy(sections = head.map { p -> p.section } + tail, slots = slots.toMap()) }
     }
 
     private fun newPager() = FeedPager(

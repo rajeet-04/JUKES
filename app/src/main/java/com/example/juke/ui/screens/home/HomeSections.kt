@@ -87,7 +87,7 @@ fun HomeSectionView(
     val feedMenu: FeedMenu = { song, open, close -> FeedSongMenu(open, close, song, musicViewModel) }
     when (section) {
         is HomeSection.QuickPicks -> {
-            SectionHeader(section.title, action = "Play all") { section.songs.firstOrNull()?.let(play) }
+            SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { section.songs.firstOrNull()?.let(play) }
             QuickPicksPager(section.songs, loadingId, play, feedMenu)
         }
         is HomeSection.SpeedDial -> {
@@ -108,7 +108,7 @@ fun HomeSectionView(
             }
         }
         is HomeSection.LocalRow -> {
-            SectionHeader(section.title, action = if (section.id == "rotation") "See all" else null, onAction = onSeeAll)
+            SectionHeader(section.title, action = if (section.seeAll) "See all" else null, onAction = onSeeAll)
             ArrowRow {
                 itemsIndexed(section.tracks, key = { _, t -> t.uuid }) { index, track ->
                     val start = { musicViewModel.setQueue(section.tracks, index, jamSingle = true) }
@@ -142,7 +142,7 @@ fun HomeSectionView(
             HeroMixCard(section, loadingId, play, feedMenu, onOpen = { onOpenMix(section.subtitle, section.songs) })
         }
         is HomeSection.Ranked -> {
-            SectionHeader(section.title, action = "Play all") { section.songs.firstOrNull()?.let(play) }
+            SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { section.songs.firstOrNull()?.let(play) }
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
     }
