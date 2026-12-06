@@ -72,7 +72,6 @@ private object DiscoveryCache {
 
     @Volatile
     var snapshot: Snapshot? = null
-    const val FRESH_MS = 30 * 60_000L
     val SECTION_TIMEOUT = 15.seconds
     val PAGE_TIMEOUT = 25.seconds
 }
@@ -154,9 +153,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val favorites = trackDao.getFavourites().map { it.toTrack() }
 
         local = Local(
-            speedDial = LocalSections.speedDial(mostPlayed),
-            forgotten = LocalSections.forgottenFavourites(favorites, Instant.now()),
-            rotation = (recentlyPlayed + mostPlayed.take(10)).distinctBy { it.uuid }.take(12),
+            speedDial = LocalSections.speedDial(mostPlayed, Flags[Cfg.localSpeedDialMax]),
+            forgotten = LocalSections.forgottenFavourites(favorites, Instant.now(), Flags[Cfg.localForgottenAfterDays], Flags[Cfg.localForgottenMax]),
+            rotation = (recentlyPlayed + mostPlayed.take(10)).distinctBy { it.uuid }.take(Flags[Cfg.localRotationMax]),
         )
         _uiState.update {
             it.copy(
@@ -190,12 +189,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         val head = buildList {
             page1.getOrNull(0)?.let(::add)
-            if (local.speedDial.size >= 4) add(HomeSection.SpeedDial("speed_dial", "Speed dial", local.speedDial))
+            if (local.speedDial.size >= Flags[Cfg.homeMinSpeedDial]) add(HomeSection.SpeedDial("speed_dial", "Speed dial", local.speedDial))
             page1.getOrNull(1)?.let(::add)
-            if (local.forgotten.size >= 3) add(HomeSection.LocalRow("forgotten", "Forgotten favourites", local.forgotten))
+            if (local.forgotten.size >= Flags[Cfg.homeMinForgotten]) add(HomeSection.LocalRow("forgotten", "Forgotten favourites", local.forgotten))
             if (releases.isNotEmpty()) add(HomeSection.Releases("releases", "New releases", releases))
             page1.getOrNull(2)?.let(::add)
-            if (trending.isNotEmpty()) add(HomeSection.Ranked("trending", "Trending songs", trending.take(10)))
+            if (trending.isNotEmpty()) add(HomeSection.Ranked("trending", "Trending songs", trending.take(Flags[Cfg.homeTrendingMax])))
             if (local.rotation.isNotEmpty()) add(HomeSection.LocalRow("rotation", "Back in rotation", local.rotation))
         }
         _uiState.update { it.copy(sections = head + tail) }
@@ -224,10 +223,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     ) = coroutineScope {
         val known = recent + mostPlayed + favorites
         val knownKeys = known.mapTo(HashSet()) { RecommenderApi.songKey(it.title, it.artist) }
-        val seeds = (recent.filter { it.ytVideoId != null }.distinctBy { it.artist }.take(8) +
+        val seeds = (recent.filter { it.ytVideoId != null }.distinctBy { it.artist }.take(Flags[Cfg.recsSeedCount]) +
                 mostPlayed.filter { it.ytVideoId != null } +
                 favorites.filter { it.ytVideoId != null }).distinctBy { it.uuid }
-        val key = listOf(seeds.take(8).map { it.uuid }, known.map { it.uuid }.sorted()).hashCode()
+        val key = listOf(seeds.take(Flags[Cfg.recsSeedCount]).map { it.uuid }, known.map { it.uuid }.sorted()).hashCode()
 
         val cached = DiscoveryCache.snapshot
         if (cached != null && !force) {
@@ -235,7 +234,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             page1 = cached.page1; releases = cached.releases; trending = cached.trending; tail = cached.tail
             if (mood == null) _uiState.update { it.copy(headPending = false, discoveryOffline = false, endReached = cached.pager.exhausted && cached.tail.isNotEmpty()) }
             publish()
-            val fresh = cached.key == key && System.currentTimeMillis() - cached.at < DiscoveryCache.FRESH_MS
+            val fresh = cached.key == key && System.currentTimeMillis() - cached.at < Flags[Cfg.homeCacheFreshMin] * 60_000L
             if (fresh) return@coroutineScope
         }
 
@@ -353,12 +352,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Albums and singles from the artists played most, released in the last 120 days. */
+    /** Albums and singles from the artists played most, released in the last home.releases_days days (120). */
     private suspend fun newReleasesFor(known: List<Track>): List<SpotifyAlbum> = try {
         val artistIds = known.flatMap { it.artistSpotifyIds.orEmpty() }
             .groupingBy { it }.eachCount().entries
-            .sortedByDescending { it.value }.take(6).map { it.key }
-        val cutoff = LocalDate.now().minusDays(120)
+            .sortedByDescending { it.value }.take(Flags[Cfg.homeReleasesArtists]).map { it.key }
+        val cutoff = LocalDate.now().minusDays(Flags[Cfg.homeReleasesDays].toLong())
         coroutineScope {
             artistIds.map { id ->
                 async {
@@ -379,7 +378,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
             .distinctBy { it.first.id }
             .sortedByDescending { it.second }
-            .take(12).map { it.first }.toList()
+            .take(Flags[Cfg.homeReleasesMax]).map { it.first }.toList()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

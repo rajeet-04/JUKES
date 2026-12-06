@@ -37,6 +37,22 @@ class LocalSectionsTest {
     }
 }
 
+class LocalSectionsLimitsTest {
+    private val now = Instant.parse("2026-11-20T00:00:00Z")
+
+    @Test fun `speed dial honours a smaller max`() {
+        val t = (1..12).map { Track(uuid = "$it", title = "s$it", artist = "B$it", durationSec = 1, playCount = 100 - it) }
+        assertEquals(5, LocalSections.speedDial(t, max = 5).size)
+    }
+
+    @Test fun `forgotten favourites honour the day cutoff and max`() {
+        val fav = { id: String, last: String -> Track(uuid = id, title = id, artist = id, durationSec = 1, isFavourite = true, lastPlayedAt = last) }
+        val tracks = listOf(fav("a", "2026-11-10T00:00:00Z"), fav("b", "2026-09-01T00:00:00Z"), fav("c", "2026-08-01T00:00:00Z"))
+        assertEquals(listOf("c", "b", "a"), LocalSections.forgottenFavourites(tracks, now, afterDays = 7).map { it.uuid })
+        assertEquals(listOf("c", "b"), LocalSections.forgottenFavourites(tracks, now, max = 2).map { it.uuid })
+    }
+}
+
 class FeedSongTest {
     @Test fun `feed songs from radio drop official video clutter`() {
         val s = FeedSong.from(com.example.juke.network.RecommenderApi.YouTubeRecommendation("abcdefghijk", "OutStation - Dilhaara (Official Music Video)", "OutStation", "3:05"))
