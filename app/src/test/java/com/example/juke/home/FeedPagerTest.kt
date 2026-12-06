@@ -114,4 +114,12 @@ class FeedPagerTest {
         assertEquals(a.map { it.title }, b.map { it.title })
         assertEquals((a.first() as HomeSection.QuickPicks).songs, (b.first() as HomeSection.QuickPicks).songs)
     }
+
+    @Test fun `heroEvery 0 never makes a hero mix`() = runTest {
+        val p = FeedPager(radio = { recs(it) }, isSpam = { false }, tuning = FeedPager.Tuning(heroEvery = 0))
+        p.reset((1..12).map(::seed), emptySet())
+        val sections = (1..3).flatMap { p.nextPage().sections }
+        assertEquals(9, sections.size)
+        assertFalse(sections.any { it is HomeSection.HeroMix })
+    }
 }

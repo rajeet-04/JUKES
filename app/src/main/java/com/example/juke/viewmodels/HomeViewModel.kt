@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.juke.database.MusicDatabase
 import com.example.juke.database.toTrack
+import com.example.juke.config.Cfg
+import com.example.juke.config.Flags
 import com.example.juke.home.FeedPager
 import com.example.juke.home.HomeSection
 import com.example.juke.home.LocalSections
@@ -199,10 +201,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(sections = head + tail) }
     }
 
-    private fun newPager() = FeedPager(radio = { videoId ->
-        withTimeoutOrNull(DiscoveryCache.SECTION_TIMEOUT) { JukesApi.fullRadio(videoId) }
-            ?: error("radio timed out")
-    })
+    private fun newPager() = FeedPager(
+        radio = { videoId ->
+            withTimeoutOrNull(DiscoveryCache.SECTION_TIMEOUT) { JukesApi.fullRadio(videoId) }
+                ?: error("radio timed out")
+        },
+        tuning = FeedPager.Tuning(
+            pageSize = Flags[Cfg.feedPageSize],
+            maxAttempts = Flags[Cfg.feedMaxAttempts],
+            quickPicks = Flags[Cfg.feedQuickPicks],
+            rowMax = Flags[Cfg.feedRowMax],
+            minSongs = Flags[Cfg.feedMinSongs],
+            heroEvery = Flags[Cfg.feedHeroEvery],
+        ),
+    )
 
     private suspend fun loadDiscovery(
         recent: List<Track>,

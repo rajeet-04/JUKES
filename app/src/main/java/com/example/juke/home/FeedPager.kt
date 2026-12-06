@@ -19,7 +19,18 @@ import kotlinx.coroutines.sync.withLock
 class FeedPager(
     private val radio: suspend (videoId: String) -> List<RecommenderApi.YouTubeRecommendation>,
     private val isSpam: (String) -> Boolean = RecommenderApi::isSpamTitle,
+    private val tuning: Tuning = Tuning(),
 ) {
+    /** The knobs, with today's values as defaults. [heroEvery] 0 = never a hero mix. */
+    data class Tuning(
+        val pageSize: Int = 3,
+        val maxAttempts: Int = 6,
+        val quickPicks: Int = 20,
+        val rowMax: Int = 16,
+        val minSongs: Int = 4,
+        val heroEvery: Int = 4,
+    )
+
     data class Page(val sections: List<HomeSection>, val failed: Boolean)
 
     private class Seed(val track: Track, val derived: Boolean)
@@ -48,8 +59,8 @@ class FeedPager(
         val taken = mutableListOf<Seed>()
         var attempts = 0
         var errors = 0
-        while (out.size < PAGE_SIZE && attempts < MAX_ATTEMPTS) {
-            val batch = (0 until minOf(PAGE_SIZE - out.size, MAX_ATTEMPTS - attempts))
+        while (out.size < tuning.pageSize && attempts < tuning.maxAttempts) {
+            val batch = (0 until minOf(tuning.pageSize - out.size, tuning.maxAttempts - attempts))
                 .mapNotNull { seeds.removeFirstOrNull() ?: derivedPool.removeFirstOrNull() }
             if (batch.isEmpty()) break
             taken += batch
@@ -80,7 +91,7 @@ class FeedPager(
 
     private fun build(seed: Seed, recs: List<RecommenderApi.YouTubeRecommendation>): HomeSection? {
         val n = produced
-        val limit = if (n == 0) QUICK_PICKS else ROW_MAX
+        val limit = if (n == 0) tuning.quickPicks else tuning.rowMax
         val seedKey = SongTitle.key(seed.track.title, seed.track.artist)
         val picked = ArrayList<FeedSong>()
         for (rec in recs) {
@@ -91,7 +102,7 @@ class FeedPager(
             if (key == seedKey || key in seen || picked.any { it.key == key }) continue
             picked += song
         }
-        if (picked.size < MIN_SONGS) return null
+        if (picked.size < tuning.minSongs) return null
         seen += picked.map { it.key }
         produced++
         picked.first().let {
@@ -103,17 +114,9 @@ class FeedPager(
         val t = seed.track
         return when {
             n == 0 -> HomeSection.QuickPicks(id, "Quick picks", picked, t)
-            n % 4 == 3 -> HomeSection.HeroMix(id, "Mixed for you", "Based on ${t.artist}", picked, t)
+            tuning.heroEvery > 0 && n % tuning.heroEvery == tuning.heroEvery - 1 -> HomeSection.HeroMix(id, "Mixed for you", "Based on ${t.artist}", picked, t)
             seed.derived -> HomeSection.SongRow(id, "Fresh finds", picked, t)
             else -> HomeSection.SongRow(id, "Because you played ${t.title}", picked, t)
         }
-    }
-
-    private companion object {
-        const val PAGE_SIZE = 3
-        const val MAX_ATTEMPTS = 6
-        const val QUICK_PICKS = 20
-        const val ROW_MAX = 16
-        const val MIN_SONGS = 4
     }
 }
