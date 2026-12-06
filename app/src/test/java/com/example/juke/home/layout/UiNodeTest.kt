@@ -1,0 +1,92 @@
+package com.example.juke.home.layout
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UiNodeTest {
+    private fun dec(app: Int = 36) = UiNodeDecoder(app)
+    private fun obj(s: String) = Json.parseToJsonElement(s) as JsonObject
+    private fun text(extra: String = "", id: String = "t") = """{"type":"text","id":"$id","data":{"text":"hi"}${if (extra.isEmpty()) "" else ",$extra"}}"""
+    private fun col(vararg kids: String, extra: String = "") = """{"type":"column","id":"c","children":[${kids.joinToString(",")}]${if (extra.isEmpty()) "" else ",$extra"}}"""
+
+    @Test fun `a leaf keeps its data and only known style tokens`() {
+        val n = dec().decode(obj(text("\"style\":{\"text\":\"title.lg\",\"color\":\"neon\",\"wiggle\":\"yes\",\"padding\":\"m\"}"))) as UiNode.Leaf
+        assertEquals("hi", n.data["text"])
+        assertEquals(mapOf("text" to "title.lg", "padding" to "m"), n.style)
+    }
+
+    @Test fun `unknown child types are skipped and the rest kept`() {
+        val n = dec().decode(obj(col(text(id = "a"), """{"type":"sparkle","id":"x"}""", text(id = "b")))) as UiNode.Container
+        assertEquals(listOf("a", "b"), n.children.map { it.id })
+    }
+
+    @Test fun `children outside min_app or max_app are skipped`() {
+        val n = dec().decode(obj(col(text("\"min_app\":99", "a"), text("\"max_app\":10", "b"), text("\"min_app\":36", "c")))) as UiNode.Container
+        assertEquals(listOf("c"), n.children.map { it.id })
+    }
+
+    @Test fun `depth is limited to 8`() {
+        fun nest(d: Int): String = if (d == 1) text() else col(nest(d - 1))
+        assertNotNull(dec().decode(obj(nest(8))))
+        assertNull(dec().decode(obj(nest(9))))
+    }
+
+    @Test fun `at most 50 children per node and 500 nodes per document`() {
+        assertNotNull(dec().decode(obj(col(*Array(50) { text(id = "n$it") }))))
+        assertNull(dec().decode(obj(col(*Array(51) { text(id = "n$it") }))))
+        val d = dec()
+        repeat(9) { assertNotNull(d.decode(obj(col(*Array(50) { text(id = "n$it") })))) } // 9 x 51 = 459
+        assertNull(d.decode(obj(col(*Array(50) { text(id = "n$it") }))))
+    }
+
+    @Test fun `images only from https on the allowed hosts`() {
+        val n = dec().decode(obj("""{"type":"image","id":"i","data":{"url":"https://evil.example/p.png"}}""")) as UiNode.Leaf
+        assertNull(n.data["url"])
+        val t = dec().decode(obj("""{"type":"tile","id":"i","data":{"title":"x","image":"https://i.ytimg.com/vi/x/hq.jpg"}}""")) as UiNode.Leaf
+        assertEquals("https://i.ytimg.com/vi/x/hq.jpg", t.data["image"])
+        val h = dec().decode(obj("""{"type":"tile","id":"i","data":{"title":"x","image":"http://i.ytimg.com/a.jpg"}}""")) as UiNode.Leaf
+        assertNull(h.data["image"])
+    }
+
+    @Test fun `bad data, long strings and bad actions drop the node`() {
+        assertNull(dec().decode(obj("""{"type":"text","id":"t","data":{"text":{"a":1}}}""")))
+        assertNull(dec().decode(obj("""{"type":"text","id":"t","data":{"text":"${"x".repeat(501)}"}}""")))
+        assertNull(dec().decode(obj("""{"type":"tile","id":"t","data":{"title":"${"x".repeat(121)}"}}""")))
+        assertNull(dec().decode(obj(text("\"action\":\"https://x.example\""))))
+        assertNull(dec().decode(obj("""{"type":"text","id":"BAD ID","data":{}}""")))
+    }
+
+    @Test fun `a bad child is dropped without losing its siblings`() {
+        val n = dec().decode(obj(col(text(id = "a"), """{"type":"text","id":"b","data":{"text":[1]}}"""))) as UiNode.Container
+        assertEquals(listOf("a"), n.children.map { it.id })
+    }
+
+    @Test fun `containers keep title and params`() {
+        val n = dec().decode(obj("""{"type":"shelf","id":"s","title":"Hi","params":{"layout":"row"},"children":[]}""")) as UiNode.Container
+        assertEquals("Hi", n.title); assertEquals(mapOf("layout" to "row"), n.params)
+    }
+
+    // --- parser integration ---
+    private val now = java.time.Instant.parse("2026-12-06T12:00:00Z")
+    private fun parse(vararg s: String) = HomeLayoutParser.parse("""{"v":2,"id":"t","screen":"home","sections":[${s.joinToString(",")}]}""", 36, now)
+
+    @Test fun `the parser keeps a static node section without a source`() {
+        val p = parse(col(text(id = "a")))
+        val s = p.layout!!.sections.single()
+        assertEquals("c", s.id); assertTrue(s.node is UiNode.Container)
+        assertEquals(emptyList<LayoutIssue>(), p.issues)
+    }
+
+    @Test fun `an undecodable static node is a bad_section and a gated one is quiet`() {
+        val bad = parse(text(), """{"type":"text","id":"z","data":{"text":5,"x":{}}}""")
+        assertEquals(listOf("bad_section"), bad.issues.map { it.kind })
+        val gated = parse(text(), text("\"min_app\":99", "g"))
+        assertEquals(emptyList<LayoutIssue>(), gated.issues)
+        assertEquals(listOf("t"), gated.layout!!.sections.map { it.id })
+    }
+}

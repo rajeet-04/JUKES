@@ -23,6 +23,8 @@ data class LayoutSection(
     /** `banner` only: the static content (no source) and the optional `juke://` action, kept as written. */
     val banner: BannerData? = null,
     val action: String? = null,
+    /** A static Stage 4 node (no source), validated. */
+    val node: UiNode? = null,
 )
 
 data class BannerData(val title: String, val body: String? = null, val image: String? = null, val button: String? = null)
@@ -62,6 +64,7 @@ object HomeLayoutParser {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return reject("larger than 64 KiB")
         val doc = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return reject("not a JSON object")
         val raw = doc["sections"] as? kotlinx.serialization.json.JsonArray ?: return reject("no sections array")
+        val nodes = UiNodeDecoder(app)
         val seen = HashSet<String>()
         val out = mutableListOf<LayoutSection>()
         for (el in raw.take(MAX_SECTIONS)) {
@@ -73,26 +76,35 @@ object HomeLayoutParser {
             if (!seen.add(id)) { issues += LayoutIssue("bad_section", id, "duplicate id"); continue }
             val type = str(s["type"])!!
             val banner = type == "banner"
-            val source = if (banner) str(s["source"]) ?: "static" else str(s["source"])!!
+            val static = isStatic(s)
+            val source = if (static) str(s["source"]) ?: "static" else str(s["source"])!!
             val minApp = int(s["min_app"]); val maxApp = int(s["max_app"])
             val outsideApp = (minApp != null && minApp > app) || (maxApp != null && maxApp < app)
-            val known = type in TYPES && (banner || knownSource(source))
+            val known = (type in TYPES || static) && (static || knownSource(source))
             if (!known) { if (!outsideApp) issues += LayoutIssue("unknown_type", id, "$type/$source"); continue }
-            if (!banner && !shapeOk(type, source)) { issues += LayoutIssue("bad_section", id, "type $type does not fit $source"); continue }
+            if (!static && !shapeOk(type, source)) { issues += LayoutIssue("bad_section", id, "type $type does not fit $source"); continue }
             if (outsideApp) continue
             str(s["start"])?.let { if (now < instant(it)) continue }
             str(s["end"])?.let { if (now >= instant(it)) continue }
+            var node: UiNode? = null
+            if (static && !banner) {
+                node = nodes.decode(s)
+                if (node == null) { issues += LayoutIssue("bad_section", id, nodes.why); continue }
+            }
             val params = s["params"] as? JsonObject
             out += LayoutSection(
                 id, type, source, str(s["title"]), int(s["min_items"]) ?: 1,
                 int(params?.get("limit")), bool(params?.get("see_all")), bool(params?.get("play_all")),
                 banner = if (banner) (s["data"] as JsonObject).let { d -> BannerData(str(d["title"])!!, str(d["body"]), str(d["image"]), str(d["button"])) } else null,
-                action = str(s["action"]),
+                action = str(s["action"]), node = node,
             )
         }
         if (out.isEmpty()) return reject("no section survives")
         return ParsedLayout(HomeLayout(str(doc["id"]).orEmpty(), out), issues)
     }
+
+    /** A node without a source: a banner, or a Stage 4 tree type. */
+    private fun isStatic(s: JsonObject) = str(s["type"]).let { it == "banner" || (it in UiNodeDecoder.TYPES && s["source"] == null) }
 
     private fun sourceName(s: String) = if (RADIO_SOURCE.matches(s)) "radio" else s
     private fun knownSource(s: String) = sourceName(s) == "radio" || s in SHAPES
@@ -110,8 +122,9 @@ object HomeLayoutParser {
     private fun badSection(s: JsonObject): String? {
         if (str(s["id"])?.let { ID.matches(it) } != true) return "bad id"
         if (str(s["type"]) == null) return "bad type"
-        val banner = str(s["type"]) == "banner" // a static node: no source needed
-        if ((s["source"] != null || !banner) && str(s["source"])?.let { SOURCE.matches(it) } != true) return "bad source"
+        val banner = str(s["type"]) == "banner"
+        val static = isStatic(s) // a static node: no source needed
+        if ((s["source"] != null || !static) && str(s["source"])?.let { SOURCE.matches(it) } != true) return "bad source"
         s["action"]?.let { if (str(it)?.let { a -> a.startsWith("juke://") && a.length <= 1000 } != true) return "bad action" }
         if (banner) {
             val d = s["data"] as? JsonObject
