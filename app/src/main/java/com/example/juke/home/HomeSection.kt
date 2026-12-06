@@ -61,4 +61,9 @@ sealed interface HomeSection {
 
     /** A static card from a layout: a headline, optional body, image and button, and an optional `juke://` action (null = not tappable). */
     data class Banner(override val id: String, override val title: String, val body: String?, val image: String?, val button: String?, val action: String?) : HomeSection
+
+    /** A static tree from a layout (Stage 4), drawn by the renderer registry. */
+    data class RemoteCard(override val id: String, val tree: com.example.juke.home.layout.UiNode) : HomeSection {
+        override val title: String get() = (tree as? com.example.juke.home.layout.UiNode.Container)?.title.orEmpty()
+    }
 }

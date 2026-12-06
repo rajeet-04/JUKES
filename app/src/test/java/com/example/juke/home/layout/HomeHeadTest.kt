@@ -28,7 +28,7 @@ class HomeHeadTest {
         val n = when (it) {
             is HomeSection.QuickPicks -> it.songs.size; is HomeSection.SongRow -> it.songs.size; is HomeSection.HeroMix -> it.songs.size
             is HomeSection.Ranked -> it.songs.size; is HomeSection.SpeedDial -> it.tracks.size; is HomeSection.LocalRow -> it.tracks.size
-            is HomeSection.Releases -> it.albums.size; is HomeSection.Banner -> 1
+            is HomeSection.Releases -> it.albums.size; is HomeSection.Banner -> 1; is HomeSection.RemoteCard -> 1
         }
         "${it::class.simpleName}:${it.id}:${it.title}:$n"
     }

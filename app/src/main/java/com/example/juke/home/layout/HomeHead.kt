@@ -37,6 +37,7 @@ object HomeHead {
                 add(HomeSection.Banner(node.id, b.title, b.body, b.image?.takeIf(::allowedImage), b.button, node.action), node.id, node.source)
                 continue
             }
+            node.node?.let { add(HomeSection.RemoteCard(node.id, it), node.id, node.source); continue }
             val produced = SectionSources.produce(node.source, p) ?: continue
             build(node, produced)?.let { add(it, node.id, node.source) }
         }

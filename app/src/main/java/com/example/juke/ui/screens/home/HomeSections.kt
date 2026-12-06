@@ -1,5 +1,7 @@
 package com.example.juke.ui.screens.home
 
+import android.util.Log
+import com.example.juke.home.layout.RendererRegistry
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -168,6 +170,7 @@ fun HomeSectionView(
             SectionHeader(section.title, action = if (section.playAll) "Play all" else null) { onClick("play_all", null); section.songs.firstOrNull()?.let(musicViewModel::playRec) }
             RankedPane(section.songs, loadingId, play, feedMenu)
         }
+        is HomeSection.RemoteCard -> remember { RendererRegistry.default { n, e -> Log.w("RemoteCard", "dropped ${n.type} ${n.id}", e) } }.Node(section.tree)
         is HomeSection.Banner -> {
             val action = remember(section.action) { section.action?.let(::parseAction) }
             if (section.action != null && action == null) LaunchedEffect(section.action) { onUnknownAction(actionVerb(section.action).orEmpty()) }
