@@ -50,6 +50,9 @@ internal fun CoverCard(
 ) {
     val haptic = rememberJukeHaptics()
     var menuOpen by remember { mutableStateOf(false) }
+    // The caption sits on a dark fade over art. With no art (none, or it failed to load) there is no fade and no white text.
+    var artFailed by remember(imageUrl) { mutableStateOf(false) }
+    val hasArt = imageUrl != null && !artFailed
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), label = "coverCardScale")
@@ -70,11 +73,11 @@ internal fun CoverCard(
             ) { haptic.click(); onClick() }
     ) {
         menu?.invoke(menuOpen) { menuOpen = false }
-        ArtImage(imageUrl, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), startY = 160f)))
+        ArtImage(imageUrl, Modifier.fillMaxSize(), onFailed = { artFailed = true })
+        if (hasArt) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), startY = 160f)))
         Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = if (hasArt) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = if (hasArt) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (loading) LoadingVeil()
     }

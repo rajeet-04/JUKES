@@ -10,6 +10,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,9 +29,11 @@ internal fun LoadingVeil() {
 }
 
 @Composable
-internal fun ArtImage(url: String?, modifier: Modifier) {
-    if (url != null) {
-        AsyncImage(model = url, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+internal fun ArtImage(url: String?, modifier: Modifier, onFailed: () -> Unit = {}) {
+    var failed by remember(url) { mutableStateOf(false) }
+    // A missing url and a failed load look the same: the note icon on surfaceVariant.
+    if (url != null && !failed) {
+        AsyncImage(model = url, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop, onError = { failed = true; onFailed() })
     } else {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             Icon(JukeIcons.MusicNote, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
