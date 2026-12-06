@@ -1,0 +1,370 @@
+{
+ "v": 2,
+ "id": "fx2-card-rules",
+ "screen": "home",
+ "sections": [
+  {
+   "type": "box",
+   "id": "ok",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "text",
+     "id": "a",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "image",
+     "id": "i",
+     "data": {
+      "url": "https://i.scdn.co/a.jpg"
+     }
+    },
+    {
+     "type": "button",
+     "id": "b",
+     "data": {
+      "label": "Go"
+     },
+     "action": "juke://screen/home"
+    },
+    {
+     "type": "button",
+     "id": "t",
+     "data": {
+      "label": "Go"
+     },
+     "action": "juke://screen/home",
+     "style": {
+      "kind": "text"
+     }
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "notext",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "image",
+     "id": "i",
+     "data": {
+      "url": "https://i.scdn.co/a.jpg"
+     }
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "twopills",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "text",
+     "id": "a",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "button",
+     "id": "b",
+     "data": {
+      "label": "Go"
+     },
+     "action": "juke://screen/home"
+    },
+    {
+     "type": "button",
+     "id": "c",
+     "data": {
+      "label": "Go"
+     },
+     "action": "juke://screen/home"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "threeimgs",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "text",
+     "id": "a",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "image",
+     "id": "i",
+     "data": {
+      "url": "https://i.scdn.co/a.jpg"
+     }
+    },
+    {
+     "type": "image",
+     "id": "j",
+     "data": {
+      "url": "https://i.scdn.co/a.jpg"
+     }
+    },
+    {
+     "type": "image",
+     "id": "k",
+     "data": {
+      "url": "https://i.scdn.co/a.jpg"
+     }
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "toomany",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "text",
+     "id": "t0",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t1",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t2",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t3",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t4",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t5",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t6",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t7",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t8",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t9",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t10",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t11",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "text",
+     "id": "t12",
+     "data": {
+      "text": "hi"
+     }
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "deep",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "column",
+     "id": "l1",
+     "children": [
+      {
+       "type": "column",
+       "id": "l2",
+       "children": [
+        {
+         "type": "column",
+         "id": "l3",
+         "children": [
+          {
+           "type": "column",
+           "id": "l4",
+           "children": [
+            {
+             "type": "text",
+             "id": "a",
+             "data": {
+              "text": "hi"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "id": "surf",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "column",
+     "id": "inner",
+     "style": {
+      "surface": "glass"
+     },
+     "children": [
+      {
+       "type": "text",
+       "id": "a",
+       "data": {
+        "text": "hi"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "chip",
+   "id": "loose_chip",
+   "min_app": 40,
+   "data": {
+    "label": "x"
+   }
+  },
+  {
+   "type": "box",
+   "id": "misplaced",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "text",
+     "id": "a",
+     "data": {
+      "text": "hi"
+     }
+    },
+    {
+     "type": "wide_card",
+     "id": "w",
+     "data": {
+      "title": "x"
+     }
+    }
+   ]
+  },
+  {
+   "type": "shelf",
+   "id": "shelf_ok",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "chip",
+     "id": "c1",
+     "data": {
+      "label": "a"
+     }
+    },
+    {
+     "type": "chip",
+     "id": "c2",
+     "data": {
+      "label": "b"
+     }
+    }
+   ]
+  },
+  {
+   "type": "text_block",
+   "id": "head",
+   "min_app": 40,
+   "style": {
+    "text": "display"
+   },
+   "data": {
+    "body": "top"
+   }
+  },
+  {
+   "type": "shelf",
+   "id": "display_below",
+   "min_app": 40,
+   "children": [
+    {
+     "type": "text_block",
+     "id": "x",
+     "style": {
+      "text": "display"
+     },
+     "data": {
+      "body": "a"
+     }
+    },
+    {
+     "type": "text_block",
+     "id": "y",
+     "data": {
+      "body": "b"
+     }
+    }
+   ]
+  }
+ ]
+}

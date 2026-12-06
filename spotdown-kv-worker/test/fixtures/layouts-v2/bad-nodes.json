@@ -38,7 +38,7 @@
    "source": "ytm_trending"
   },
   {
-   "type": "box",
+   "type": "shelf",
    "id": "dup",
    "min_app": 40,
    "children": [

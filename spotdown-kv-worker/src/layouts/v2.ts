@@ -40,9 +40,35 @@ export type Analysis = {
     authoring: string[]; // authoring-only complaints
 };
 
-type Ctx = { app: number; now: number; all: boolean; nodes: number; res: Analysis };
+// A surviving node as the card rules see it: valid style tokens only, surviving children only.
+type Kept = { type: string; style: Record<string, string>; text: boolean; kids: Kept[] };
+type Ctx = { app: number; now: number; all: boolean; nodes: number; res: Analysis; kept: Map<string, Kept> };
+const SHELF_ONLY = ['wide_card', 'chip']; // chip and wide_card only make sense as a shelf's direct child
+const PRIMITIVE_ROOTS = ['box', 'row', 'column'];
 
-function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx, at: string): void {
+/**
+ * Structure limits of a primitive card (visual spec 3.2), on the surviving tree; mirrored by Kotlin `CardRules`.
+ * A card that breaks one is dropped whole. Null = fine, and every non-primitive root is fine.
+ */
+export function cardProblem(root: Kept): string | null {
+    if (!PRIMITIVE_ROOTS.includes(root.type)) return null;
+    let pills = 0, images = 0, text = false, found: string | null = null;
+    const walk = (n: Kept, depth: number) => {
+        if (found) return;
+        if (depth > 4) { found = 'deeper than 4 levels'; return; }
+        if (depth > 0 && n.style.surface !== undefined) { found = 'surface below the root'; return; }
+        if (n.type === 'button' && (n.style.kind ?? 'pill') === 'pill') pills++;
+        if (n.type === 'image') images++;
+        if (n.type === 'text' && n.text) text = true;
+        const max = n.type === 'shelf' ? 20 : 12;
+        if (n.kids.length > max) { found = `more than ${max} children`; return; }
+        n.kids.forEach((c) => walk(c, depth + 1));
+    };
+    walk(root, 0);
+    return found ?? (pills > 1 ? 'more than 1 pill button' : images > 2 ? 'more than 2 images' : !text ? 'no text' : null);
+}
+
+function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx, at: string, parentType?: string): void {
     const { res } = ctx;
     if (!obj(n)) return void res.problems.push(`${at}: not an object`);
     if (typeof n.id !== 'string' || !ID.test(n.id)) return void res.problems.push(`${at}: bad id`);
@@ -55,6 +81,7 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
     for (const k of ['min_app', 'max_app']) if (n[k] !== undefined && !int(n[k], 1)) return bad(`bad ${k}`);
     for (const k of ['start', 'end']) if (n[k] !== undefined && !instant(n[k])) return bad(`bad ${k}`);
     if (!ctx.all && gated(n, ctx.app, ctx.now)) return;
+    if (SHELF_ONLY.includes(type) && parentType !== 'shelf') return bad(`${type} only inside a shelf`);
     if (top && !V1_BOUND.includes(type) && n.min_app === undefined) res.authoring.push(`${path}: ${type} needs min_app`);
     if (depth > MAX_DEPTH) return bad(`deeper than ${MAX_DEPTH}`);
 
@@ -95,10 +122,14 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
     res.surviving.push(path);
 
     // Per-node defaults, never fatal
+    const kept: Kept = { type, style: {}, text: typeof (n.data as any)?.text === 'string' && (n.data as any).text.trim() !== '', kids: [] };
+    ctx.kept.set(path, kept);
     if (!v1) {
         for (const [k, v] of Object.entries((n.style as object) ?? {})) {
             if (!(k in TOKENS)) { res.authoring.push(`${path}: unknown style key ${k}`); continue; }
-            if (!TOKENS[k].includes(v as string)) { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.${k} token ${JSON.stringify(v)} is not in the vocabulary`); }
+            if (!TOKENS[k].includes(v as string)) { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.${k} token ${JSON.stringify(v)} is not in the vocabulary`); continue; }
+            if (k === 'text' && v === 'display' && !top) { res.style_dropped.push(`${path}:${k}`); res.authoring.push(`${path}: style.text display is for a top-level node only`); continue; }
+            kept.style[k] = v as string;
         }
         for (const k of IMAGE_KEYS) {
             const u = (n.data as any)?.[k];
@@ -115,7 +146,9 @@ function node(n: unknown, parent: string, depth: number, top: boolean, ctx: Ctx,
         n.children.slice(0, MAX_CHILDREN).forEach((c, i) => {
             const cid = obj(c) ? c.id : undefined;
             if (typeof cid === 'string' && seen.has(cid)) return void res.problems.push(`${path}/${cid}: duplicate id`);
-            node(c, path, depth + 1, false, ctx, `${path}[${i}]`);
+            node(c, path, depth + 1, false, ctx, `${path}[${i}]`, type);
+            const ck = typeof cid === 'string' ? ctx.kept.get(`${path}/${cid}`) : undefined;
+            if (ck) kept.kids.push(ck);
             if (typeof cid === 'string' && ID.test(cid)) seen.add(cid); // ids are taken once structurally valid
         });
     }
@@ -133,12 +166,18 @@ export function analyzeV2(text: string, app: number, now: number, all = false): 
     let doc: unknown;
     try { doc = JSON.parse(text); } catch { return stop('not JSON'); }
     if (!obj(doc) || !Array.isArray(doc.sections)) return stop('no sections array');
-    const ctx: Ctx = { app, now, all, nodes: 0, res };
+    const ctx: Ctx = { app, now, all, nodes: 0, res, kept: new Map() };
     const seen = new Set<string>();
     doc.sections.slice(0, MAX_SECTIONS).forEach((s, i) => {
         const id = obj(s) ? s.id : undefined;
         if (typeof id === 'string' && seen.has(id)) return void res.problems.push(`${id}: duplicate id`);
+        const snap = [res.surviving.length, res.image_omitted.length, res.style_dropped.length, res.no_action.length, ctx.nodes];
         node(s, '', 1, true, ctx, `sections[${i}]`);
+        const why = typeof id === 'string' && ctx.kept.has(id) ? cardProblem(ctx.kept.get(id)!) : null;
+        if (why) { // the whole card goes, with what it reported and counted
+            res.surviving.length = snap[0]; res.image_omitted.length = snap[1]; res.style_dropped.length = snap[2]; res.no_action.length = snap[3]; ctx.nodes = snap[4];
+            res.problems.push(`${id}: ${why}`);
+        }
         if (typeof id === 'string' && ID.test(id)) seen.add(id);
     });
     if (doc.sections.length > MAX_SECTIONS) res.authoring.push(`more than ${MAX_SECTIONS} sections`);

@@ -45,7 +45,7 @@
    ]
   },
   {
-   "type": "box",
+   "type": "shelf",
    "id": "future",
    "min_app": 41,
    "children": [

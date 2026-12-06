@@ -8,6 +8,12 @@ const names = readdirSync(DIR).filter((f) => f.endsWith('.json') && !f.endsWith(
 
 test('v2 corpus is present', () => expect(names.length).toBeGreaterThanOrEqual(8));
 
+test('authoring names every card-rule and placement drop', () => {
+    const errs = validateLayoutV2(JSON.parse(readFileSync(`${DIR}card-rules.json`, 'utf8'))).join('\n');
+    for (const why of ['no text', 'more than 1 pill button', 'more than 2 images', 'more than 12 children', 'deeper than 4 levels', 'surface below the root', 'chip only inside a shelf', 'wide_card only inside a shelf', 'display is for a top-level node only'])
+        expect(errs).toContain(why);
+});
+
 for (const name of names) {
     test(`v2 corpus ${name}: node survival matches the sidecar`, () => {
         const exp = JSON.parse(readFileSync(`${DIR}${name}.expect.json`, 'utf8'));
@@ -46,7 +52,7 @@ test('authoring: envelope, raw hex and dp are named errors, total nodes <= 500, 
     const tokens = validateLayoutV2(read('bad-token')).join('\n');
     expect(tokens).toContain('#ff0000');
     expect(tokens).toContain('12dp');
-    const many = { ...doc, sections: Array.from({ length: 40 }, (_, i) => ({ type: 'box', id: `b${i}`, min_app: 40, children: Array.from({ length: 13 }, (_, j) => ({ type: 'spacer', id: `s${j}` })) })) };
+    const many = { ...doc, sections: Array.from({ length: 40 }, (_, i) => ({ type: 'shelf', id: `b${i}`, min_app: 40, children: Array.from({ length: 13 }, (_, j) => ({ type: 'spacer', id: `s${j}` })) })) };
     expect(validateLayoutV2(many).join()).toContain('500 nodes');
     expect(analyzeV2(JSON.stringify(many), 40, Date.now()).rejected).toBe(true);
     const big = { ...doc, sections: [{ type: 'text_block', id: 'x', min_app: 40, data: { body: 'x'.repeat(500) }, style: {}, pad: 'x'.repeat(66000) }] };

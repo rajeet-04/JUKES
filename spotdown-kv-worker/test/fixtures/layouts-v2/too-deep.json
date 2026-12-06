@@ -4,39 +4,39 @@
  "screen": "home",
  "sections": [
   {
-   "type": "box",
+   "type": "shelf",
    "id": "d9",
    "children": [
     {
-     "type": "box",
+     "type": "shelf",
      "id": "d8",
      "children": [
       {
-       "type": "box",
+       "type": "shelf",
        "id": "d7",
        "children": [
         {
-         "type": "box",
+         "type": "shelf",
          "id": "d6",
          "children": [
           {
-           "type": "box",
+           "type": "shelf",
            "id": "d5",
            "children": [
             {
-             "type": "box",
+             "type": "shelf",
              "id": "d4",
              "children": [
               {
-               "type": "box",
+               "type": "shelf",
                "id": "d3",
                "children": [
                 {
-                 "type": "box",
+                 "type": "shelf",
                  "id": "d2",
                  "children": [
                   {
-                   "type": "box",
+                   "type": "shelf",
                    "id": "d1",
                    "children": [
                     {
