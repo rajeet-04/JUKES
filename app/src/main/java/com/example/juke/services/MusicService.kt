@@ -62,7 +62,7 @@ class MusicService(private val context: Context) {
     ): SpotifyApi.DirectDownloadRequest {
         val durationSec = SpotifyApi.parseDuration(song.duration)
         return when (source) {
-            Source.BACKEND -> AlexaBackendApi.getDownloadRequest(song.title, song.artist, durationSec, live, videoId = song.ytVideoId)
+            Source.BACKEND -> AlexaBackendApi.getDownloadRequest(song.title, song.artist, durationSec, live)
             Source.SPOTSAVER -> SpotsaverApi.getDownloadRequest(song.title, song.artist, durationSec)
             Source.GAMEPVZ -> SpotifyApi.getGamepvzDownloadRequest(song.url).let {
                 if (live) it.copy(url = com.example.juke.network.gamepvzStreamUrl(it.url)) else it
@@ -488,7 +488,7 @@ class MusicService(private val context: Context) {
 
             val lyricsResult =
                 SpotifyApi.searchLyrics(song.title, song.artist, song.album, durationSec)
-            val ytVideoId = RecommenderApi.getBestVideoMatch("${song.title} ${song.artist}", SpotifyApi.parseDuration(song.duration), song.artist)
+            val ytVideoId = JukesApi.matchVideoId(song.title, song.artist, SpotifyApi.parseDuration(song.duration))
 
             var thumbnailUri: String? = null
             if (song.thumbnail.isNotBlank()) {
@@ -967,7 +967,7 @@ class MusicService(private val context: Context) {
             null
         }
         val ytVideoId = if (fetchYtVideoIdSynchronously) {
-            RecommenderApi.getBestVideoMatch("${song.title} ${song.artist}", SpotifyApi.parseDuration(song.duration), song.artist)
+            JukesApi.matchVideoId(song.title, song.artist, SpotifyApi.parseDuration(song.duration))
         } else {
             Log.d(tag, "Skipping synchronous YT video ID fetch for instant stream: ${song.title}")
             existing?.ytVideoId
@@ -1103,7 +1103,7 @@ class MusicService(private val context: Context) {
             durationSec = track.durationSec,
             localUri = permanentFile.absolutePath,
             ytVideoId = track.ytVideoId
-                ?: RecommenderApi.getBestVideoMatch("${track.title} ${track.artist}", track.durationSec, track.artist),
+                ?: JukesApi.matchVideoId(track.title, track.artist, track.durationSec),
             isFavourite = stored?.isFavourite ?: track.isFavourite,
             playCount = maxOf(stored?.playCount ?: 0, track.playCount),
             lastPlayedAt = stored?.lastPlayedAt ?: track.lastPlayedAt,

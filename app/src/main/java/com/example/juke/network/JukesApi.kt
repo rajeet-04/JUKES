@@ -294,6 +294,43 @@ object JukesApi {
         )
     }
 
+    @Serializable
+    private data class MatchReply(val matches: List<Match> = emptyList()) {
+        @Serializable
+        data class Match(val match: Found? = null, val error: String? = null)
+        @Serializable
+        data class Found(@SerialName("video_id") val videoId: String)
+    }
+
+    /**
+     * YouTube Music video ids for up to 10 songs in one call, in order; null where the server found
+     * no confident match (or could not be reached). The server applies the admin-pinned matches.
+     */
+    suspend fun matchVideoIds(
+        songs: List<Triple<String, String, Int?>>,
+        client: HttpClient = ApiClient.httpClient,
+    ): List<String?> {
+        if (songs.isEmpty()) return emptyList()
+        val body = buildJsonObject {
+            put("tracks", kotlinx.serialization.json.buildJsonArray {
+                songs.forEach { (title, artist, sec) ->
+                    add(track(title, artist.split(", ").first(), sec?.let { it * 1000L }))
+                }
+            })
+        }
+        return try {
+            val reply = call<MatchReply>(client, HttpMethod.Post, "/v1/match", body)
+            songs.indices.map { reply.matches.getOrNull(it)?.match?.videoId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            songs.map { null }
+        }
+    }
+
+    suspend fun matchVideoId(title: String, artist: String, durationSec: Int?): String? =
+        matchVideoIds(listOf(Triple(title, artist, durationSec))).firstOrNull()
+
     private fun track(title: String, artist: String, durationMs: Long?) = buildJsonObject {
         put("title", title)
         put("artist", artist)

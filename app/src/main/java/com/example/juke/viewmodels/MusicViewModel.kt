@@ -31,6 +31,7 @@ import com.example.juke.models.fetchLyricsWithRetry
 import com.example.juke.models.findOfflineTrack
 import com.example.juke.models.mergeCompletedStream
 import com.example.juke.models.withUpdatedLyrics
+import com.example.juke.network.JukesApi
 import com.example.juke.network.RecommenderApi
 import com.example.juke.network.SpotifyApi
 import com.example.juke.services.LibraryQueueOrder
@@ -2001,7 +2002,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.d("MusicViewModel", "Async fetching YT video ID for: ${track.title}")
             try {
                 val ytVideoId = withContext(Dispatchers.IO) {
-                    RecommenderApi.getBestVideoMatch("${track.title} ${track.artist}", track.durationSec, track.artist)
+                    JukesApi.matchVideoId(track.title, track.artist, track.durationSec)
                 }
 
                 if (ytVideoId.isNullOrBlank()) {

@@ -331,16 +331,6 @@ object RecommenderApi {
         }
     }
 
-    /**
-     * Best YouTube video for a song. Pass [artists] (every credited artist, as Spotify lists them)
-     * and [expectedDurationSec] so a different song or a different cut is not picked on title alone.
-     */
-    suspend fun getBestVideoMatch(
-        songName: String,
-        expectedDurationSec: Int? = null,
-        artists: String? = null
-    ): String? = rankVideoMatches(songName, expectedDurationSec, artists).firstOrNull()
-
     /** All plausible videos, best first. Videos whose length is clearly off are dropped. */
     suspend fun rankVideoMatches(
         songName: String,
