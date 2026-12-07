@@ -1,5 +1,9 @@
 package com.example.juke.ui.screens
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,15 +88,7 @@ fun ArtistDetailScreen(
     val artist = uiState.artist
 
 
-    val bar: @Composable () -> Unit = {
-            GlassTopAppBar(
-                title = { Text(if (artist == null) "Artist" else "") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(JukeIcons.Back, "Back")
-                    }
-                },
-                actions = {
+    val barActions: @Composable RowScope.() -> Unit = {
                     if (artist != null) {
                         com.example.juke.ui.components.ShareButton("artist", artist.id)
                         val isBlacklisted = remember(artist.name) {
@@ -119,12 +115,33 @@ fun ArtistDetailScreen(
                             )
                         }
                     }
+    }
+    val bar: @Composable (String) -> Unit = { title ->
+        GlassTopAppBar(
+            title = { Text(title) },
+            navigationIcon = { IconButton(onClick = onNavigateBack) { Icon(JukeIcons.Back, "Back") } },
+            actions = barActions
+        )
+    }
+    // Over the photo: no bar, just a round back button and a capsule of actions on a dark scrim.
+    val floatingBar: @Composable () -> Unit = {
+        val scrim = Color.Black.copy(alpha = 0.38f)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+            Row(
+                modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.clip(CircleShape).background(scrim)) {
+                    IconButton(onClick = onNavigateBack) { Icon(JukeIcons.Back, "Back") }
                 }
-            )
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.clip(RoundedCornerShape(24.dp)).background(scrim), verticalAlignment = Alignment.CenterVertically, content = barActions)
+            }
+        }
     }
 
     Scaffold(
-        topBar = { if (uiState.isLoading || artist == null) bar() },
+        topBar = { if (uiState.isLoading || artist == null) bar("Artist") },
         containerColor = androidx.compose.ui.graphics.Color.Transparent
     ) { paddingValues ->
         if (uiState.isLoading || artist == null) {
@@ -144,8 +161,11 @@ fun ArtistDetailScreen(
             val followedIds by remember { FollowedArtists.ids(context) }.collectAsStateWithLifecycle()
             val following = artist.id != null && artist.id in followedIds
             var showAllTracks by remember(artist.id) { mutableStateOf(false) }
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 } }
             Box(Modifier.fillMaxSize()) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp + bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -302,7 +322,7 @@ fun ArtistDetailScreen(
                 // Discography: newest release, then albums and singles lanes
                 artistReleases(uiState.albums, gutter = 20.dp, onOpen = onNavigateToAlbum)
             }
-            Box(Modifier.align(Alignment.TopCenter)) { bar() }
+            Box(Modifier.align(Alignment.TopCenter)) { if (scrolled) bar(artist.name) else floatingBar() }
             }
         }
     }

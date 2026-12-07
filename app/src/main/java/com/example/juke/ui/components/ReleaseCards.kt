@@ -86,14 +86,14 @@ fun LazyListScope.artistReleases(albums: List<SpotifyAlbum>, gutter: Dp, onOpen:
     val r = splitReleases(albums)
     r.latest?.let { latest ->
         item(key = "latest_release") {
-            Column(Modifier.padding(top = 20.dp)) {
+            Column(Modifier.padding(start = gutter, end = gutter, top = 20.dp)) {
                 ReleaseHeading("Latest release")
                 LatestReleaseCard(latest) { onOpen(latest) }
             }
         }
     }
-    if (r.albums.isNotEmpty()) item(key = "lane_albums") { ReleaseLane("Albums", r.albums, gutter, onOpen) }
-    if (r.singles.isNotEmpty()) item(key = "lane_singles") { ReleaseLane("Singles & EPs", r.singles, gutter, onOpen) }
+    if (r.albums.isNotEmpty()) item(key = "lane_albums") { Box(Modifier.padding(horizontal = gutter)) { ReleaseLane("Albums", r.albums, gutter, onOpen) } }
+    if (r.singles.isNotEmpty()) item(key = "lane_singles") { Box(Modifier.padding(horizontal = gutter)) { ReleaseLane("Singles & EPs", r.singles, gutter, onOpen) } }
 }
 
 @Composable

@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The artists the user follows, by Spotify id. Home reads these first when it looks for new
- * releases, ahead of the artists played most. Local to the phone (SharedPreferences, `followed_artists`).
+ * releases, ahead of the artists played most. Stored in SharedPreferences `followed_artists`, which LibrarySync backs up to the account.
  */
 object FollowedArtists {
     private const val PREFS = "followed_artists"
@@ -35,6 +35,13 @@ object FollowedArtists {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet(KEY, now) }
         state.value = now
         return followed
+    }
+
+    /** Re-reads the ids from disk after account sync wrote them. */
+    @Synchronized
+    fun reload(context: Context) {
+        state.value = (context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(KEY, emptySet()) ?: emptySet()).toSet()
     }
 
     @Synchronized
