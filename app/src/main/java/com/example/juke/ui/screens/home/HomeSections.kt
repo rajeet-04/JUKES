@@ -81,6 +81,7 @@ fun HomeSectionView(
     onAlbumClick: (SpotifyAlbum) -> Unit,
     onSeeAll: () -> Unit,
     onOpenMix: (title: String, songs: List<FeedSong>) -> Unit = { _, _ -> },
+    onRemoveDial: (Track) -> Unit = {},
 ) {
     val loadingId by musicViewModel.recLoading.collectAsStateWithLifecycle()
     val play: (FeedSong) -> Unit = { musicViewModel.playRec(it) }
@@ -92,7 +93,7 @@ fun HomeSectionView(
         }
         is HomeSection.SpeedDial -> {
             SectionHeader(section.title)
-            SpeedDialGrid(section.tracks, musicViewModel)
+            SpeedDialGrid(section.tracks, musicViewModel, onRemoveDial)
         }
         is HomeSection.SongRow -> {
             SectionHeader(section.title, action = "See all") { onOpenMix(section.title, section.songs) }
@@ -262,7 +263,7 @@ internal fun SongLine(song: FeedSong, loading: Boolean, leading: String?, menu: 
 
 /** Speed dial: the nine songs played most, as square tiles on one glass panel. */
 @Composable
-private fun SpeedDialGrid(tracks: List<Track>, musicViewModel: MusicViewModel) {
+private fun SpeedDialGrid(tracks: List<Track>, musicViewModel: MusicViewModel, onRemove: (Track) -> Unit) {
     Column(
         Modifier
             .padding(horizontal = 16.dp)
@@ -276,7 +277,7 @@ private fun SpeedDialGrid(tracks: List<Track>, musicViewModel: MusicViewModel) {
                 chunk.forEachIndexed { col, track ->
                     val index = row * 3 + col
                     val start = { musicViewModel.setQueue(tracks, index, jamSingle = true) }
-                    DialTile(track, Modifier.weight(1f), { open, close -> ActionMenu(open, close, libraryTrackActions(track, musicViewModel, start)) }, start)
+                    DialTile(track, Modifier.weight(1f), { open, close -> ActionMenu(open, close, libraryTrackActions(track, musicViewModel, start) + MenuAction("Remove from speed dial") { onRemove(track) }) }, start)
                 }
                 repeat(3 - chunk.size) { Box(Modifier.weight(1f)) }
             }

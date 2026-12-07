@@ -111,6 +111,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // The parts the head is assembled from; each lands on its own.
     private var local = Local()
+    private var dialPool: List<Track> = emptyList()
+
+    /** Removes a song from the Speed dial; the next most played one takes its tile. */
+    fun removeFromSpeedDial(track: Track) {
+        val app = getApplication<Application>()
+        com.example.juke.utils.SpeedDialHidden.hide(app, track.uuid)
+        local = local.copy(speedDial = LocalSections.speedDial(dialPool, com.example.juke.utils.SpeedDialHidden.all(app)))
+        publish()
+    }
     private var page1: List<HomeSection> = emptyList()
     private var releases: List<SpotifyAlbum> = emptyList()
     private var trending: List<com.example.juke.home.FeedSong> = emptyList()
@@ -149,10 +158,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun fetchData(force: Boolean) {
         val recentlyPlayed = trackDao.getRecentlyPlayed(10).map { it.toTrack() }
         val mostPlayed = trackDao.getMostPlayed(40).map { it.toTrack() }
+        dialPool = mostPlayed
         val favorites = trackDao.getFavourites().map { it.toTrack() }
 
         local = Local(
-            speedDial = LocalSections.speedDial(mostPlayed),
+            speedDial = LocalSections.speedDial(mostPlayed, com.example.juke.utils.SpeedDialHidden.all(getApplication())),
             forgotten = LocalSections.forgottenFavourites(favorites, Instant.now()),
             rotation = (recentlyPlayed + mostPlayed.take(10)).distinctBy { it.uuid }.take(12),
         )

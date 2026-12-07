@@ -148,6 +148,7 @@ fun HomeScreen(
                 onRetry = { homeViewModel.refresh() },
                 onLoadMore = { homeViewModel.loadMore() },
                 onMoodClick = { homeViewModel.selectMood(it) },
+                onRemoveDial = { homeViewModel.removeFromSpeedDial(it) },
                 bottomPadding = bottomPadding
             )
         }
@@ -169,6 +170,7 @@ private fun HomeFeed(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onMoodClick: (com.example.juke.home.YtmMoods.Mood) -> Unit,
+    onRemoveDial: (com.example.juke.models.Track) -> Unit,
     bottomPadding: Dp
 ) {
     val listState = rememberLazyListState()
@@ -230,7 +232,7 @@ private fun HomeFeed(
 
         items(shown, key = { it.id }, contentType = { it::class.simpleName }) { section ->
             Column(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = spring(dampingRatio = 0.85f, stiffness = 300f))) {
-                HomeSectionView(section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix)
+                HomeSectionView(section, musicViewModel, onAlbumClick, onSeeAllClick, onOpenMix, onRemoveDial)
                 Spacer(Modifier.height(28.dp))
             }
         }
