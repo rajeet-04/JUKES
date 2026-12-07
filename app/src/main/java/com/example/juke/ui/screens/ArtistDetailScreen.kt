@@ -84,10 +84,9 @@ fun ArtistDetailScreen(
     val artist = uiState.artist
 
 
-    Scaffold(
-        topBar = {
+    val bar: @Composable () -> Unit = {
             GlassTopAppBar(
-                title = { Text(artist?.name ?: "Artist") },
+                title = { Text(if (artist == null) "Artist" else "") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(JukeIcons.Back, "Back")
@@ -122,7 +121,10 @@ fun ArtistDetailScreen(
                     }
                 }
             )
-        },
+    }
+
+    Scaffold(
+        topBar = { if (uiState.isLoading || artist == null) bar() },
         containerColor = androidx.compose.ui.graphics.Color.Transparent
     ) { paddingValues ->
         if (uiState.isLoading || artist == null) {
@@ -142,11 +144,10 @@ fun ArtistDetailScreen(
             val followedIds by remember { FollowedArtists.ids(context) }.collectAsStateWithLifecycle()
             val following = artist.id != null && artist.id in followedIds
             var showAllTracks by remember(artist.id) { mutableStateOf(false) }
+            Box(Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp + bottomPadding),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp + bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Hero: the artist's picture (or their top track's cover when Spotify has none),
@@ -155,7 +156,7 @@ fun ArtistDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1.5f)
+                            .aspectRatio(0.95f)
                     ) {
                         // Wrap: a blurred, enlarged copy fills the card; the sharp picture sits on it
                         // with its left and right edges faded into the blur.
@@ -168,35 +169,17 @@ fun ArtistDetailScreen(
                         AsyncImage(
                             model = heroUrl ?: "",
                             contentDescription = artist.name,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                                .drawWithContent {
-                                    drawContent()
-                                    // Artist photos are square: fade the band where the photo ends.
-                                    val left = ((size.width - size.height) / 2f).coerceAtLeast(0f)
-                                    val band = size.height * 0.18f
-                                    drawRect(
-                                        Brush.horizontalGradient(
-                                            0f to Color.Transparent,
-                                            left / size.width to Color.Transparent,
-                                            (left + band) / size.width to Color.Black,
-                                            (size.width - left - band) / size.width to Color.Black,
-                                            (size.width - left) / size.width to Color.Transparent,
-                                            1f to Color.Transparent
-                                        ),
-                                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-                                    )
-                                },
-                            contentScale = ContentScale.Fit
+                            modifier = Modifier.fillMaxSize(),
+                            alignment = Alignment.TopCenter,
+                            contentScale = ContentScale.Crop
                         )
                         Box(
                             Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        0.35f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = 0.82f)
+                                        0.45f to Color.Transparent,
+                                        1f to MaterialTheme.colorScheme.background
                                     )
                                 )
                         )
@@ -318,6 +301,8 @@ fun ArtistDetailScreen(
 
                 // Discography: newest release, then albums and singles lanes
                 artistReleases(uiState.albums, gutter = 20.dp, onOpen = onNavigateToAlbum)
+            }
+            Box(Modifier.align(Alignment.TopCenter)) { bar() }
             }
         }
     }
