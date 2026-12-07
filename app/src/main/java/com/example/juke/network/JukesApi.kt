@@ -611,6 +611,28 @@ object JukesApi {
             track(title, mainArtist, durationMs), source, resolveOnly)
     }
 
+    /**
+     * Search screen: ask the server to search YouTube Music for [query] and start downloading its top
+     * hits while Spotify's results are still on the way. Fire-and-forget; the tap's prepare then finds
+     * the song downloading or ready. A 429 pauses warmups like [warmup].
+     */
+    fun searchWarm(query: String, count: Int = 2) {
+        val q = query.trim()
+        if (q.length < 2 || !BuildConfig.JUKE_BACKEND_V1 || !admitWarmup("s:${q.lowercase()}")) return
+        warmScope.launch {
+            try {
+                call<JsonObject>(ApiClient.httpClient, HttpMethod.Post, "/v1/search", buildJsonObject {
+                    put("query", q); put("warm", count)
+                })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: JukesException) {
+                if (e.http == 429) warmPausedUntil = System.currentTimeMillis() + (e.retryAfterSec ?: 30) * 1000L
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     /** The query names this title (plus maybe the artist): worth a full download, not just a resolve. */
     internal fun confidentMatch(query: String, title: String): Boolean {
         fun norm(t: String) = t.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
