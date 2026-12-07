@@ -484,7 +484,7 @@ internal fun MixStage(
                             addOpen, { addOpen = false },
                             listOf(
                                 com.example.juke.ui.components.MenuAction("Play all next") { onQueue(songs, true) },
-                                com.example.juke.ui.components.MenuAction("Add all to the end") { onQueue(songs, false) }
+                                com.example.juke.ui.components.MenuAction("Add all to queue") { onQueue(songs, false) }
                             )
                         )
                     }
@@ -497,6 +497,13 @@ internal fun MixStage(
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.padding(top = 10.dp)
+            )
+        }
+        if (songs.isNotEmpty()) item(key = "gestureHint") {
+            Text(
+                "Swipe right to play next. Hold for more.",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.5f)
             )
         }
         if (loading) {
