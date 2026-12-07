@@ -1,6 +1,29 @@
 package com.example.juke.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -69,183 +92,221 @@ fun PlaylistDetailScreen(
         )
     }
 
+    val barActions: @Composable RowScope.() -> Unit = {
+        com.example.juke.ui.components.ShareButton("playlist", playlist?.id)
+    }
+    val bar: @Composable (String) -> Unit = { title ->
+        GlassTopAppBar(
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { IconButton(onClick = onNavigateBack) { Icon(JukeIcons.Back, "Back") } },
+            actions = barActions
+        )
+    }
+    // Over the cover: a round back button and a capsule of actions on a dark scrim.
+    val floatingBar: @Composable () -> Unit = {
+        val scrim = Color.Black.copy(alpha = 0.38f)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+            Row(
+                modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.clip(CircleShape).background(scrim)) {
+                    IconButton(onClick = onNavigateBack) { Icon(JukeIcons.Back, "Back") }
+                }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.clip(RoundedCornerShape(24.dp)).background(scrim), verticalAlignment = Alignment.CenterVertically, content = barActions)
+            }
+        }
+    }
+
     Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = {
-                    Text(
-                        playlist?.name ?: "Playlist",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(JukeIcons.Back, "Back")
-                    }
-                },
-                actions = { com.example.juke.ui.components.ShareButton("playlist", playlist?.id) }
-            )
-        },
-        containerColor = androidx.compose.ui.graphics.Color.Transparent
+        topBar = { if (uiState.isLoading || playlist == null) bar(playlist?.name ?: "Playlist") },
+        containerColor = Color.Transparent
     ) { paddingValues ->
         if (uiState.isLoading || playlist == null) {
             MediaDetailSkeleton(
                 modifier = Modifier.padding(paddingValues),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    top = 16.dp,
-                    end = 20.dp,
-                    bottom = 16.dp + bottomPadding
-                )
+                contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp + bottomPadding)
             )
         } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    top = 16.dp,
-                    end = 20.dp,
-                    bottom = 16.dp + bottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Playlist Header
-                item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        AsyncImage(
-                            model = playlist.images.firstOrNull()?.url ?: "",
-                            contentDescription = playlist.name,
-                            modifier = Modifier
-                                .size(200.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop
-                        )
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            // Same move as the artist and album pages: the title shrinks up into the glass header.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
+            val pinX = with(density) { 76.dp.toPx() }
+            val pinCenterY = statusTop + with(density) { 36.dp.toPx() }
+            val finalScale = 0.55f
+            var nameX by remember(playlist.id) { mutableStateOf(0f) }
+            var nameY by remember(playlist.id) { mutableStateOf(0f) }
+            var nameW by remember(playlist.id) { mutableStateOf(0) }
+            var nameH by remember(playlist.id) { mutableStateOf(0) }
+            val nameReady = nameY > 0f && nameW > 0
+            fun collapse(): Float {
+                if (!(nameY > 0f && nameW > 0)) return 0f
+                val scrolledPx = if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat()
+                val pinTop = pinCenterY - nameH * finalScale / 2f
+                val span = (nameY - pinTop).coerceAtLeast(1f)
+                return (scrolledPx / span).coerceIn(0f, 1f)
+            }
+            val scrolled by remember { derivedStateOf { collapse() > 0.88f } }
+            val total = playlist.tracks?.total ?: uiState.tracks.size
+            val meta = listOfNotNull(
+                playlist.owner.displayName?.let { "By $it" },
+                "$total ${if (total == 1) "track" else "tracks"}"
+            ).joinToString("  ·  ")
 
-                        Spacer(modifier = Modifier.height(16.dp))
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 16.dp + bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Hero: the cover runs to the top of the screen, title set on it, left-aligned.
+                    item {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                            AsyncImage(
+                                model = playlist.images.firstOrNull()?.url ?: "",
+                                contentDescription = playlist.name,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    Brush.verticalGradient(
+                                        0.4f to Color.Transparent,
+                                        1f to MaterialTheme.colorScheme.background
+                                    )
+                                )
+                            )
+                            Column(
+                                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                            ) {
+                                Text(
+                                    text = playlist.name,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .onGloballyPositioned {
+                                            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                                                val pos = it.positionInRoot()
+                                                nameX = pos.x; nameY = pos.y; nameW = it.size.width; nameH = it.size.height
+                                            }
+                                        }
+                                        .alpha(if (nameReady) 0f else 1f)
+                                )
+                                Text(
+                                    meta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+                    }
 
-                        Text(
-                            text = playlist.name,
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-
-                        playlist.owner.displayName?.let {
-                            Text(
-                                text = "By $it",
-                                style = MaterialTheme.typography.bodyLarge,
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            playlist.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                Text(
+                                    desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val has = uiState.tracks.isNotEmpty()
+                                val pause = isThisPlaylist && isPlaying
+                                Button(
+                                    onClick = {
+                                        if (isThisPlaylist) musicViewModel.togglePlayPause()
+                                        else musicViewModel.setQueueFromSpotifyTracks(uiState.tracks, 0, from = context())
+                                    },
+                                    enabled = has,
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Icon(if (pause) JukeIcons.Pause else JukeIcons.Play, null, Modifier.size(20.dp))
+                                    Text(if (pause) "Pause" else if (isThisPlaylist) "Resume" else "Play", Modifier.padding(start = 8.dp))
+                                }
+                                FilledTonalIconButton(
+                                    onClick = { musicViewModel.setQueueFromSpotifyTracks(uiState.tracks.shuffled(), 0, from = context()) },
+                                    enabled = has, modifier = Modifier.size(48.dp)
+                                ) { Icon(JukeIcons.Shuffle, "Shuffle") }
+                                FilledTonalIconButton(
+                                    onClick = { playlistDetailViewModel.importPlaylistOffline() },
+                                    enabled = has && !uiState.isImportingPlaylist,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    if (uiState.isImportingPlaylist) CircularProgressIndicator(
+                                        progress = {
+                                            if (uiState.importTotal > 0) uiState.importProgress.toFloat() / uiState.importTotal else 0f
+                                        },
+                                        modifier = Modifier.size(22.dp), strokeWidth = 2.dp
+                                    ) else Icon(JukeIcons.Download, "Save playlist offline")
+                                }
+                            }
+                            if (uiState.isImportingPlaylist) Text(
+                                "Saving offline: ${uiState.importProgress} of ${uiState.importTotal}. Keeps going if you close the app.",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
 
-                        Text(
-                            text = "${playlist.tracks?.total ?: 0} tracks",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        playlist.description?.let { desc ->
-                            if (desc.isNotBlank()) {
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 8.dp)
-                                )
-                            }
-                        }
-
-                        // Save Playlist Offline Button
-                        if (!uiState.isImportingPlaylist) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            GlassButton(
-                                onClick = { playlistDetailViewModel.importPlaylistOffline() },
-                                modifier = Modifier.fillMaxWidth(0.8f)
+                    items(uiState.tracks) { track ->
+                        Box(Modifier.padding(horizontal = 12.dp)) {
+                            SwipeToAddNextContainer(
+                                onAddNext = { scope.launch { musicViewModel.queueSpotifyTrackNext(track) } }
                             ) {
-                                Icon(
-                                    imageVector = JukeIcons.PlaylistAdd,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Save Playlist Offline")
-                            }
-                        }
-
-                        // Import Progress Indicator
-                        if (uiState.isImportingPlaylist) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth(0.8f)
-                            ) {
-                                Text(
-                                    "Saving playlist… keeps going if you close the app",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = {
-                                        if (uiState.importTotal > 0) {
-                                            uiState.importProgress.toFloat() / uiState.importTotal.toFloat()
-                                        } else 0f
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    "${uiState.importProgress} / ${uiState.importTotal} tracks",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                TrackItem(
+                                    track = track,
+                                    musicViewModel = musicViewModel,
+                                    onClick = {
+                                        scope.launch {
+                                            // Queue this track and all tracks below it from the playlist
+                                            musicViewModel.setQueueFromSpotifyTracks(
+                                                uiState.tracks, uiState.tracks.indexOf(track), from = context()
+                                            )
+                                        }
+                                    }
                                 )
                             }
                         }
                     }
                 }
-
-                // Tracks Section
-                if (uiState.tracks.isNotEmpty()) {
-                    item {
-                        com.example.juke.ui.components.PlayShuffleRow(
-                            title = "Tracks",
-                            onShuffle = { musicViewModel.setQueueFromSpotifyTracks(uiState.tracks.shuffled(), 0, from = context()) },
-                            onPlay = {
-                                if (isThisPlaylist) musicViewModel.togglePlayPause()
-                                else musicViewModel.setQueueFromSpotifyTracks(uiState.tracks, 0, from = context())
-                            },
-                            playing = isThisPlaylist && isPlaying
-                        )
-                    }
-
-                    items(uiState.tracks) { track ->
-                        SwipeToAddNextContainer(
-                            onAddNext = {
-                                scope.launch {
-                                    musicViewModel.queueSpotifyTrackNext(track)
-                                }
+                Box(Modifier.align(Alignment.TopCenter)) { if (scrolled) bar("") else floatingBar() }
+                if (nameReady) {
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .width(with(density) { nameW.toDp() })
+                            .graphicsLayer {
+                                val t = collapse()
+                                val sc = 1f + (finalScale - 1f) * t
+                                val pinTop = pinCenterY - nameH * finalScale / 2f
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                                scaleX = sc; scaleY = sc
+                                translationX = nameX + (pinX - nameX) * t
+                                val scroll = if (listState.firstVisibleItemIndex > 0) 1_000_000f else listState.firstVisibleItemScrollOffset.toFloat()
+                                translationY = maxOf(nameY - scroll, pinTop).let { if (t >= 1f) pinTop else it }
                             }
-                        ) {
-                            TrackItem(
-                                track = track,
-                                musicViewModel = musicViewModel,
-                                onClick = {
-                                    scope.launch {
-                                        // Queue this track and all tracks below it from the playlist
-                                        musicViewModel.setQueueFromSpotifyTracks(
-                                            uiState.tracks,
-                                            uiState.tracks.indexOf(track),
-                                            from = context()
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
