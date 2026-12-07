@@ -45,7 +45,9 @@ fun FlatTrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     /** Long press, right click and the 3 dots open these. Empty: no menu. */
-    actions: List<MenuAction> = emptyList()
+    actions: List<MenuAction> = emptyList(),
+    /** Shown instead of the cover (album tracklists, where every cover would be the same). */
+    number: Int? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val rowSource = remember { MutableInteractionSource() }
@@ -69,7 +71,13 @@ fun FlatTrackRow(
                 .padding(horizontal = 4.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AsyncImage(
+            if (number != null) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    number.toString(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else AsyncImage(
                 model = imageUrl ?: "",
                 contentDescription = null,
                 modifier = Modifier
