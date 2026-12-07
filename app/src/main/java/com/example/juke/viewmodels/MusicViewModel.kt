@@ -854,6 +854,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _mixQueueing = MutableStateFlow(false)
+    /** True while picked mix songs are being fetched for the queue; the Mix tab greys its queue actions. */
+    val mixQueueing: StateFlow<Boolean> = _mixQueueing.asStateFlow()
+
+    /**
+     * Queues picked feed songs (the Mix tab's rows, or all of them) after the playing song ([next]) or at the
+     * queue end, in order. Several songs skip the ones already queued; one explicit song is always added.
+     */
+    fun queueFeedSongs(songs: List<com.example.juke.home.FeedSong>, next: Boolean) {
+        if (songs.isEmpty() || _mixQueueing.value) return
+        val current = _uiState.value.currentTrack ?: return
+        val app = getApplication<Application>()
+        fun say(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+        _mixQueueing.value = true
+        viewModelScope.launch {
+            try {
+                if (songs.size > 1) say("Adding ${songs.size} songs…")
+                val result = queueManager.resolveForQueue(songs.map { it.toRec() }, current, skipQueued = songs.size > 1)
+                if (result.tracks.isEmpty()) {
+                    say(if (result.alreadyQueued > 0 && result.failed == 0) "Those songs are already queued" else "Couldn't queue ${if (songs.size == 1) songs[0].title else "those songs"}")
+                    return@launch
+                }
+                val what = if (result.tracks.size == 1) result.tracks[0].title else "${result.tracks.size} songs"
+                val left = result.alreadyQueued + result.failed
+                val note = if (left > 0) " ($left skipped)" else ""
+                val onDone: (Boolean) -> Unit = { ok ->
+                    say(if (!ok) "Couldn't queue $what" else if (next) "$what will play next$note" else "$what added to queue end$note")
+                }
+                if (next) addNext(result.tracks, onDone) else addToQueue(result.tracks, onDone)
+            } finally {
+                _mixQueueing.value = false
+            }
+        }
+    }
+
     /** Play a queued song; [index] picks the entry when the song is queued twice. */
     fun playTrackFromQueue(track: Track, index: Int? = null) {
         if (JamControls.playItem(track.uuid)) return // an entry of the room's queue (its uuid is the room's item id)
