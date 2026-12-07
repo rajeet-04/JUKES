@@ -659,6 +659,7 @@ class MusicService(private val context: Context) {
                     } catch (e: Exception) {
                         currentCoroutineContext().ensureActive()
                         failures += "$source=${e.message}"
+                        Log.w(tag, "$source failed for '${song.title}': ${e.javaClass.simpleName} ${e.message}")
                     }
                 }
                 found ?: throw Exception("Stream unavailable: ${failures.joinToString(", ")}")

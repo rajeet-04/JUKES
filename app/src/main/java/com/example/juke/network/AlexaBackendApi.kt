@@ -195,7 +195,8 @@ object AlexaBackendApi {
     internal fun isSameSong(hitTitle: String, hitArtist: String, title: String, artist: String): Boolean {
         // Spotify's " - Remastered 2011" / " - Radio Edit" suffix is not part of the name. (Only on
         // the Spotify side: uploads use "Artist - Song".)
-        val coreTitle = words(stripExtras(title.substringBefore(" - "))).ifBlank { words(title) }
+        // Brackets go first: a " - " inside one ("[From "Film - Subtitle"]") is not the Spotify suffix.
+        val coreTitle = words(stripExtras(title).substringBefore(" - ")).ifBlank { words(title) }
         if (coreTitle.isBlank()) return false
         // Uploads often put the artist in the title ("Artist - Song ft X"), so look at both.
         val hitWords = words(stripExtras(hitTitle))
