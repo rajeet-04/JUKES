@@ -215,7 +215,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val seeds = (recent.filter { it.ytVideoId != null }.distinctBy { it.artist }.take(8) +
                 mostPlayed.filter { it.ytVideoId != null } +
                 favorites.filter { it.ytVideoId != null }).distinctBy { it.uuid }
-        val key = listOf(seeds.take(8).map { it.uuid }, known.map { it.uuid }.sorted()).hashCode()
+        val followed = com.example.juke.utils.FollowedArtists.snapshot(getApplication())
+        val key = listOf(seeds.take(8).map { it.uuid }, known.map { it.uuid }.sorted(), followed.sorted()).hashCode()
 
         val cached = DiscoveryCache.snapshot
         if (cached != null && !force) {
@@ -341,11 +342,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Albums and singles from the artists played most, released in the last 120 days. */
+    /**
+     * Albums and singles released in the last 120 days by the artists the user follows, then by the
+     * artists played most.
+     */
     private suspend fun newReleasesFor(known: List<Track>): List<SpotifyAlbum> = try {
-        val artistIds = known.flatMap { it.artistSpotifyIds.orEmpty() }
+        val played = known.flatMap { it.artistSpotifyIds.orEmpty() }
             .groupingBy { it }.eachCount().entries
             .sortedByDescending { it.value }.take(6).map { it.key }
+        val artistIds = (com.example.juke.utils.FollowedArtists.snapshot(getApplication()).take(12) + played).distinct()
         val cutoff = LocalDate.now().minusDays(120)
         coroutineScope {
             artistIds.map { id ->
