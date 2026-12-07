@@ -27,6 +27,8 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -405,8 +407,15 @@ internal fun MixStage(
     preview: MusicViewModel.MixPreviewState,
     onStartMix: () -> Unit,
     onPlayPicked: (String) -> Unit,
+    /** Queue these picked songs after the playing one (true) or at the queue end (false), without replacing Up next. */
+    onQueue: (songs: List<com.example.juke.home.FeedSong>, next: Boolean) -> Unit,
+    queueing: Boolean,
+    /** The long-press menu of a picked song. */
+    songMenu: @Composable (com.example.juke.home.FeedSong, Boolean, () -> Unit) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = com.example.juke.utils.rememberJukeHaptics()
+    var menuFor by remember { mutableStateOf<String?>(null) }
     // A preview for an earlier song counts as loading: the new one is on its way. Idle (in a Jam) is not.
     val loading = preview !is MusicViewModel.MixPreviewState.Idle &&
         (preview is MusicViewModel.MixPreviewState.Loading || preview.trackUuid != track.uuid)
@@ -424,26 +433,61 @@ internal fun MixStage(
             ) {
                 Text("Mix from this song", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(
-                    "Replaces what's up next with songs that sound like ${track.title}.",
+                    "Start mix replaces what's up next with songs that sound like ${track.title}.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.68f),
                     modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
                 )
                 val enabled = !loading
-                Box(
-                    Modifier
-                        .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(enabled = enabled, onClick = onStartMix)
-                        .padding(horizontal = 20.dp, vertical = 11.dp)
-                ) {
-                    Text(
-                        if (loading) "Building mix…" else "Start mix",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(enabled = enabled, onClick = onStartMix)
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (loading) "Building mix…" else "Start mix",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                    // Keeps Up next as it is: the picked songs go in next, or after everything already queued.
+                    var addOpen by remember { mutableStateOf(false) }
+                    val canAdd = songs.isNotEmpty() && !queueing
+                    Box {
+                        Row(
+                            Modifier
+                                .graphicsLayer { alpha = if (canAdd) 1f else 0.45f }
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable(enabled = canAdd, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Add all picked songs to the queue") { haptic.click(); addOpen = true }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(JukeIcons.Queue, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                if (queueing) "Adding…" else "Add to queue",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                        com.example.juke.ui.components.ActionMenu(
+                            addOpen, { addOpen = false },
+                            listOf(
+                                com.example.juke.ui.components.MenuAction("Play all next") { onQueue(songs, true) },
+                                com.example.juke.ui.components.MenuAction("Add all to queue") { onQueue(songs, false) }
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -455,28 +499,47 @@ internal fun MixStage(
                 modifier = Modifier.padding(top = 10.dp)
             )
         }
+        if (songs.isNotEmpty()) item(key = "gestureHint") {
+            Text(
+                "Swipe right to play next. Hold for more.",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.5f)
+            )
+        }
         if (loading) {
             items(6, key = { "skel$it" }) { MixSkeletonRow(it) }
         }
         items(songs, key = { it.videoId }) { song ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClickLabel = "Start the mix with ${song.title}") { onPlayPicked(song.videoId) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Swipe right: this song plays next. Long-press: the usual song menu (play next, add to queue, playlist...).
+            com.example.juke.ui.components.SwipeToAddNextContainer(
+                onAddNext = { onQueue(listOf(song), true) },
+                enabled = !queueing
             ) {
-                AsyncImage(
-                    model = song.art,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .combinedClickable(
+                            onClickLabel = "Start the mix with ${song.title}",
+                            onLongClickLabel = "More options for ${song.title}",
+                            onLongClick = { haptic.heavyClick(); menuFor = song.videoId },
+                            onClick = { onPlayPicked(song.videoId) }
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AsyncImage(
+                        model = song.art,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(song.title, style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    songMenu(song, menuFor == song.videoId) { menuFor = null }
                 }
             }
         }

@@ -574,6 +574,7 @@ fun PlayerScreen(
                                             PlayerStage.Queue -> QueueContent(currentTrack, uiState, musicViewModel, embedded = true, onClose = { stage = PlayerStage.Art })
                                             PlayerStage.Mix -> {
                                                 val preview by musicViewModel.mixPreview.collectAsStateWithLifecycle()
+                                                val mixQueueing by musicViewModel.mixQueueing.collectAsStateWithLifecycle()
                                                 // Build the mix while the tab is open (and again when the song changes).
                                                 LaunchedEffect(currentTrack.uuid, jamNow.active) {
                                                     if (!jamNow.active) musicViewModel.loadMixPreview()
@@ -590,6 +591,14 @@ fun PlayerScreen(
                                                         haptic.confirm()
                                                         musicViewModel.startMix(playId = id)
                                                         stage = PlayerStage.Queue
+                                                    },
+                                                    onQueue = { songs, next ->
+                                                        haptic.confirm()
+                                                        musicViewModel.queueFeedSongs(songs, next)
+                                                    },
+                                                    queueing = mixQueueing,
+                                                    songMenu = { song, open, close ->
+                                                        com.example.juke.ui.components.FeedSongMenu(open, close, song, musicViewModel)
                                                     }
                                                 )
                                             }

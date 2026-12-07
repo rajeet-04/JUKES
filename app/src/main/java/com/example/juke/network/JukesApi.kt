@@ -294,6 +294,43 @@ object JukesApi {
         )
     }
 
+    @Serializable
+    private data class MatchReply(val matches: List<Match> = emptyList()) {
+        @Serializable
+        data class Match(val match: Found? = null, val error: String? = null)
+        @Serializable
+        data class Found(@SerialName("video_id") val videoId: String)
+    }
+
+    /**
+     * YouTube Music video ids for up to 10 songs in one call, in order; null where the server found
+     * no confident match (or could not be reached). The server applies the admin-pinned matches.
+     */
+    suspend fun matchVideoIds(
+        songs: List<Triple<String, String, Int?>>,
+        client: HttpClient = ApiClient.httpClient,
+    ): List<String?> {
+        if (songs.isEmpty()) return emptyList()
+        val body = buildJsonObject {
+            put("tracks", kotlinx.serialization.json.buildJsonArray {
+                songs.forEach { (title, artist, sec) ->
+                    add(track(title, artist.split(", ").first(), sec?.let { it * 1000L }))
+                }
+            })
+        }
+        return try {
+            val reply = call<MatchReply>(client, HttpMethod.Post, "/v1/match", body)
+            songs.indices.map { reply.matches.getOrNull(it)?.match?.videoId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            songs.map { null }
+        }
+    }
+
+    suspend fun matchVideoId(title: String, artist: String, durationSec: Int?): String? =
+        matchVideoIds(listOf(Triple(title, artist, durationSec))).firstOrNull()
+
     private fun track(title: String, artist: String, durationMs: Long?) = buildJsonObject {
         put("title", title)
         put("artist", artist)
@@ -356,7 +393,7 @@ object JukesApi {
                     "Backend match '${prepared.title}' by ${prepared.artist} is not '$title'"
                 }
                 val foundSec = ((prepared.durationMs ?: 0L) / 1000).toInt()
-                check(videoId != null || prepared.lengthRelaxed || isLengthOk(foundSec, durationSec)) {
+                check(videoId != null || isLengthOk(foundSec, durationSec, relaxed = prepared.lengthRelaxed)) {
                     "Backend match ${prepared.videoId} is ${foundSec}s, expected ${durationSec}s"
                 }
                 prepared.audioUrl?.takeIf { prepared.status == "ready" }?.let {
@@ -558,9 +595,14 @@ object JukesApi {
         delay(minOf(ms, left).milliseconds)
     }
 
-    /** Same tolerance as the server: within max(8 s, 7 %). 0 or unknown = can't tell, accept. */
-    internal fun isLengthOk(foundSec: Int, expectedSec: Int?): Boolean {
-        return expectedSec == null || expectedSec <= 0 || foundSec <= 0 || abs(foundSec - expectedSec) <= maxOf(8, expectedSec * 7 / 100)
+    /**
+     * Same tolerance as the server: within max(8 s, 7 %). 0 or unknown = can't tell, accept.
+     * [relaxed] (the server flagged a longer music video): an intro may add up to 30 s, no more.
+     */
+    internal fun isLengthOk(foundSec: Int, expectedSec: Int?, relaxed: Boolean = false): Boolean {
+        if (expectedSec == null || expectedSec <= 0 || foundSec <= 0) return true
+        val gap = abs(foundSec - expectedSec)
+        return gap <= maxOf(8, expectedSec * 7 / 100) || (relaxed && gap <= 30)
     }
 
     /**
@@ -570,8 +612,31 @@ object JukesApi {
      */
     fun warmup(title: String, artist: String, durationMs: Long?, source: String? = null, resolveOnly: Boolean = false) {
         val mainArtist = artist.split(", ").first()
+        // Same artist string as the tap's prepare, so the server's cached match is reused (it searches with the first artist itself).
         warm("t:${title.trim().lowercase()}|${mainArtist.trim().lowercase()}" + if (resolveOnly) ":r" else "",
-            track(title, mainArtist, durationMs), source, resolveOnly)
+            track(title, artist, durationMs), source, resolveOnly)
+    }
+
+    /**
+     * Search screen: ask the server to search YouTube Music for [query] and start downloading its top
+     * hits while Spotify's results are still on the way. Fire-and-forget; the tap's prepare then finds
+     * the song downloading or ready. A 429 pauses warmups like [warmup].
+     */
+    fun searchWarm(query: String, count: Int = 2) {
+        val q = query.trim()
+        if (q.length < 2 || !BuildConfig.JUKE_BACKEND_V1 || !admitWarmup("s:${q.lowercase()}")) return
+        warmScope.launch {
+            try {
+                call<JsonObject>(ApiClient.httpClient, HttpMethod.Post, "/v1/search", buildJsonObject {
+                    put("query", q); put("warm", count)
+                })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: JukesException) {
+                if (e.http == 429) warmPausedUntil = System.currentTimeMillis() + (e.retryAfterSec ?: 30) * 1000L
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /** The query names this title (plus maybe the artist): worth a full download, not just a resolve. */

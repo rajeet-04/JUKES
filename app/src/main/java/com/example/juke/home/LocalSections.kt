@@ -8,9 +8,9 @@ import java.time.Instant
 object LocalSections {
     private val FORGOTTEN_AFTER: Duration = Duration.ofDays(30)
 
-    /** Top 9 by play count, one per artist. */
-    fun speedDial(tracks: List<Track>): List<Track> =
-        tracks.sortedByDescending { it.playCount }.distinctBy { it.artist }.take(9)
+    /** Top 9 by play count, one per artist, skipping songs the user removed (the next best fills in). */
+    fun speedDial(tracks: List<Track>, hidden: Set<String> = emptySet()): List<Track> =
+        tracks.filter { it.uuid !in hidden }.sortedByDescending { it.playCount }.distinctBy { it.artist }.take(9)
 
     /** Favourites not played for 30 days (never played first, then oldest), at most 12. */
     fun forgottenFavourites(tracks: List<Track>, now: Instant): List<Track> {

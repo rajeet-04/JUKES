@@ -31,6 +31,7 @@ import com.example.juke.models.fetchLyricsWithRetry
 import com.example.juke.models.findOfflineTrack
 import com.example.juke.models.mergeCompletedStream
 import com.example.juke.models.withUpdatedLyrics
+import com.example.juke.network.JukesApi
 import com.example.juke.network.RecommenderApi
 import com.example.juke.network.SpotifyApi
 import com.example.juke.services.LibraryQueueOrder
@@ -850,6 +851,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             queueManager.startMix(current, ready.preview)
             _uiState.update { it.copy(queue = listOf(current), queueIndex = 0) }
             playId?.let(::playPendingSong)
+        }
+    }
+
+    private val _mixQueueing = MutableStateFlow(false)
+    /** True while picked mix songs are being fetched for the queue; the Mix tab greys its queue actions. */
+    val mixQueueing: StateFlow<Boolean> = _mixQueueing.asStateFlow()
+
+    /**
+     * Queues picked feed songs (the Mix tab's rows, or all of them) after the playing song ([next]) or at the
+     * queue end, in order. Several songs skip the ones already queued; one explicit song is always added.
+     */
+    fun queueFeedSongs(songs: List<com.example.juke.home.FeedSong>, next: Boolean) {
+        if (songs.isEmpty() || _mixQueueing.value) return
+        val current = _uiState.value.currentTrack ?: return
+        val app = getApplication<Application>()
+        fun say(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+        _mixQueueing.value = true
+        viewModelScope.launch {
+            try {
+                if (songs.size > 1) say("Adding ${songs.size} songs…")
+                val result = queueManager.resolveForQueue(songs.map { it.toRec() }, current, skipQueued = songs.size > 1)
+                if (result.tracks.isEmpty()) {
+                    say(if (result.alreadyQueued > 0 && result.failed == 0) "Those songs are already queued" else "Couldn't queue ${if (songs.size == 1) songs[0].title else "those songs"}")
+                    return@launch
+                }
+                val what = if (result.tracks.size == 1) result.tracks[0].title else "${result.tracks.size} songs"
+                val left = result.alreadyQueued + result.failed
+                val note = if (left > 0) " ($left skipped)" else ""
+                val onDone: (Boolean) -> Unit = { ok ->
+                    say(if (!ok) "Couldn't queue $what" else if (next) "$what will play next$note" else "$what added to queue end$note")
+                }
+                if (next) addNext(result.tracks, onDone) else addToQueue(result.tracks, onDone)
+            } finally {
+                _mixQueueing.value = false
+            }
         }
     }
 
@@ -2001,7 +2037,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.d("MusicViewModel", "Async fetching YT video ID for: ${track.title}")
             try {
                 val ytVideoId = withContext(Dispatchers.IO) {
-                    RecommenderApi.getBestVideoMatch("${track.title} ${track.artist}", track.durationSec, track.artist)
+                    JukesApi.matchVideoId(track.title, track.artist, track.durationSec)
                 }
 
                 if (ytVideoId.isNullOrBlank()) {

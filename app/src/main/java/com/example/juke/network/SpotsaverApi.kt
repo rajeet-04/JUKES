@@ -37,7 +37,7 @@ object SpotsaverApi {
         // Pick the video ourselves: title + every credited artist + length. Spotsaver's own lookup
         // takes the first search hit, which is how remixes and other songs sneaked in.
         val knownDuration = durationSec?.takeIf { it > 0 }
-        val ranked = RecommenderApi.rankVideoMatches("$title $artist", knownDuration, artist)
+        val ranked = listOfNotNull(JukesApi.matchVideoId(title, artist, knownDuration))
         val videoId = ranked.firstOrNull() ?: if (knownDuration == null) {
             val lookup = Json.parseToJsonElement(post("get-id", buildJsonObject {
                 put("title", title); put("artist", artist)

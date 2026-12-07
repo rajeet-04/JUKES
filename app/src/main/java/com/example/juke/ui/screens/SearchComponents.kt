@@ -631,7 +631,11 @@ private fun SearchSectionHeader(title: String, showAll: Boolean, onSeeAll: () ->
         .padding(start = 20.dp, end = 8.dp)
         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        if (showAll) TextButton(onClick = onSeeAll) { Text("See all") }
+        // Neutral, so the gold stays with the selected filter and the play buttons.
+        if (showAll) TextButton(
+            onClick = onSeeAll,
+            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) { Text("See all") }
     }
 }
 

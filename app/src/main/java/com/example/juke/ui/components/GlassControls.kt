@@ -197,24 +197,32 @@ fun GlassFilterChip(
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val primary = MaterialTheme.colorScheme.primary
+    // Selected = solid accent with dark text (same as the Play buttons); the rest stay glass.
     Row(
         modifier = modifier
-            .heightIn(min = 40.dp)
-            .glassPane(
-                GlassShapes.Pill,
-                if (selected) GlassLevel.Thick else GlassLevel.Thin,
-                if (selected) LocalGlassAccent.current else null
+            .heightIn(min = 44.dp).widthIn(min = 64.dp)
+            .then(
+                if (selected) Modifier.clip(GlassShapes.Pill).background(primary)
+                else Modifier.glassPane(GlassShapes.Pill, GlassLevel.Thin, null)
             )
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides onSurface.copy(alpha = if (!enabled) 0.38f else if (selected) 1f else 0.8f)
+            LocalContentColor provides when {
+                !enabled -> onSurface.copy(alpha = 0.38f)
+                selected -> MaterialTheme.colorScheme.onPrimary
+                else -> onSurface.copy(alpha = 0.8f)
+            }
         ) {
             leadingIcon?.invoke()
-            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge, label)
+            androidx.compose.material3.ProvideTextStyle(
+                MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null),
+                label
+            )
             trailingIcon?.invoke()
         }
     }

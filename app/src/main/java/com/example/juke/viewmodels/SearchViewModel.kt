@@ -418,6 +418,9 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     _uiState.value = _uiState.value.copy(localTracks = localResults)
 
+                    // The server searches YouTube Music while Spotify answers, and starts the top downloads.
+                    JukesApi.searchWarm(textQuery)
+
                     // Then fetch Spotify results
                     // Decoding the response is sizeable too; keep it off the main thread.
                     val response = withContext(Dispatchers.IO) { SpotifyApi.search(textQuery) }

@@ -56,6 +56,18 @@ class AlexaBackendPickTest {
     }
 
     @Test
+    fun dashInsideBracketsIsNotTheSpotifySuffix() {
+        val film = "From \"Malang - Unleash The Madness\""
+        assertTrue(AlexaBackendApi.isSameSong(
+            hit("m", "Malang (Title Track) [$film]", "Ved Sharma"),
+            "Malang (Title Track) [$film]", "Ved Sharma, Kunaal Vermaa"))
+        assertTrue(AlexaBackendApi.isSameSong(
+            hit("h", "Humraah ($film)", "Sachet Tandon and The Fusion Project"),
+            "Humraah ($film)", "Sachet Tandon, Kunaal Vermaa, The Fusion Project"))
+        assertTrue(AlexaBackendApi.isSameSong(hit("r", "Wishes", "Hasan Raheem"), "Wishes - Remastered 2011", "Hasan Raheem"))
+    }
+
+    @Test
     fun clearlyDifferentLengthIsRejectedButUnknownLengthIsAllowed() {
         val long = hit("a", "Wishes", "Hasan Raheem", 400_000)
         val unknown = hit("b", "Wishes", "Hasan Raheem", 0)

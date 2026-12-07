@@ -642,7 +642,7 @@ class QueueManager private constructor(private val context: Context) {
     suspend fun previewMix(current: Track, limit: Int = 25): MixPreview? {
         val seedId = RecommenderApi.audioSeedFor(current.title, current.artist, current.durationSec)
             ?: current.ytVideoId
-            ?: RecommenderApi.getBestVideoMatch("${current.title} ${current.artist}", current.durationSec, current.artist)
+            ?: JukesApi.matchVideoId(current.title, current.artist, current.durationSec)
             ?: return null
         val blacklist = BlacklistManager.getBlacklistedArtists(context)
         val blocked = queuedKeys(current).also { it.addAll(pendingKeys()) }
@@ -985,6 +985,37 @@ class QueueManager private constructor(private val context: Context) {
         return deliver(rec, track)
     }
 
+    /** What [resolveForQueue] made of a list of songs. */
+    data class QueueResolve(val tracks: List<Track>, val alreadyQueued: Int, val failed: Int)
+
+    /**
+     * Fetches the listener's picked songs (a mix preview, one swiped row) as queue tracks, in order, three at a
+     * time, so the player can put them next or at the end. [skipQueued] drops songs already in the queue.
+     * A song that can't be fetched is left out and counted in [QueueResolve.failed].
+     */
+    suspend fun resolveForQueue(recs: List<RecommenderApi.YouTubeRecommendation>, current: Track, skipQueued: Boolean): QueueResolve {
+        val queued = if (skipQueued) queuedKeys(current) else null
+        val todo = recs.filterNot { queued?.contains(RecommenderApi.songKey(it.title, it.artist), recLength(it)) == true }
+        val gate = Semaphore(3)
+        val resolved = coroutineScope {
+            todo.map { rec ->
+                async(Dispatchers.IO) {
+                    gate.withPermit {
+                        try {
+                            copies[rec.id] ?: resolveRecommendation(rec, current, allowQueued = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(tag, "Queue fetch failed for ${rec.title}: ${e.message}")
+                            null
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        return QueueResolve(resolved.filterNotNull(), recs.size - todo.size, resolved.count { it == null })
+    }
+
     /**
      * Spotify tracks for the waiting songs [ids], in order, for saving the queue as a playlist.
      * Songs without a confident Spotify match are left out.
@@ -1035,7 +1066,7 @@ class QueueManager private constructor(private val context: Context) {
                 playedTracksHistory.toList().asReversed().take(10)).distinctBy { it.uuid }
         for (track in candidates) {
             val stored = track.ytVideoId
-                ?: RecommenderApi.getBestVideoMatch("${track.title} ${track.artist}", track.durationSec, track.artist)
+                ?: JukesApi.matchVideoId(track.title, track.artist, track.durationSec)
             // Seed with the album-track upload like YouTube Music does; the stored id is often the video.
             val id = RecommenderApi.audioSeedFor(track.title, track.artist, track.durationSec) ?: stored ?: continue
             if (!usedSeeds.add(id)) continue

@@ -1059,7 +1059,7 @@ object SpotifyApi {
 
             // Resolve video ID for YT-based sources (use stored or fetch on-the-fly)
             val resolvedVideoId = ytVideoId
-                ?: RecommenderApi.getBestVideoMatch("$title $artist", duration, artist)
+                ?: JukesApi.matchVideoId(title, artist, duration)
 
             // Tier 1b: the JUKES server (same trust rules, YouTube Music timed lyrics, official
             // subtitles aligned by audio). Its answer is final; the device's own YouTube tiers below

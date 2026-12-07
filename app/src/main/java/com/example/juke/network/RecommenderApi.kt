@@ -25,7 +25,6 @@ import kotlin.math.max
 object RecommenderApi {
 
     private const val TAG = "RecommenderApi"
-    private const val SEARCH_URL = "https://mp3juice3.ninja/api/yt-data"
     private const val YT_MUSIC_API_URL =
         "https://music.youtube.com/youtubei/v1/next?prettyPrint=true"
 
@@ -61,19 +60,6 @@ object RecommenderApi {
         "leak", "leaked", "unreleased", "demo", "rough mix", "work in progress", "wip"
     )
 
-
-    @Serializable
-    private data class SearchRequest(val query: String)
-
-    @Serializable
-    private data class SearchItem(
-        val id: String,
-        val title: String,
-        val duration: String? = null // "m:ss", used to reject wrong-length versions
-    )
-
-    @Serializable
-    private data class SearchResponse(val items: List<SearchItem> = emptyList())
 
     /**
      * YouTube Music recommendation result.
@@ -331,151 +317,6 @@ object RecommenderApi {
         }
     }
 
-    /**
-     * Best YouTube video for a song. Pass [artists] (every credited artist, as Spotify lists them)
-     * and [expectedDurationSec] so a different song or a different cut is not picked on title alone.
-     */
-    suspend fun getBestVideoMatch(
-        songName: String,
-        expectedDurationSec: Int? = null,
-        artists: String? = null
-    ): String? = rankVideoMatches(songName, expectedDurationSec, artists).firstOrNull()
-
-    /** All plausible videos, best first. Videos whose length is clearly off are dropped. */
-    suspend fun rankVideoMatches(
-        songName: String,
-        durationSec: Int? = null,
-        artists: String? = null
-    ): List<String> {
-        val expectedDurationSec = durationSec?.takeIf { it > 0 } // 0 means "unknown"
-
-        Log.d(TAG, "getBestVideoMatch called with songName: \"$songName\"")
-
-        return try {
-            val response = ApiClient.httpClient.post(SEARCH_URL) {
-                contentType(ContentType.Application.Json)
-                setBody(SearchRequest(query = songName))
-            }
-
-            val searchResponse: SearchResponse = response.body()
-            val items = searchResponse.items
-
-            Log.d(TAG, "API Response received with ${items.size} items")
-
-            if (items.isEmpty()) {
-                Log.d(TAG, "No results found for: $songName")
-                return emptyList()
-            }
-
-            // Score all items — title similarity is the primary gate.
-            // Official keywords are only rewarded when the item already looks like a match.
-            val scored = mutableListOf<Pair<SearchItem, Double>>()
-            val artistKeys = artists?.let { parseArtists(it) }.orEmpty()
-                .map { it.lowercase().filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() }
-
-            val queryLower = songName.lowercase()
-            val queryWords = queryLower.split("\\s+".toRegex()).filter { it.length > 1 }
-
-            items.forEachIndexed { index, item ->
-                val titleLower = item.title.lowercase()
-
-                // Step 1: Skip spam/variant content regardless of anything else
-                if (isSpamOrVariant(item.title) != null || isUnrequestedRendition(item.title, songName)) {
-                    Log.d(TAG, "Skipping spam item: ${item.title}")
-                    return@forEachIndexed
-                }
-
-                var score = 0.0
-
-                // Duration: the strongest evidence it is the same recording. A clearly different
-                // length (extended mix, music video with intro, wrong song) is dropped.
-                val itemSec = parseDurationToSeconds(item.duration)
-                if (expectedDurationSec != null && itemSec != null) {
-                    val diff = abs(itemSec - expectedDurationSec)
-                    if (diff > 15) {
-                        Log.d(TAG, "Skipping '${item.title}': ${itemSec}s vs expected ${expectedDurationSec}s")
-                        return@forEachIndexed
-                    }
-                    score += when {
-                        diff <= 3 -> 30.0
-                        diff <= 6 -> 20.0
-                        diff <= 10 -> 8.0
-                        else -> 0.0
-                    }
-                }
-
-                // Artists: every credited name found in the video title earns its share.
-                if (artistKeys.isNotEmpty()) {
-                    val flatTitle = titleLower.filter(Char::isLetterOrDigit)
-                    score += 25.0 * artistKeys.count { flatTitle.contains(it) } / artistKeys.size
-                }
-
-                // Step 2: Title similarity — must be computed first
-                val rawTitleSim = similarity(queryLower, titleLower)
-                val cleanTitleSim = similarity(cleanTitle(queryLower), cleanTitle(titleLower))
-                val titleSimilarity = maxOf(rawTitleSim, cleanTitleSim)
-                score += titleSimilarity * 50.0 // Dominant factor to ensure the right song wins
-
-                // Step 3: Word-match bonus (query words present in title)
-                var wordMatches = 0
-                queryWords.forEach { word ->
-                    if (titleLower.contains(word)) {
-                        wordMatches++
-                    }
-                }
-                val matchRatio = if (queryWords.isNotEmpty()) wordMatches.toDouble() / queryWords.size else 0.0
-                score += matchRatio * 30.0 // Heavily reward containing the exact requested words
-
-                // Step 4: Title-length similarity bonus
-                val titleWords = titleLower.split("\\s+".toRegex()).size
-                val lengthDiff = abs(queryWords.size - titleWords)
-                score += maxOf(0.0, 5.0 - lengthDiff)
-
-                // Step 5: Official-keyword bonus — ONLY if the title already resembles the query.
-                // Scale the bonus by matchRatio so an unrelated song by the same artist 
-                // doesn't win just by having "Official" in its title.
-                if (titleSimilarity >= 0.3 || matchRatio >= 0.5) {
-                    val officialBonus = getOfficialScore(item.title)
-                    if (officialBonus > 0.0) {
-                        val scaledBonus = officialBonus * 5.0 * matchRatio
-                        score += scaledBonus
-                        Log.d(TAG, "Official bonus ($scaledBonus) applied to '${item.title}'")
-                    }
-                }
-
-                // Step 6: No-bad-indicator bonus (clean original, no remixes/covers etc.)
-                val badIndicators = listOf(
-                    "lyrics", "remix", "cover", "live", "acoustic",
-                    "slowed", "reverb", "8d", "reaction", "tutorial"
-                )
-                val hasBadIndicator = badIndicators.any { titleLower.contains(it) }
-                if (!hasBadIndicator) {
-                    score += 5.0
-                }
-
-                // Step 7: Position bonus (earlier API results are slightly preferred)
-                val positionBonus = maxOf(0.0, 5.0 - index * 0.5)
-                score += positionBonus
-
-                Log.d(
-                    TAG,
-                    "Item [$index] '${item.title}' - Score: ${score.toInt()}, TitleSim: ${(titleSimilarity * 100).toInt()}%"
-                )
-
-                scored += item to score
-            }
-
-            val ranked = scored.filter { it.second > 15.0 }.sortedByDescending { it.second }
-            Log.d(TAG, "Ranked ${ranked.size} matches; best: ${ranked.firstOrNull()?.first?.title}")
-            ranked.map { it.first.id }
-
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e // canceled (e.g. a new song started), not a failure
-        } catch (e: Exception) {
-            Log.e(TAG, "Search Network error: ${e.message}", e)
-            emptyList()
-        }
-    }
 
     /** Renditions that are a different recording of the song; fine only when the request names them. */
     private val RENDITION_WORDS = listOf(

@@ -111,61 +111,64 @@ fun QueueBottomSheetContent(
             .fillMaxSize()
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp))
     ) {
-        // Header with close button and title
-        Row(
+        var showTools by remember { mutableStateOf(false) }
+
+        if (showSave) {
+            SaveQueueDialog(
+                initialName = remember { suggestedPlaylistName() },
+                readyCount = queue.distinctBy { it.uuid }.size,
+                waitingCount = pending.size,
+                onDismiss = { showSave = false },
+                onSave = { name, includeWaiting ->
+                    showSave = false
+                    onSaveAsPlaylist(name, includeWaiting)
+                }
+            )
+        }
+        val toolsMenu: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { haptic.click(); showTools = true }) {
+                Icon(JukeIcons.More, "Queue tools")
+            }
+            androidx.compose.material3.DropdownMenu(expanded = showTools, onDismissRequest = { showTools = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Shuffle upcoming") },
+                    onClick = { showTools = false; onShuffleUpcoming() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Sort upcoming A–Z") },
+                    onClick = { showTools = false; onSortUpcoming() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Clear played") },
+                    onClick = { showTools = false; onClearPlayed() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Save queue as playlist") },
+                    onClick = { showTools = false; showSave = true }
+                )
+            }
+        }
+        }
+
+        // Header with close button and title; embedded, the player's top bar already has them.
+        if (!embedded) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!embedded) IconButton(onClick = onClose) {
+            IconButton(onClick = onClose) {
                 Icon(JukeIcons.Back, "Close")
             }
-            // In the player's stage the top bar already says "Up next".
-            if (embedded) Spacer(Modifier.weight(1f)) else Text(
+            Text(
                 "Up Next",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center
             )
-            var showTools by remember { mutableStateOf(false) }
-
-            if (showSave) {
-                SaveQueueDialog(
-                    initialName = remember { suggestedPlaylistName() },
-                    readyCount = queue.distinctBy { it.uuid }.size,
-                    waitingCount = pending.size,
-                    onDismiss = { showSave = false },
-                    onSave = { name, includeWaiting ->
-                        showSave = false
-                        onSaveAsPlaylist(name, includeWaiting)
-                    }
-                )
-            }
-            Box {
-                IconButton(onClick = { haptic.click(); showTools = true }) {
-                    Icon(JukeIcons.More, "Queue tools")
-                }
-                androidx.compose.material3.DropdownMenu(expanded = showTools, onDismissRequest = { showTools = false }) {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Shuffle upcoming") },
-                        onClick = { showTools = false; onShuffleUpcoming() }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Sort upcoming A–Z") },
-                        onClick = { showTools = false; onSortUpcoming() }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Clear played") },
-                        onClick = { showTools = false; onClearPlayed() }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Save queue as playlist") },
-                        onClick = { showTools = false; showSave = true }
-                    )
-                }
-            }
+            toolsMenu()
         }
         if (statusText != null) {
             Text(
@@ -320,6 +323,7 @@ fun QueueBottomSheetContent(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                        if (embedded) toolsMenu()
                     }
                 }
 

@@ -60,7 +60,7 @@ object LibrarySync {
     @Serializable private data class Remote(val rev: Int = 0, val doc: Doc? = null)
 
     /** Settings that mean the same on every device. Playback position, caches, update and device ids stay put. */
-    private val PREF_FILES = listOf("music_settings_prefs", "audio_effects_prefs", "ui_prefs", "power_prefs", "artist_blacklist_prefs", "search_history")
+    private val PREF_FILES = listOf("music_settings_prefs", "audio_effects_prefs", "ui_prefs", "power_prefs", "artist_blacklist_prefs", "search_history", "followed_artists", "speed_dial_hidden")
     private val LOCAL_ONLY = Regex("(?i)path|uri|folder|dir|cache|last_|token|cookie|session|install|id$")
 
     private const val TAG = "LibrarySync"
@@ -294,5 +294,6 @@ object LibrarySync {
                 }
             }
         }
+        if (changed.keys.any { it.startsWith("followed_artists/") }) com.example.juke.utils.FollowedArtists.reload(c)
     }
 }
