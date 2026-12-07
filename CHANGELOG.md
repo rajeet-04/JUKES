@@ -2,6 +2,30 @@
 
 ## Changelog
 
+## [3.3.1-stable] - 2026-12-07
+
+Android. Changes since 3.3.0-stable, from 2026-12-05. The backend changes ship on the server and need no update.
+
+### Added
+
+- **Follow artists.** The artist screen is redesigned: a full-bleed photo hero under a transparent top bar, a Follow button, and a name that travels up into the header as you scroll. Home recommends new releases from the artists you follow, and followed artists are backed up with your library.
+- **Mix tab actions.** In the player's Mix tab, long-press a song for its menu, swipe right to play it next, or add the whole mix to the queue, next or at the end.
+- **Speed dial removal.** Remove a tile from its long-press menu. The next most played song fills the spot, and removals are backed up with your account.
+- **Faster search.** The server searches YouTube Music and warms the top hits while Spotify's results are still loading.
+
+### Changed
+
+- **Album and playlist screens.** A full-bleed cover hero, a title that collapses into the header, a compact save-offline control, and track numbers instead of repeated covers on albums.
+- **Filter chips.** The selected chip is a solid accent pill with dark bold text. Search chips are 44 dp tall, and "See all" links are neutral so gold marks only the selected filter.
+- **Up next.** The queue tools menu sits beside "Save as playlist", and the empty strip above it is gone.
+- **Song matching.** Songs are matched through the server instead of a third-party YouTube search, and playback goes by title, not by a stored video id. The Spotsaver fallback uses the same server match.
+- **Smaller APK.** The Spun font keeps only the weight the app uses, 50 KB less.
+
+### Fixed
+
+- **Wrong length version.** Malang (Dhoom 3) could play the 5:41 music video instead of the 4:37 song. A longer upload now has to be within 30 s of the song's length, a fan upload that only names the artist in its title within 8 s, and the server retries its search with every artist named when the first list misses the right song. The app checks the length again before it plays a longer pick.
+- **Titles with a dash in brackets.** The same-song check no longer rejects them.
+
 ## [3.3.0-stable] - 2026-12-05
 
 Android. Changes since 3.2.4-stable, from 2026-11-26.
