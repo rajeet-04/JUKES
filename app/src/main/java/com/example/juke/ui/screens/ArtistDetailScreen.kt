@@ -1,5 +1,11 @@
 package com.example.juke.ui.screens
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -162,7 +168,26 @@ fun ArtistDetailScreen(
             val following = artist.id != null && artist.id in followedIds
             var showAllTracks by remember(artist.id) { mutableStateOf(false) }
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 } }
+            // The big name travels up with the page, shrinks and settles in the header: one text, not two.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
+            val pinX = with(density) { 76.dp.toPx() }
+            val pinCenterY = statusTop + with(density) { 36.dp.toPx() }
+            val finalScale = 0.46f
+            var nameX by remember(artist.id) { mutableStateOf(0f) }
+            var nameY by remember(artist.id) { mutableStateOf(0f) }
+            var nameW by remember(artist.id) { mutableStateOf(0) }
+            var nameH by remember(artist.id) { mutableStateOf(0) }
+            val nameReady = nameY > 0f && nameW > 0
+            // 0 = name sits in the photo, 1 = name is the header title.
+            fun collapse(): Float {
+                if (!(nameY > 0f && nameW > 0)) return 0f
+                val scrolledPx = if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat()
+                val pinTop = pinCenterY - nameH * finalScale / 2f
+                val span = (nameY - pinTop).coerceAtLeast(1f)
+                return (scrolledPx / span).coerceIn(0f, 1f)
+            }
+            val scrolled by remember { derivedStateOf { collapse() > 0.88f } }
             Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -216,7 +241,15 @@ fun ArtistDetailScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .onGloballyPositioned {
+                                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                                            val pos = it.positionInRoot()
+                                            nameX = pos.x; nameY = pos.y; nameW = it.size.width; nameH = it.size.height
+                                        }
+                                    }
+                                    .alpha(if (nameReady) 0f else 1f)
                             )
                             val meta = listOfNotNull(
                                 artist.followers?.let { "${formatNumber(it.total)} followers" },
@@ -322,7 +355,29 @@ fun ArtistDetailScreen(
                 // Discography: newest release, then albums and singles lanes
                 artistReleases(uiState.albums, gutter = 20.dp, onOpen = onNavigateToAlbum)
             }
-            Box(Modifier.align(Alignment.TopCenter)) { if (scrolled) bar(artist.name) else floatingBar() }
+            Box(Modifier.align(Alignment.TopCenter)) { if (scrolled) bar("") else floatingBar() }
+            if (nameReady) {
+                Text(
+                    text = artist.name,
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .width(with(density) { nameW.toDp() })
+                        .graphicsLayer {
+                            val t = collapse()
+                            val sc = 1f + (finalScale - 1f) * t
+                            val pinTop = pinCenterY - nameH * finalScale / 2f
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                            scaleX = sc; scaleY = sc
+                            translationX = nameX + (pinX - nameX) * t
+                            // follows the page up until it reaches the header, then settles there
+                            translationY = maxOf(nameY - listScroll(listState), pinTop).let { if (t >= 1f) pinTop else it }
+                        }
+                )
+            }
             }
         }
     }
@@ -344,6 +399,9 @@ private fun TrackItem(
     )
 }
 
+
+private fun listScroll(state: androidx.compose.foundation.lazy.LazyListState): Float =
+    if (state.firstVisibleItemIndex > 0) 1_000_000f else state.firstVisibleItemScrollOffset.toFloat()
 
 private fun formatNumber(num: Int): String {
     return when {
