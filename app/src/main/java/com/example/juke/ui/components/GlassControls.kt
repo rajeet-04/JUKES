@@ -201,7 +201,7 @@ fun GlassFilterChip(
     // Selected = solid accent with dark text (same as the Play buttons); the rest stay glass.
     Row(
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 44.dp).widthIn(min = 64.dp)
             .then(
                 if (selected) Modifier.clip(GlassShapes.Pill).background(primary)
                 else Modifier.glassPane(GlassShapes.Pill, GlassLevel.Thin, null)
@@ -209,7 +209,7 @@ fun GlassFilterChip(
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
         CompositionLocalProvider(
             LocalContentColor provides when {
