@@ -29,3 +29,13 @@ diff.txt
 
 # Firebase config for push (per developer, from the Firebase console)
 /app/google-services.json
+
+
+.agents/
+_bmad/
+.commandcode/
+.continue/
+.claude/
+.aider-desk
+skills-lock.json
+node_modules/
