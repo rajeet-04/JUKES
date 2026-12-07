@@ -1,5 +1,8 @@
 package com.example.juke.ui.screens
 
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -155,14 +158,34 @@ fun ArtistDetailScreen(
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
                             .fillMaxWidth()
-                            .aspectRatio(1.2f)
+                            .aspectRatio(1.3f)
                             .clip(RoundedCornerShape(28.dp))
                     ) {
+                        // Wrap: a blurred, enlarged copy fills the card; the sharp picture sits on it
+                        // with its left and right edges faded into the blur.
+                        AsyncImage(
+                            model = heroUrl ?: "",
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize().blur(36.dp),
+                            contentScale = ContentScale.Crop
+                        )
                         AsyncImage(
                             model = heroUrl ?: "",
                             contentDescription = artist.name,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            0f to Color.Transparent, 0.22f to Color.Black,
+                                            0.78f to Color.Black, 1f to Color.Transparent
+                                        ),
+                                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                                    )
+                                },
+                            contentScale = ContentScale.Fit,
                             onSuccess = { result ->
                                 if (heroUrl == artistPhoto) photoIsBlank = isNearBlack(result.result.drawable)
                             }
@@ -177,11 +200,13 @@ fun ArtistDetailScreen(
                                     )
                                 )
                         )
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = 20.dp, end = 20.dp, bottom = 18.dp)
+                                .padding(start = 20.dp, end = 16.dp, bottom = 18.dp),
+                            verticalAlignment = Alignment.Bottom
                         ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
                                 text = artist.name,
                                 style = MaterialTheme.typography.displaySmall,
@@ -203,18 +228,7 @@ fun ArtistDetailScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                    }
-                }
-
-                // Follow: followed artists feed Home's "new releases".
-                item {
-                    Row(
-                        modifier = Modifier
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                            .fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                            }
                         val onFollow = {
                             artist.id?.let { id ->
                                 val now = FollowedArtists.toggle(context, id)
@@ -238,6 +252,7 @@ fun ArtistDetailScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text("Follow")
                             }
+                        }
                         }
                     }
                 }
