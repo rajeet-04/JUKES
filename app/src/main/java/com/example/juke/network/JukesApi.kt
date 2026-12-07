@@ -393,7 +393,7 @@ object JukesApi {
                     "Backend match '${prepared.title}' by ${prepared.artist} is not '$title'"
                 }
                 val foundSec = ((prepared.durationMs ?: 0L) / 1000).toInt()
-                check(videoId != null || prepared.lengthRelaxed || isLengthOk(foundSec, durationSec)) {
+                check(videoId != null || isLengthOk(foundSec, durationSec, relaxed = prepared.lengthRelaxed)) {
                     "Backend match ${prepared.videoId} is ${foundSec}s, expected ${durationSec}s"
                 }
                 prepared.audioUrl?.takeIf { prepared.status == "ready" }?.let {
@@ -595,9 +595,14 @@ object JukesApi {
         delay(minOf(ms, left).milliseconds)
     }
 
-    /** Same tolerance as the server: within max(8 s, 7 %). 0 or unknown = can't tell, accept. */
-    internal fun isLengthOk(foundSec: Int, expectedSec: Int?): Boolean {
-        return expectedSec == null || expectedSec <= 0 || foundSec <= 0 || abs(foundSec - expectedSec) <= maxOf(8, expectedSec * 7 / 100)
+    /**
+     * Same tolerance as the server: within max(8 s, 7 %). 0 or unknown = can't tell, accept.
+     * [relaxed] (the server flagged a longer music video): an intro may add up to 30 s, no more.
+     */
+    internal fun isLengthOk(foundSec: Int, expectedSec: Int?, relaxed: Boolean = false): Boolean {
+        if (expectedSec == null || expectedSec <= 0 || foundSec <= 0) return true
+        val gap = abs(foundSec - expectedSec)
+        return gap <= maxOf(8, expectedSec * 7 / 100) || (relaxed && gap <= 30)
     }
 
     /**
@@ -607,8 +612,9 @@ object JukesApi {
      */
     fun warmup(title: String, artist: String, durationMs: Long?, source: String? = null, resolveOnly: Boolean = false) {
         val mainArtist = artist.split(", ").first()
+        // Same artist string as the tap's prepare, so the server's cached match is reused (it searches with the first artist itself).
         warm("t:${title.trim().lowercase()}|${mainArtist.trim().lowercase()}" + if (resolveOnly) ":r" else "",
-            track(title, mainArtist, durationMs), source, resolveOnly)
+            track(title, artist, durationMs), source, resolveOnly)
     }
 
     /**
