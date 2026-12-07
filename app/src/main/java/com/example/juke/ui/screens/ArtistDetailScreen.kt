@@ -137,10 +137,8 @@ fun ArtistDetailScreen(
             )
         } else {
             val artistPhoto = bestImageUrl(artist.images) ?: artist.images.firstOrNull()?.url
-            val coverFallback = uiState.topTracks.firstNotNullOfOrNull { t -> bestImageUrl(t.album.images) }
-            // Spotify sends a near-black picture for artists without one: use a top track's cover then.
-            var photoIsBlank by remember(artistPhoto) { mutableStateOf(false) }
-            val heroUrl = if (artistPhoto == null || photoIsBlank) coverFallback ?: artistPhoto else artistPhoto
+            // The artist's own picture, as Spotify shows it (even when it is plain black).
+            val heroUrl = artistPhoto
             val followedIds by remember { FollowedArtists.ids(context) }.collectAsStateWithLifecycle()
             val following = artist.id != null && artist.id in followedIds
             var showAllTracks by remember(artist.id) { mutableStateOf(false) }
@@ -156,10 +154,8 @@ fun ArtistDetailScreen(
                 item {
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 12.dp)
                             .fillMaxWidth()
-                            .aspectRatio(1.3f)
-                            .clip(RoundedCornerShape(28.dp))
+                            .aspectRatio(1.5f)
                     ) {
                         // Wrap: a blurred, enlarged copy fills the card; the sharp picture sits on it
                         // with its left and right edges faded into the blur.
@@ -177,18 +173,22 @@ fun ArtistDetailScreen(
                                 .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                                 .drawWithContent {
                                     drawContent()
+                                    // Artist photos are square: fade the band where the photo ends.
+                                    val left = ((size.width - size.height) / 2f).coerceAtLeast(0f)
+                                    val band = size.height * 0.18f
                                     drawRect(
                                         Brush.horizontalGradient(
-                                            0f to Color.Transparent, 0.22f to Color.Black,
-                                            0.78f to Color.Black, 1f to Color.Transparent
+                                            0f to Color.Transparent,
+                                            left / size.width to Color.Transparent,
+                                            (left + band) / size.width to Color.Black,
+                                            (size.width - left - band) / size.width to Color.Black,
+                                            (size.width - left) / size.width to Color.Transparent,
+                                            1f to Color.Transparent
                                         ),
                                         blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
                                     )
                                 },
-                            contentScale = ContentScale.Fit,
-                            onSuccess = { result ->
-                                if (heroUrl == artistPhoto) photoIsBlank = isNearBlack(result.result.drawable)
-                            }
+                            contentScale = ContentScale.Fit
                         )
                         Box(
                             Modifier
@@ -339,24 +339,6 @@ private fun TrackItem(
     )
 }
 
-
-/** True when the picture is close to black all over (Spotify's stand-in for a missing artist photo). */
-private fun isNearBlack(drawable: android.graphics.drawable.Drawable): Boolean {
-    // Coil hands out hardware bitmaps, which getPixel() rejects: copy to a software one first.
-    val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return false
-    val small = runCatching {
-        android.graphics.Bitmap.createScaledBitmap(
-            bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 8, 8, true
-        )
-    }.getOrNull() ?: return false
-    var sum = 0.0
-    for (x in 0 until 8) for (y in 0 until 8) {
-        val c = small.getPixel(x, y)
-        sum += (0.2126 * android.graphics.Color.red(c) + 0.7152 * android.graphics.Color.green(c) +
-            0.0722 * android.graphics.Color.blue(c)) / 255.0
-    }
-    return sum / 64 < 0.06
-}
 
 private fun formatNumber(num: Int): String {
     return when {
