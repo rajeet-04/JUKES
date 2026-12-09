@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +80,7 @@ import com.example.juke.ui.theme.JUKETheme
 import com.example.juke.ui.theme.LocalHazeState
 import com.example.juke.utils.rememberJukeHaptics
 import com.example.juke.viewmodels.AlbumDetailViewModel
+import com.example.juke.viewmodels.HomeViewModel
 import com.example.juke.viewmodels.MusicViewModel
 import com.example.juke.viewmodels.PlaylistDetailViewModel
 import com.example.juke.viewmodels.SearchViewModel
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity() {
         com.example.juke.push.Push.askPermissionOnce(this)
 
         enableEdgeToEdge()
+        ViewModelProvider(this)[HomeViewModel::class.java].preload()
         com.example.juke.ui.theme.GlassPrefs.solid =
             getSharedPreferences("ui_prefs", MODE_PRIVATE).getBoolean("solid_surfaces", false)
         com.example.juke.ambient.AmbientPrefs.enabled =
@@ -540,6 +543,8 @@ class MainActivity : ComponentActivity() {
                             composable(Screen.Home.route) {
                                 HomeScreen(
                                     musicViewModel = musicViewModel,
+                                    homeViewModel = activityViewModelProvider[HomeViewModel::class.java],
+                                    reportFullyDrawn = { ready -> ReportDrawnWhen { ready } },
                                     onSettingsClick = { navController.navigate("settings") },
                                     onSearchClick = { query ->
                                         if (query != null) activityViewModelProvider[SearchViewModel::class.java].apply {

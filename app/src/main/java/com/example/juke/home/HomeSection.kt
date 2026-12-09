@@ -4,8 +4,10 @@ import com.example.juke.models.Track
 import com.example.juke.network.RecommenderApi
 import com.example.juke.network.SongTitle
 import com.example.juke.models.SpotifyAlbum
+import kotlinx.serialization.Serializable
 
 /** One song in a home row, straight from YouTube radio; matched on Spotify only when played. */
+@Serializable
 data class FeedSong(
     val videoId: String,
     val title: String,
@@ -35,27 +37,28 @@ data class FeedSong(
 }
 
 /** A home feed section. Each shape renders differently; [id] is stable for LazyColumn keys. */
+@Serializable
 sealed interface HomeSection {
     val id: String
     val title: String
 
     /** 4-row paged grid of songs. */
-    data class QuickPicks(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?) : HomeSection
+    @Serializable data class QuickPicks(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?) : HomeSection
 
     /** 3×3 tiles of the listener's own most played songs. */
-    data class SpeedDial(override val id: String, override val title: String, val tracks: List<Track>) : HomeSection
+    @Serializable data class SpeedDial(override val id: String, override val title: String, val tracks: List<Track>) : HomeSection
 
     /** Horizontal cards of radio picks ("Because you played X", "Fresh finds"). */
-    data class SongRow(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?) : HomeSection
+    @Serializable data class SongRow(override val id: String, override val title: String, val songs: List<FeedSong>, val seed: Track?) : HomeSection
 
     /** Horizontal cards of library tracks ("Forgotten favourites", "Back in rotation"). */
-    data class LocalRow(override val id: String, override val title: String, val tracks: List<Track>) : HomeSection
+    @Serializable data class LocalRow(override val id: String, override val title: String, val tracks: List<Track>) : HomeSection
 
-    data class Releases(override val id: String, override val title: String, val albums: List<SpotifyAlbum>) : HomeSection
+    @Serializable data class Releases(override val id: String, override val title: String, val albums: List<SpotifyAlbum>) : HomeSection
 
     /** One big glass card standing in for a whole mix. */
-    data class HeroMix(override val id: String, override val title: String, val subtitle: String, val songs: List<FeedSong>, val seed: Track) : HomeSection
+    @Serializable data class HeroMix(override val id: String, override val title: String, val subtitle: String, val songs: List<FeedSong>, val seed: Track) : HomeSection
 
     /** Numbered list (Trending). */
-    data class Ranked(override val id: String, override val title: String, val songs: List<FeedSong>) : HomeSection
+    @Serializable data class Ranked(override val id: String, override val title: String, val songs: List<FeedSong>) : HomeSection
 }

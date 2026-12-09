@@ -8,9 +8,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.juke.database.MusicDatabase
 import com.example.juke.database.toTrack
+import com.example.juke.home.FeedDiskCache
 import com.example.juke.home.FeedPager
 import com.example.juke.home.HomeSection
 import com.example.juke.home.LocalSections
+import com.example.juke.home.SavedFeed
 import com.example.juke.home.YtmCharts
 import com.example.juke.models.SpotifyAlbum
 import com.example.juke.models.Track
@@ -18,6 +20,7 @@ import com.example.juke.network.JukesApi
 import com.example.juke.network.RecommenderApi
 import com.example.juke.network.SpotifyApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
@@ -46,6 +50,7 @@ data class HomeUiState(
     val endReached: Boolean = false,
     val loadMoreFailed: Boolean = false,
     val discoveryOffline: Boolean = false,
+    val initialDiscoveryComplete: Boolean = false,
     /** YouTube Music's "Moods & moments", shown as chips; picking one turns Home into that mood. */
     val moods: List<com.example.juke.home.YtmMoods.Mood> = emptyList(),
     val selectedMood: String? = null,
@@ -90,7 +95,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         else -> "After Dark!"
     }
 
-    fun loadHomeData() {
+    private var preloaded = false
+
+    /**
+     * Starts the first load from MainActivity.onCreate, before Home is composed, so the Room queries
+     * overlap the first frame. The first [loadHomeData] after it is then a no-op.
+     */
+    fun preload() {
+        if (preloaded || _uiState.value.greeting.isNotEmpty()) return
+        preloaded = true
+        loadHomeData(fromPreload = true)
+    }
+
+    fun loadHomeData() = loadHomeData(fromPreload = false)
+
+    private fun loadHomeData(fromPreload: Boolean) {
+        if (!fromPreload && preloaded) {
+            preloaded = false
+            return
+        }
         viewModelScope.launch {
             // Only block on the skeleton for the very first paint; local history loads in a blink.
             if (_uiState.value.greeting.isEmpty()) _uiState.update { it.copy(isLoading = true) }
@@ -156,10 +179,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun fetchData(force: Boolean) {
-        val recentlyPlayed = trackDao.getRecentlyPlayed(10).map { it.toTrack() }
-        val mostPlayed = trackDao.getMostPlayed(40).map { it.toTrack() }
+        // The three queries are independent; run them side by side instead of one after another.
+        val (recentlyPlayed, mostPlayed, favorites) = coroutineScope {
+            val r = async { trackDao.getRecentlyPlayed(10).map { it.toTrack() } }
+            val m = async { trackDao.getMostPlayed(40).map { it.toTrack() } }
+            val f = async { trackDao.getFavourites().map { it.toTrack() } }
+            Triple(r.await(), m.await(), f.await())
+        }
         dialPool = mostPlayed
-        val favorites = trackDao.getFavourites().map { it.toTrack() }
 
         local = Local(
             speedDial = LocalSections.speedDial(mostPlayed, com.example.juke.utils.SpeedDialHidden.all(getApplication())),
@@ -235,17 +262,35 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (mood == null) _uiState.update { it.copy(headPending = false, discoveryOffline = false, endReached = cached.pager.exhausted && cached.tail.isNotEmpty()) }
             publish()
             val fresh = cached.key == key && System.currentTimeMillis() - cached.at < DiscoveryCache.FRESH_MS
-            if (fresh) return@coroutineScope
+            if (fresh) {
+                _uiState.update { it.copy(initialDiscoveryComplete = true) }
+                return@coroutineScope
+            }
+        }
+
+        // Cold start: nothing in memory yet, so paint last session's feed from disk while the network answers.
+        var fromDisk = false
+        if (cached == null && !force && mood == null) {
+            val app = getApplication<Application>()
+            val saved = withContext(Dispatchers.IO) { FeedDiskCache.load(app, System.currentTimeMillis()) }
+            if (saved != null && page1.isEmpty() && trending.isEmpty()) {
+                page1 = saved.page1; releases = saved.releases; trending = saved.trending; tail = saved.tail
+                fromDisk = true
+                _uiState.update { it.copy(headPending = false, discoveryOffline = false) }
+                publish()
+            }
         }
 
         if (!isOnline()) {
-            _uiState.update { it.copy(headPending = false, discoveryOffline = cached == null) }
+            _uiState.update {
+                it.copy(headPending = false, discoveryOffline = cached == null && !fromDisk, initialDiscoveryComplete = true)
+            }
             return@coroutineScope
         }
 
         val fresh = newPager().also { it.reset(seeds, knownKeys) }
         if (mood == null) _uiState.update {
-            it.copy(discoveryOffline = false, headPending = cached == null || force, loadMoreFailed = false, endReached = false)
+            it.copy(discoveryOffline = false, headPending = (cached == null && !fromDisk) || force, loadMoreFailed = false, endReached = false)
         }
 
         val pageJob = async {
@@ -270,8 +315,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         awaitAll(pageJob, releasesJob, trendingJob)
 
         pager?.let { DiscoveryCache.snapshot = DiscoveryCache.Snapshot(key, System.currentTimeMillis(), it, page1, releases, trending, tail) }
-        if (page1.isEmpty() && trending.isEmpty() && releases.isEmpty()) {
-            _uiState.update { it.copy(discoveryOffline = true) }
+        if (pager != null) saveToDisk() // a feed that came from disk must not renew its own date
+        _uiState.update {
+            it.copy(
+                discoveryOffline = page1.isEmpty() && trending.isEmpty() && releases.isEmpty(),
+                initialDiscoveryComplete = true,
+            )
         }
     }
 
@@ -349,7 +398,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update { it.copy(loadingMore = false, endReached = page.sections.isEmpty() && p.exhausted) }
             publish()
+            saveToDisk()
         }
+    }
+
+    /** Keeps the network parts of the feed for the next cold start. Skipped when the network gave nothing. */
+    private fun saveToDisk() {
+        if (page1.isEmpty() && trending.isEmpty() && releases.isEmpty()) return
+        val feed = SavedFeed(savedAt = System.currentTimeMillis(), page1 = page1, releases = releases, trending = trending, tail = tail)
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { FeedDiskCache.save(app, feed) }
     }
 
     /**

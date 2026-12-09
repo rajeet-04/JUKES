@@ -17,7 +17,9 @@ class BaselineProfileGenerator {
     fun startupAndTabs() = rule.collect(packageName = "com.example.juke", includeInStartupProfile = true) {
         pressHome()
         startActivityAndWait()
-        device.wait(Until.hasObject(By.desc("Search")), 5_000)
+        check(device.wait(Until.hasObject(By.res("home_feed_ready")), 45_000)) {
+            "Home did not finish loading before the profile journey continued"
+        }
         device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
         listOf("Search", "Library", "Home").forEach { tab ->
             device.findObject(By.desc(tab))?.click()
