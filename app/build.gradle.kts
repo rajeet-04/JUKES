@@ -145,7 +145,15 @@ android {
 
 dependencies {
     implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.messaging) {
+        // FCM uses Firebase's data transport only to export delivery metrics to BigQuery, which is
+        // off unless turned on in the manifest. Without it FirebaseMessaging gets a null
+        // TransportFactory and skips that export (MessagingAnalytics.logToFirelog). The one class FCM
+        // still names, the TransportBackend qualifier, is stubbed in app/src/main/java.
+        exclude(group = "com.google.firebase", module = "firebase-datatransport")
+        exclude(group = "com.google.android.datatransport", module = "transport-runtime")
+        exclude(group = "com.google.android.datatransport", module = "transport-backend-cct")
+    }
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.core.ktx)

@@ -967,7 +967,7 @@ class PlaybackService : MediaLibraryService() {
         Account.load(applicationContext)
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
 
-        val renderersFactory = object : DefaultRenderersFactory(this) {
+        val renderersFactory = object : AudioOnlyRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -984,32 +984,6 @@ class PlaybackService : MediaLibraryService() {
                     JukeAudioChain(audioEffectController.edgeSilence, audioEffectController.boostProcessor, com.example.juke.ambient.LevelMeterProcessor())
                 )
                 .build()
-
-            // Audio only: no video, subtitle, metadata, image or 360-video renderers, so R8 drops them.
-            override fun buildVideoRenderers(
-                context: Context, extensionRendererMode: Int,
-                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
-                enableDecoderFallback: Boolean, eventHandler: android.os.Handler,
-                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
-                allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-            ) = Unit
-            override fun buildTextRenderers(
-                context: Context, output: androidx.media3.exoplayer.text.TextOutput,
-                outputLooper: android.os.Looper, extensionRendererMode: Int,
-                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-            ) = Unit
-            override fun buildMetadataRenderers(
-                context: Context, output: androidx.media3.exoplayer.metadata.MetadataOutput,
-                outputLooper: android.os.Looper, extensionRendererMode: Int,
-                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-            ) = Unit
-            override fun buildCameraMotionRenderers(
-                context: Context, extensionRendererMode: Int,
-                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-            ) = Unit
-            override fun buildImageRenderers(
-                context: Context, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-            ) = Unit
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
             .setEnableDecoderFallback(true)

@@ -128,6 +128,10 @@
             </intent-filter>
         </receiver>
 
+        <!-- From play-services-base (via FCM). Only shows "update Google Play services" error
+             dialogs for GoogleApi clients, which the app doesn't use; removing it lets R8 drop them. -->
+        <activity android:name="com.google.android.gms.common.api.GoogleApiActivity" tools:node="remove" />
+
     </application>
 
 </manifest>
