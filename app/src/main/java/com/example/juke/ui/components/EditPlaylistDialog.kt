@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil.compose.AsyncImage
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.utils.rememberJukeHaptics
     
 @Composable
@@ -88,7 +87,7 @@ fun EditPlaylistDialog(
                             color = MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AddPhotoAlternate,
+                                imageVector = ExtendedMaterialIcons.AddPhotoAlternate,
                                 contentDescription = "Add Cover",
                                 modifier = Modifier
                                     .padding(48.dp)

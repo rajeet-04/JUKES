@@ -23,7 +23,6 @@ room = "2.8.5"
 media3 = "1.11.1"
 coil = "2.7.0"
 navigation = "2.8.5"
-gson = "2.10.1"
 foundationLayout = "1.10.0"
 palette = "1.0.0"
 haze = "1.2.2"
@@ -44,7 +43,7 @@ androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", versi
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-palette = { group = "androidx.palette", name = "palette-ktx", version.ref = "palette" }
 androidx-compose-material = { module = "androidx.compose.material:material" }
-androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
+androidx-compose-material-icons-core = { module = "androidx.compose.material:material-icons-core" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
@@ -102,8 +101,6 @@ haze2 = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze2" }
 haze2-blur = { group = "dev.chrisbanes.haze", name = "haze-blur", version.ref = "haze2" }
 haze2-glass = { group = "dev.chrisbanes.haze", name = "haze-glass", version.ref = "haze2" }
 
-# Gson
-gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 androidx-compose-foundation-layout = { group = "androidx.compose.foundation", name = "foundation-layout", version.ref = "foundationLayout" }
 posthog-android = { module = "com.posthog:posthog-android", version.ref = "posthogAndroid" }
 

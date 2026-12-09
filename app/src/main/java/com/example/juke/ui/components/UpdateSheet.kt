@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.BuildConfig
 import com.example.juke.models.GithubRelease
 import com.example.juke.services.UpdateDownloadState
@@ -151,7 +151,7 @@ private fun Header(critical: Boolean, ready: Boolean, to: String) {
     val tint = if (critical) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(48.dp).glassPane(CircleShape, GlassLevel.Thick), contentAlignment = Alignment.Center) {
-            Icon(if (critical) Icons.Filled.Warning else Icons.Filled.SystemUpdate, null, tint = tint)
+            Icon(if (critical) Icons.Filled.Warning else ExtendedMaterialIcons.SystemUpdate, null, tint = tint)
         }
         Column {
             Text(

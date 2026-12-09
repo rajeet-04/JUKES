@@ -23,7 +23,7 @@ val androidOnly = listOf(
     "services/AudioEffectController.kt", "services/PlaylistBypassDataSource.kt",
     "services/ArtworkProvider.kt", "utils/HapticHelper.kt", "analytics/AnalyticsManager.kt", "analytics/DailyReports.kt",
     "ui/screens/YoutubeSignInScreen.kt",
-    "ui/icons/JukeIconPreview.kt", "database/MusicDatabase.kt", "push/Push.kt",
+    "ui/icons/JukeIconPreview.kt", "ui/icons/ExtendedMaterialIcons.kt", "database/MusicDatabase.kt", "push/Push.kt",
     "ambient/AmbientWaves.kt", "ambient/LevelMeterProcessor.kt",
 ).map { "com/example/juke/$it" }
 val stageAndroid = tasks.register<Sync>("stageAndroid") {
@@ -126,7 +126,6 @@ dependencies {
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.client.websockets)
-    implementation(libs.gson)
     implementation("org.json:json:20240303")
     // Now Playing / media keys on macOS go through the Objective-C runtime; other OSes never load it.
     if (os.isMacOsX) implementation("net.java.dev.jna:jna:5.17.0") else compileOnly("net.java.dev.jna:jna:5.17.0")

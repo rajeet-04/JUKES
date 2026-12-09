@@ -1,5 +1,6 @@
 package com.example.juke.ui.screens
 
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.ui.icons.JukeIcons
 
 import android.content.Intent
@@ -23,13 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -154,7 +148,7 @@ fun AudioSettingsScreen(
                                     Text("Play instantly without saving to device")
                                 },
                                 leadingContent = {
-                                    Icon(Icons.Rounded.CloudSync, contentDescription = null)
+                                    Icon(ExtendedMaterialIcons.CloudSync, contentDescription = null)
                                 },
                                 trailingContent = {
                                     Switch(
@@ -277,7 +271,7 @@ fun AudioSettingsScreen(
                                     Text("Night mode: lifts quiet passages and tames loud ones inside a song")
                                 },
                                 leadingContent = {
-                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                                    Icon(ExtendedMaterialIcons.VolumeUpFilled, contentDescription = null)
                                 },
                                 trailingContent = {
                                     Switch(
@@ -337,7 +331,7 @@ fun AudioSettingsScreen(
                                     )
                                 },
                                 leadingContent = {
-                                    Icon(Icons.Rounded.BatterySaver, contentDescription = null)
+                                    Icon(ExtendedMaterialIcons.BatterySaver, contentDescription = null)
                                 },
                                 trailingContent = {
                                     Switch(
@@ -397,7 +391,7 @@ fun AudioSettingsScreen(
                                     Text("Raise volume and bass separately")
                                 },
                                 leadingContent = {
-                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                                    Icon(ExtendedMaterialIcons.VolumeUpFilled, contentDescription = null)
                                 },
                                 trailingContent = {
                                     Switch(
@@ -474,7 +468,7 @@ fun AudioSettingsScreen(
                                 )
                             },
                             supportingContent = { Text("Start songs while they download. Downloads still save the full file") },
-                            leadingContent = { Icon(Icons.Rounded.CloudSync, contentDescription = null) },
+                            leadingContent = { Icon(ExtendedMaterialIcons.CloudSync, contentDescription = null) },
                             trailingContent = {
                                 Switch(
                                     checked = progressive,
@@ -514,7 +508,7 @@ fun AudioSettingsScreen(
                                         else "Connect your YouTube Music account to use it"
                                     )
                                 },
-                                leadingContent = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                                leadingContent = { Icon(ExtendedMaterialIcons.AutoAwesome, contentDescription = null) },
                                 trailingContent = {
                                     Switch(
                                         checked = personalised && connected,
@@ -630,7 +624,7 @@ fun AudioSettingsScreen(
                                     Text("Songs loaded ahead in Up Next. The rest of the radio waits and loads as you reach it or tap it")
                                 },
                                 leadingContent = {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                    Icon(ExtendedMaterialIcons.AutoAwesome, contentDescription = null)
                                 }
                             )
 
@@ -701,7 +695,7 @@ fun AudioSettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        Icons.Default.Public,
+                                        ExtendedMaterialIcons.Public,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(24.dp)
@@ -766,7 +760,7 @@ fun AudioSettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.Block,
+                                    ExtendedMaterialIcons.BlockFilled,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(24.dp)
@@ -882,7 +876,7 @@ fun AudioSettingsScreen(
                         CompactItem(
                             headlineContent = { Text("Report a bug", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) },
                             supportingContent = { Text("Tell us what went wrong; app info and logs help us fix it fast") },
-                            leadingContent = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
+                            leadingContent = { Icon(ExtendedMaterialIcons.BugReport, contentDescription = null) },
                             trailingContent = { Icon(JukeIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                         )
                     }
@@ -918,7 +912,7 @@ fun AudioSettingsScreen(
                             },
                             leadingContent = {
                                 Icon(
-                                    if (powerUnlocked) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                                    if (powerUnlocked) ExtendedMaterialIcons.AutoAwesome else Icons.Rounded.Lock,
                                     contentDescription = if (powerUnlocked) null else "Locked"
                                 )
                             },

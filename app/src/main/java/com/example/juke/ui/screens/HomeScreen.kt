@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,9 +48,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -65,6 +66,7 @@ import com.example.juke.ui.components.GlassIconButton
 import com.example.juke.ui.components.GlassPillButton
 import com.example.juke.ui.components.HomeSkeleton
 import com.example.juke.ui.components.ShapedSkeletonBlock
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.screens.home.HomeSectionView
 import com.example.juke.ui.theme.GlassLevel
@@ -86,9 +88,17 @@ fun HomeScreen(
     onSearchClick: (query: String?) -> Unit = {},
     onAlbumClick: (SpotifyAlbum) -> Unit = {},
     onOpenMix: (String, List<com.example.juke.home.FeedSong>) -> Unit = { _, _ -> },
-    bottomPadding: Dp = 0.dp
+    bottomPadding: Dp = 0.dp,
+    reportFullyDrawn: @Composable (Boolean) -> Unit = {}
 ) {
     val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    val misses by com.example.juke.home.FeedMisses.ids.collectAsStateWithLifecycle()
+    val shown = remember(uiState.sections, misses) {
+        com.example.juke.home.withoutMisses(uiState.sections, misses)
+    }
+    val ready = !uiState.isLoading && uiState.greeting.isNotEmpty() &&
+        (shown.isNotEmpty() || uiState.initialDiscoveryComplete)
+    reportFullyDrawn(ready)
     val haptic = rememberJukeHaptics()
 
     LaunchedEffect(Unit) {
@@ -114,7 +124,12 @@ fun HomeScreen(
     var showRequestFeature by remember { mutableStateOf(false) }
     if (showRequestFeature) com.example.juke.ui.components.RequestFeatureDialog(onDismiss = { showRequestFeature = false })
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { testTagsAsResourceId = true }
+            .testTag(if (ready) "home_feed_ready" else "home_feed_loading")
+    ) {
         HomeHeader(
             greeting = uiState.greeting,
             onRequestFeatureClick = {
@@ -140,6 +155,7 @@ fun HomeScreen(
         ) {
             HomeFeed(
                 state = uiState,
+                shown = shown,
                 musicViewModel = musicViewModel,
                 onSeeAllClick = onSeeAllClick,
                 onAlbumClick = onAlbumClick,
@@ -162,6 +178,7 @@ fun HomeScreen(
 @Composable
 private fun HomeFeed(
     state: HomeUiState,
+    shown: List<HomeSection>,
     musicViewModel: MusicViewModel,
     onSeeAllClick: () -> Unit,
     onAlbumClick: (SpotifyAlbum) -> Unit,
@@ -174,9 +191,6 @@ private fun HomeFeed(
     bottomPadding: Dp
 ) {
     val listState = rememberLazyListState()
-    // Songs with no Spotify match are found on tap or long-press; Home drops them from then on.
-    val misses by com.example.juke.home.FeedMisses.ids.collectAsStateWithLifecycle()
-    val shown = remember(state.sections, misses) { com.example.juke.home.withoutMisses(state.sections, misses) }
     val inMood = state.selectedMood != null
     val emptyLibrary = !inMood && state.recentlyPlayed.isEmpty() && state.mostPlayed.isEmpty() && state.favorites.isEmpty()
     // A new mood starts at the top.
@@ -342,7 +356,7 @@ private fun HomeHeader(
             contentDescription = if (inJam.active) "Jam ${inJam.code}" else "Jam"
         ) {
             Icon(
-                Icons.Filled.Group,
+                ExtendedMaterialIcons.Group,
                 contentDescription = null,
                 tint = if (inJam.active) MaterialTheme.colorScheme.primary else LocalContentColor.current
             )

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright 2024 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       https://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+  Adapted to VectorDrawable from AndroidX Material Icons 1.7.6.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M15.5 14 h-0.79 l-0.28 -0.27 C15.41 12.59 16 11.11 16 9.5 C16 5.91 13.09 3 9.5 3 C6.08 3 3.28 5.64 3.03 9 h2.02 C5.3 6.75 7.18 5 9.5 5 C11.99 5 14 7.01 14 9.5 S11.99 14 9.5 14 c-0.17 0 -0.33 -0.03 -0.5 -0.05 v2.02 C9.17 15.99 9.33 16 9.5 16 c1.61 0 3.09 -0.59 4.23 -1.57 L14 14.71 v0.79 l5 4.99 L20.49 19 L15.5 14 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M6.47 10.82 l-2.47 2.47 l-2.47 -2.47 l-0.71 0.71 l2.47 2.47 l-2.47 2.47 l0.71 0.71 l2.47 -2.47 l2.47 2.47 l0.71 -0.71 l-2.47 -2.47 l2.47 -2.47 Z" />
+</vector>

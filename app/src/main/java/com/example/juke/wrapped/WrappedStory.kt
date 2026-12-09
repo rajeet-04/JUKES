@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 
 /** Full screen, over the whole app (player included), with its own back handling. */
 @Composable
@@ -256,7 +255,7 @@ private fun Header(year: Int, onClose: () -> Unit, muted: Boolean? = null, onMut
         Spacer(Modifier.weight(1f))
         if (muted != null) IconButton(onClick = onMute, modifier = Modifier.size(44.dp)) {
             Icon(
-                if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                if (muted) ExtendedMaterialIcons.VolumeOffRounded else ExtendedMaterialIcons.VolumeUpRounded,
                 contentDescription = if (muted) "Turn Spun music on" else "Turn Spun music off", tint = W.Paper,
             )
         }

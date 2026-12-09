@@ -1,5 +1,6 @@
 package com.example.juke.ui.components
 
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.ui.icons.JukeIcons
 
 import androidx.compose.foundation.clickable
@@ -16,8 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -109,7 +108,7 @@ fun LibraryTrackActionsSheet(
             onArtist?.let { LibraryActionRow("Go to artist", "Open $subtitle", JukeIcons.MusicNote, enabled, it) }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
             if (playlistName != null) {
-                LibraryActionRow("Remove from this playlist", "From $playlistName; keep downloads and library songs", Icons.Default.RemoveCircleOutline, enabled, onRemoveFromPlaylist)
+                LibraryActionRow("Remove from this playlist", "From $playlistName; keep downloads and library songs", ExtendedMaterialIcons.RemoveCircleOutline, enabled, onRemoveFromPlaylist)
             }
             LibraryActionRow("Delete from library", "Remove downloads and all playlist entries", JukeIcons.Delete, enabled, onDelete, destructive = true)
         }
