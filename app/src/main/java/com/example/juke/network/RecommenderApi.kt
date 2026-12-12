@@ -134,9 +134,9 @@ object RecommenderApi {
         // Replace " and " with a comma for uniform parsing
         val normalized = artistString.replace(" and ", ", ")
 
-        // Split by comma and trim whitespace
+        // Split by comma or "&" (YouTube Music joins artists with "&", Spotify with ", ")
         return normalized
-            .split(",")
+            .split(",", "&")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
     }
@@ -565,6 +565,76 @@ object RecommenderApi {
         }
     }
 
+    /** A Spotify result accepted as the same song as a YouTube item, with its scores. */
+    data class SpotifyMatch(
+        val track: SpotifyTrack,
+        val titleSimilarity: Double,
+        val durationSimilarity: Double,
+        val confidence: Double,
+    )
+
+    /**
+     * Which of Spotify's top 5 [tracks] is the same song as [rec], or null if none is.
+     *
+     * The title has to match: the same core title and version ([SongTitle.parse]), or a close
+     * spelling. Artist and length alone are not enough. Without that gate, another song by the
+     * same artist of about the same length scored 0.97 and was accepted (Trending "Jawani Pa"
+     * played "Janua Se Jeet Jayi", "Casa Tupka Anthemo" played "Millionaire").
+     */
+    fun bestSpotifyMatch(rec: YouTubeRecommendation, tracks: List<SpotifyTrack>): SpotifyMatch? {
+        val youtubeDurationSec = parseDurationToSeconds(rec.duration)
+        val youtubeArtists = parseArtists(rec.artist)
+        val ourTitle = SongTitle.parse(rec.title)
+        var best: SpotifyMatch? = null
+
+        for (spotifyTrack in tracks.take(5)) {
+            val spotifyDurationSec = spotifyTrack.durationMs / 1000
+            // A clearly different length is a different recording (live, extended, wrong song).
+            if (youtubeDurationSec != null && abs(youtubeDurationSec - spotifyDurationSec) > 20) continue
+
+            val rawTitleSim = similarity(rec.title, spotifyTrack.name)
+            val cleanTitleSim = similarity(cleanTitle(rec.title), cleanTitle(spotifyTrack.name))
+            // A different version (remix vs original, live vs studio) is not the same song even
+            // when the bare titles match: judge it on the raw title and halve that.
+            val titleSimilarity = if (SongTitle.differentVersion(rec.title, spotifyTrack.name)) rawTitleSim * 0.5
+            else maxOf(rawTitleSim, cleanTitleSim)
+            val theirTitle = SongTitle.parse(spotifyTrack.name)
+            val sameCoreTitle = ourTitle.core.isNotEmpty() && ourTitle.core == theirTitle.core &&
+                ourTitle.versions == theirTitle.versions
+            if (!sameCoreTitle && titleSimilarity < MIN_TITLE_SIMILARITY) continue
+
+            val spotifyArtists = parseArtists(spotifyTrack.artists.joinToString(", ") { it.name })
+            val artistSimilarity = artistListSimilarity(spotifyArtists, youtubeArtists)
+            val durSim = durationSimilarity(youtubeDurationSec, spotifyDurationSec)
+
+            // Text confidence: 70% artist, 30% title
+            val textConfidence = (titleSimilarity * 0.3) + (artistSimilarity * 0.7)
+            var confidence = (textConfidence * 0.6) + (durSim * 0.4)
+            // Boost for excellent artist matches
+            confidence += when {
+                artistSimilarity >= 0.9 -> 0.15
+                artistSimilarity >= 0.7 -> 0.1
+                artistSimilarity >= 0.5 -> 0.05
+                else -> 0.0
+            }
+
+            val accepted = when {
+                titleSimilarity >= 0.8 && durSim >= 0.8 && confidence >= 0.75 -> true
+                titleSimilarity >= 0.7 && durSim >= 0.6 && confidence >= 0.65 -> true
+                durSim >= 0.95 && confidence >= 0.5 -> true
+                confidence >= 0.7 -> true
+                else -> false
+            }
+            if (accepted && confidence > (best?.confidence ?: 0.0)) {
+                best = SpotifyMatch(spotifyTrack, titleSimilarity, durSim, confidence)
+            }
+        }
+        return best
+    }
+
+    /** Below this (and without the same core title) a Spotify result is a different song. */
+    private const val MIN_TITLE_SIMILARITY = 0.7
+
     /**
      * Validate a single YouTube recommendation against Spotify.
      * Returns a ValidatedRecommendation if the match is accepted, null otherwise.
@@ -592,83 +662,27 @@ object RecommenderApi {
                 return null
             }
 
-            // Try top 5 Spotify results for best matching
-            var bestMatch: SpotifyTrack? = null
-            var bestConfidence = 0.0
-            var bestTitleSimilarity = 0.0
-            var bestDurationSimilarity = 0.0
-
-            for (spotifyTrack in spotifyResults.take(5)) {
-                val rawTitleSim = similarity(rec.title, spotifyTrack.name)
-                val cleanTitleSim = similarity(cleanTitle(rec.title), cleanTitle(spotifyTrack.name))
-                // A different version (remix vs original, live vs studio) is not the same song even
-                // when the bare titles match: judge it on the raw title and halve that.
-                val titleSimilarity = if (SongTitle.differentVersion(rec.title, spotifyTrack.name)) rawTitleSim * 0.5
-                else maxOf(rawTitleSim, cleanTitleSim)
-
-                val spotifyArtists = parseArtists(spotifyTrack.artists.joinToString(", ") { it.name })
-                val youtubeArtists = parseArtists(rec.artist)
-                val artistSimilarity = artistListSimilarity(spotifyArtists, youtubeArtists)
-
-                val youtubeDurationSec = parseDurationToSeconds(rec.duration)
-                val spotifyDurationSec = spotifyTrack.durationMs / 1000
-                val durSim = durationSimilarity(youtubeDurationSec, spotifyDurationSec)
-                // A clearly different length is a different recording (live, extended, wrong song).
-                if (youtubeDurationSec != null && abs(youtubeDurationSec - spotifyDurationSec) > 20) continue
-
-                // Text confidence: 70% artist, 30% title
-                val textConfidence = (titleSimilarity * 0.3) + (artistSimilarity * 0.7)
-                var overallConfidence = (textConfidence * 0.6) + (durSim * 0.4)
-
-                // Boost for excellent artist matches
-                if (artistSimilarity >= 0.9) {
-                    overallConfidence += 0.15
-                } else if (artistSimilarity >= 0.7) {
-                    overallConfidence += 0.1
-                } else if (artistSimilarity >= 0.5) {
-                    overallConfidence += 0.05
-                }
-
-                if (overallConfidence > bestConfidence) {
-                    bestConfidence = overallConfidence
-                    bestMatch = spotifyTrack
-                    bestTitleSimilarity = titleSimilarity
-                    bestDurationSimilarity = durSim
-                }
-            }
-
-            // Acceptance criteria
-            val shouldAccept = when {
-                bestTitleSimilarity >= 0.8 && bestDurationSimilarity >= 0.8 && bestConfidence >= 0.75 -> true
-                bestTitleSimilarity >= 0.7 && bestDurationSimilarity >= 0.6 && bestConfidence >= 0.65 -> true
-                bestDurationSimilarity >= 0.95 && bestConfidence >= 0.5 && bestTitleSimilarity >= 0.05 -> true
-                bestConfidence >= 0.7 -> true
-                else -> false
-            }
-
-            if (bestMatch != null && shouldAccept && bestMatch.externalUrls.spotify != null) {
-                val officialScore = getOfficialScore(rec.title)
-
+            val match = bestSpotifyMatch(rec, spotifyResults)
+            val spotifyUrl = match?.track?.externalUrls?.spotify
+            if (match != null && spotifyUrl != null) {
+                val bestMatch = match.track
                 Log.d(
                     TAG,
-                    "✓ Validated [$ytIndex]: ${bestMatch.name} by ${bestMatch.artists.first().name} (Title: ${(bestTitleSimilarity * 100).toInt()}%, Duration: ${(bestDurationSimilarity * 100).toInt()}%, Conf: ${(bestConfidence * 100).toInt()}%)"
+                    "✓ Validated [$ytIndex]: ${bestMatch.name} by ${bestMatch.artists.first().name} (Title: ${(match.titleSimilarity * 100).toInt()}%, Duration: ${(match.durationSimilarity * 100).toInt()}%, Conf: ${(match.confidence * 100).toInt()}%)"
                 )
 
                 return ValidatedRecommendation(
                     youtubeVideoId = rec.id,
                     title = bestMatch.name,
                     artist = bestMatch.artists.joinToString(", ") { it.name },
-                    spotifyUrl = bestMatch.externalUrls.spotify,
-                    confidence = bestConfidence,
-                    isOfficial = officialScore > 0.0,
+                    spotifyUrl = spotifyUrl,
+                    confidence = match.confidence,
+                    isOfficial = getOfficialScore(rec.title) > 0.0,
                     durationSec = bestMatch.durationMs / 1000,
                     ytIndex = ytIndex
                 )
             } else {
-                Log.d(
-                    TAG,
-                    "✗ Rejected [$ytIndex]: ${rec.title} (Title ${(bestTitleSimilarity * 100).toInt()}%, Duration ${(bestDurationSimilarity * 100).toInt()}%, Conf ${(bestConfidence * 100).toInt()}%)"
-                )
+                Log.d(TAG, "✗ Rejected [$ytIndex]: ${rec.title} (no Spotify result with the same title, length and artist)")
             }
         } catch (e: OfflineException) {
             throw e // Propagate offline to stop all batches
