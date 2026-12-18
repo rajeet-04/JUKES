@@ -9,7 +9,7 @@
 # usage: tools/sign-release.sh <in.apk> [out.apk]      (default out: <in>-signed.apk)
 #
 # Secrets live outside the repo, in ~/.config/jukes (override with JUKES_KEYS):
-#   release.jks, release-signing.env (KS, ALIAS, PASS), lineage, and the old debug key at
+#   release-signing.env (KS = path of the release keystore, ALIAS, PASS, optional KEYPASS), lineage, and the old debug key at
 #   ~/.android/debug.keystore (alias androiddebugkey, password android).
 set -euo pipefail
 
@@ -26,7 +26,7 @@ old_ks="${OLD_KS:-$HOME/.android/debug.keystore}"
 "$apksigner" sign --min-sdk-version 26 --lineage "$keys/lineage" \
   --ks "$old_ks" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
   --next-signer \
-  --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
+  --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$PASS" --key-pass "pass:${KEYPASS:-$PASS}" \
   --out "$out" "$in" 2>&1 | grep -v "WARNING"
 
 "$apksigner" verify --print-certs -v "$out" 2>&1 | grep -v "WARNING" | grep -i "verifies\|Verified using\|certificate SHA-256\|DOES NOT"

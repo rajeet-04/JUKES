@@ -11,7 +11,7 @@ tools/sign-release.sh app/build/outputs/apk/release/app-release.apk app-release-
 
 The script prints the certificates it verified. Expect v2, v3 and v3.1 verified and two signers:
 
-- minSdk 33 and up: the **release** key (`e67885fc…0249e`).
+- minSdk 33 and up: the **release** key (`054e0e21…81d10`).
 - API 24 to 32: the old **debug** key (`d72ce0e4…309a7`). These phones keep the key they installed with.
 
 Phones below API 28 (Android 8.1) cannot read a lineage and take the old-key signature. Once nobody is left on the old key, drop the lineage and sign with the release key alone.
@@ -22,8 +22,7 @@ Nothing is in the repo. All files are in `~/.config/jukes/` (mode 600); override
 
 | File | What |
 |---|---|
-| `release.jks` | the release key (PKCS12, RSA 4096, alias `jukes-release`) |
-| `release-signing.env` | `KS`, `ALIAS`, `PASS` for the script |
+| `release-signing.env` | `KS` (path of the release keystore, `~/AS SIGN/juke.jks`, PKCS12, alias `key0`), `ALIAS`, `PASS`, optional `KEYPASS` |
 | `lineage` | the rotation proof, old debug key then release key |
 | `debug-keystore.bak` | copy of `~/.android/debug.keystore`, the first signer |
 
