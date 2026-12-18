@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
 
                 // --- UPDATE CHECK LOGIC ---
                 var updateAvailable by remember { mutableStateOf<GithubRelease?>(null) }
+                var showAccountNudge by remember { mutableStateOf(false) }
                 val updateDownloadState by UpdateManager.downloadState.collectAsStateWithLifecycle()
 
                 LaunchedEffect(Unit) {
@@ -194,8 +195,13 @@ class MainActivity : ComponentActivity() {
                         com.example.juke.report.CrashReporter.sendPending(context.applicationContext)
                     }
                     updateAvailable = UpdateManager.checkForUpdates(context)
-
-
+                    // Logged-out users get an invitation to register, at most every 3 days, never over an update.
+                    if (updateAvailable == null && com.example.juke.account.Account.email.value == null &&
+                        com.example.juke.ui.components.AccountNudge.due(context)
+                    ) {
+                        delay(2_000.milliseconds)
+                        if (updateAvailable == null) showAccountNudge = true
+                    }
                 }
 
                 val manualRelease by UpdateManager.manualRelease.collectAsStateWithLifecycle()
@@ -222,6 +228,19 @@ class MainActivity : ComponentActivity() {
                             updateAvailable?.let { if (!it.isCritical) UpdateManager.snooze(context, it) }
                             updateAvailable = null
                             UpdateManager.clearDownloadState()
+                        }
+                    )
+                }
+                if (showAccountNudge && com.example.juke.account.Account.email.value == null) {
+                    com.example.juke.ui.components.AccountNudgeSheet(
+                        onCreate = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            showAccountNudge = false
+                            navController.navigate("settings") // the account form is its first card
+                        },
+                        onDismiss = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            showAccountNudge = false
                         }
                     )
                 }
