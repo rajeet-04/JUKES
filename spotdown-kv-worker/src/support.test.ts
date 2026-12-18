@@ -7,6 +7,7 @@ function env(rows: any[] = [], changes = 1) {
     const db = { prepare: (sql: string) => ({ bind: (...args: any[]) => ({
         all: async () => { calls.push({ sql, args }); return { results: rows }; },
         run: async () => { calls.push({ sql, args }); return { meta: { changes } }; },
+        first: async () => { calls.push({ sql, args }); return rows[0] ?? null; },
     }) }) };
     return { e: { ADMIN_API_KEY: 'k'.repeat(32), APP_SECRET: 's', DB: db } as any, calls };
 }
@@ -62,4 +63,24 @@ test('an install only asks for its own replies, behind the app secret', async ()
     const res = await installReplies(new Request('https://x/report/replies', { headers: { 'X-App-Secret': 's', 'X-Install-Id': 'abc' } }), e);
     expect(await res.json()).toEqual({ replies: [{ id: 'r1', question: 'q', reply: 'a', replied_at: 5 }] });
     expect(calls[0].args).toEqual(['abc']);
+});
+
+test('the admin can fetch a request\'s screenshot, and only with the key', async () => {
+    const id = 'ab12cd34ef56ab12';
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+    const { e } = env([{ image: jpeg.buffer }]);
+    const denied = await admin(new Request(`https://x/admin/requests/${id}/image`), e, `/admin/requests/${id}/image`);
+    expect(denied.status).toBe(401);
+    const res = await admin(asAdmin(`/admin/requests/${id}/image`), e, `/admin/requests/${id}/image`);
+    expect(res.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(jpeg);
+    const none = env([]);
+    expect((await admin(asAdmin(`/admin/requests/${id}/image`), none.e, `/admin/requests/${id}/image`)).status).toBe(404);
+    expect((await admin(asAdmin('/admin/requests/zz/image'), e, '/admin/requests/zz/image')).status).toBe(400);
+});
+
+test('the list says which requests have a screenshot', async () => {
+    const { e } = env([{ id: 'a'.repeat(16), kind: 'bug', issue: 1, description: 'd', app: '{}', created_at: 1, reply: null, replied_at: null, has_image: 1 }]);
+    const out: any = await (await admin(asAdmin('/admin/requests'), e, '/admin/requests')).json();
+    expect(out.requests[0].has_image).toBe(true);
 });

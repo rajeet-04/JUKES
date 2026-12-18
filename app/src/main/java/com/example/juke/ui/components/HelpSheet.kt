@@ -1,6 +1,18 @@
 package com.example.juke.ui.components
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.example.juke.report.ReportImage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +66,18 @@ fun HelpSheet(musicViewModel: MusicViewModel, onDismiss: () -> Unit) {
     var bugText by remember { mutableStateOf("") }
     var withLogs by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
+    var requestImage by remember { mutableStateOf<ByteArray?>(null) }
+    var bugImage by remember { mutableStateOf<ByteArray?>(null) }
+    var pickingFor by remember { mutableStateOf(HelpTab.Request) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val target = pickingFor
+        scope.launch {
+            val bytes = ReportImage.prepare(context, uri)
+            if (bytes == null) Toast.makeText(context, "Couldn't use that image.", Toast.LENGTH_SHORT).show()
+            else if (target == HelpTab.Request) requestImage = bytes else bugImage = bytes
+        }
+    }
     var entries by remember { mutableStateOf(SupportReplies.entries(context)) }
     // Which answers were new when the sheet opened, so they can be marked even after the tab clears the dot.
     var newIds by remember { mutableStateOf(SupportReplies.unseenReplies(context).map { it.id }.toSet()) }
@@ -74,11 +98,12 @@ fun HelpSheet(musicViewModel: MusicViewModel, onDismiss: () -> Unit) {
                 val track = musicViewModel.uiState.value.currentTrack
                 BugReport.appInfo(context, track?.let { "${it.title} - ${it.artist}" }, musicViewModel.playbackManager.isPlayingFlow.value)
             }
-            val issue = BugReport.send(context, text, info, includeLogs = kind != "feature" && withLogs, kind = kind)
+            val issue = BugReport.send(context, text, info, includeLogs = kind != "feature" && withLogs, kind = kind,
+                image = if (kind == "feature") requestImage else bugImage)
             sending = false
             if (issue != null) {
                 Toast.makeText(context, "Thanks! Sent as #$issue. Answers appear under Answers.", Toast.LENGTH_LONG).show()
-                if (kind == "feature") requestText = "" else bugText = ""
+                if (kind == "feature") { requestText = ""; requestImage = null } else { bugText = ""; bugImage = null }
                 entries = SupportReplies.entries(context)
                 tab = HelpTab.Answers
             } else {
@@ -111,12 +136,18 @@ fun HelpSheet(musicViewModel: MusicViewModel, onDismiss: () -> Unit) {
                     text = requestText, onText = { requestText = it.take(2000) }, sending = sending,
                     hint = "What would you like JUKES to do? You can ask a question too.",
                     note = "Also sent: app version, phone model and Android version. It is public on GitHub, so don't put anything private in it.",
+                    image = requestImage,
+                    onPick = { pickingFor = HelpTab.Request; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onClearImage = { requestImage = null },
                     onSend = { send(requestText, "feature") }
                 )
                 HelpTab.Bug -> Form(
                     text = bugText, onText = { bugText = it.take(2000) }, sending = sending,
                     hint = "What went wrong? What were you doing?",
                     note = "Also sent: app version, phone model, Android version, network type, the song playing and Jam status. It is public on GitHub, so don't put anything private in the description.",
+                    image = bugImage,
+                    onPick = { pickingFor = HelpTab.Bug; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onClearImage = { bugImage = null },
                     onSend = { send(bugText, "bug") }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +169,8 @@ fun HelpSheet(musicViewModel: MusicViewModel, onDismiss: () -> Unit) {
 
 @Composable
 private fun Form(
-    text: String, onText: (String) -> Unit, sending: Boolean, hint: String, note: String, onSend: () -> Unit,
+    text: String, onText: (String) -> Unit, sending: Boolean, hint: String, note: String,
+    image: ByteArray?, onPick: () -> Unit, onClearImage: () -> Unit, onSend: () -> Unit,
     extra: @Composable () -> Unit = {}
 ) {
     OutlinedTextField(
@@ -147,6 +179,16 @@ private fun Form(
         placeholder = { Text(hint) }, enabled = !sending
     )
     extra()
+    if (image == null) {
+        GlassFilterChip(selected = false, onClick = onPick, enabled = !sending, label = { Text("Add a screenshot") })
+    } else {
+        val thumb = remember(image) { BitmapFactory.decodeByteArray(image, 0, image.size)?.asImageBitmap() }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            thumb?.let { Image(it, "Attached screenshot", Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+            TextButton(onClick = onClearImage, enabled = !sending) { Text("Remove") }
+        }
+    }
+    Text("Screenshots stay private and are not posted on GitHub, but check that nothing personal is visible.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     GlassPillButton(
         text = if (sending) "Sending…" else "Send",

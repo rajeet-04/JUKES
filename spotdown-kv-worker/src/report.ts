@@ -5,6 +5,8 @@ const PER_INSTALL_PER_DAY = 5;
 const PER_DAY = 100;
 const MAX_LOG_BYTES = 200 * 1024;
 const MAX_DESC = 4000;
+export const MAX_IMAGE_BYTES = 600 * 1024;
+const MAX_IMAGE_B64 = Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 16;
 export const REPORT_KEEP_MS = 30 * 86400 * 1000;
 
 interface ReportIn {
@@ -14,6 +16,7 @@ interface ReportIn {
     jam?: Record<string, unknown> | null;
     logs?: string;
     kind?: string;
+    image?: string; // base64 JPEG, optional
 }
 
 // The app scrubs first; this is a second pass so a missed pattern never lands in a public issue or the log store.
@@ -48,16 +51,28 @@ export async function fileIssue(env: Env, title: string, body: string, label: st
     return res.ok ? ((await res.json()) as { number: number }).number : null;
 }
 
+/** The decoded bytes if [b64] is a JPEG within the size limit, else null. */
+export function decodeJpeg(b64: unknown): Uint8Array | null {
+    if (typeof b64 !== 'string' || !b64 || b64.length > MAX_IMAGE_B64) return null;
+    let raw: string;
+    try { raw = atob(b64); } catch { return null; }
+    if (raw.length < 4 || raw.length > MAX_IMAGE_BYTES) return null;
+    const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? bytes : null;
+}
+
 export async function createReport(request: Request, env: Env): Promise<Response> {
     if (request.headers.get('X-App-Secret') !== env.APP_SECRET) return Response.json({ error: 'Unauthorized' }, { status: 401 });
     const raw = await request.text();
-    if (raw.length > MAX_LOG_BYTES + 32 * 1024) return Response.json({ error: 'Too large' }, { status: 413 });
+    if (raw.length > MAX_LOG_BYTES + 32 * 1024 + MAX_IMAGE_B64) return Response.json({ error: 'Too large' }, { status: 413 });
     let body: ReportIn;
     try { body = JSON.parse(raw); } catch { return Response.json({ error: 'Bad JSON' }, { status: 400 }); }
     const description = scrub(clip(body.description, MAX_DESC)).trim();
     const installId = clip(body.installId, 64);
     if (!description || !installId) return Response.json({ error: 'Invalid report' }, { status: 400 });
     if (!env.GITHUB_TOKEN) return Response.json({ error: 'Reports are not set up' }, { status: 503 });
+    const image = body.image ? decodeJpeg(body.image) : null;
+    if (body.image && !image) return Response.json({ error: 'Bad image' }, { status: 400 });
 
     const now = Date.now();
     const since = now - 86400_000;
@@ -75,6 +90,7 @@ export async function createReport(request: Request, env: Env): Promise<Response
         '### App',
         table(body.app),
         '',
+        ...(image ? ['_Screenshot attached (private)._', ''] : []),
         `Request \`${reportId}\` (install \`${installId.slice(0, 8)}\`).`,
     ].join('\n') : [
         description,
@@ -85,6 +101,7 @@ export async function createReport(request: Request, env: Env): Promise<Response
         '### Jam',
         table(body.jam),
         '',
+        ...(image ? ['_Screenshot attached (private)._', ''] : []),
         `Report \`${reportId}\` (install \`${installId.slice(0, 8)}\`). Logs are stored privately: ` +
             `\`bunx wrangler d1 execute jukes-shares --remote --command "SELECT logs FROM reports WHERE id='${reportId}'"\``,
     ].join('\n');
@@ -95,5 +112,6 @@ export async function createReport(request: Request, env: Env): Promise<Response
     const appInfo = clip(scrub(JSON.stringify(body.app ?? {})), 1500);
     await env.DB.prepare('INSERT INTO reports (id, install_id, created_at, issue, logs, kind, description, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(reportId, installId, now, issue, logs, feature ? 'feature' : 'bug', description, appInfo).run();
+    if (image) await env.DB.prepare('INSERT INTO report_images (report_id, image, created_at) VALUES (?, ?, ?)').bind(reportId, image.buffer, now).run();
     return Response.json({ issue, id: reportId });
 }

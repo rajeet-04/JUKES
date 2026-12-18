@@ -15,13 +15,13 @@ async function sameKey(given: string, expected: string): Promise<boolean> {
 
 interface Row {
     id: string; kind: string | null; issue: number | null; description: string | null; app: string | null;
-    created_at: number; reply: string | null; replied_at: number | null;
+    created_at: number; reply: string | null; replied_at: number | null; has_image?: number;
 }
 
 const present = (r: Row) => ({
     id: r.id, kind: r.kind, issue: r.issue, description: r.description,
     app: (() => { try { return r.app ? JSON.parse(r.app) : null; } catch { return null; } })(),
-    created_at: r.created_at, reply: r.reply, replied_at: r.replied_at,
+    created_at: r.created_at, reply: r.reply, replied_at: r.replied_at, has_image: !!r.has_image,
 });
 
 /** /admin/requests and /admin/requests/:id/reply, for the owner and any agent holding ADMIN_API_KEY. */
@@ -36,9 +36,18 @@ export async function admin(request: Request, env: Env, pathname: string): Promi
         const limit = Math.min(Math.max(parseInt(q.get('limit') ?? '50', 10) || 50, 1), 100);
         const where = status === 'answered' ? 'WHERE reply IS NOT NULL' : status === 'all' ? '' : 'WHERE reply IS NULL';
         const { results } = await env.DB.prepare(
-            `SELECT id, kind, issue, description, app, created_at, reply, replied_at FROM reports ${where} ORDER BY created_at ${status === 'open' ? 'ASC' : 'DESC'} LIMIT ?`
+            `SELECT id, kind, issue, description, app, created_at, reply, replied_at, EXISTS(SELECT 1 FROM report_images i WHERE i.report_id = reports.id) AS has_image FROM reports ${where} ORDER BY created_at ${status === 'open' ? 'ASC' : 'DESC'} LIMIT ?`
         ).bind(limit).all<Row>();
         return Response.json({ requests: results.map(present) });
+    }
+
+    const img = pathname.match(/^\/admin\/requests\/([^/]+)\/image$/);
+    if (img && request.method === 'GET') {
+        if (!REPORT_ID.test(img[1])) return Response.json({ error: 'Bad id' }, { status: 400 });
+        const row = await env.DB.prepare('SELECT image FROM report_images WHERE report_id = ?').bind(img[1]).first<{ image: ArrayBuffer | number[] }>();
+        if (!row) return new Response('Not Found', { status: 404 });
+        const bytes = row.image instanceof ArrayBuffer ? new Uint8Array(row.image) : new Uint8Array(row.image);
+        return new Response(bytes, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' } });
     }
 
     const m = pathname.match(/^\/admin\/requests\/([^/]+)\/reply$/);

@@ -115,6 +115,7 @@ export default {
         if (event.cron !== DAILY_CRON) return precompute(env); // the December-night Wrapped trigger
         await env.DB.prepare('DELETE FROM shares WHERE expires_at < ?').bind(Date.now()).run();
         await env.DB.prepare('DELETE FROM reports WHERE created_at < ?').bind(Date.now() - REPORT_KEEP_MS).run();
+        await env.DB.prepare('DELETE FROM report_images WHERE created_at < ?').bind(Date.now() - REPORT_KEEP_MS).run();
     },
 
     async fetch(request: Request, env: Env): Promise<Response> {

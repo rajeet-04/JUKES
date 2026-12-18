@@ -20,7 +20,15 @@ curl -s -H "Authorization: Bearer $ADMIN_API_KEY" "$BASE/admin/requests?status=o
   "created_at": 1797000000000, "reply": null, "replied_at": null }
 ```
 
-`kind` is `feature` or `bug`. Requests filed before 18 Dec 2026 have no `description`: read their GitHub issue (`issue`). Logs are never returned; for a bug the owner reads them with the wrangler command in the issue.
+`kind` is `feature` or `bug`. `has_image` is true when the user attached a screenshot. Requests filed before 18 Dec 2026 have no `description`: read their GitHub issue (`issue`). Logs are never returned; for a bug the owner reads them with the wrangler command in the issue.
+
+## Screenshot
+
+```bash
+curl -s -H "Authorization: Bearer $ADMIN_API_KEY" "$BASE/admin/requests/<id>/image" -o shot.jpg
+```
+
+A JPEG (at most 600 KB, longer side 1280 px), 404 if the request has none. Screenshots are private: they are never put on the public GitHub issue, which only says "Screenshot attached (private)". They are deleted with the request after 30 days. Treat them as personal data: don't paste them into issues, replies or other tools, and don't repeat what is visible in them.
 
 ## Reply
 
