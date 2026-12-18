@@ -122,7 +122,9 @@ class DailyReportUploader(
     private val send: suspend (body: JsonObject) -> Boolean,
     private val apiKey: () -> String,
     private val lock: Mutex = Mutex(),
-    private val consentEpoch: () -> Int = { 0 }
+    private val consentEpoch: () -> Int = { 0 },
+    /** True when the last failed send was refused for good (a 4xx other than 408/429): that day is skipped, later days still go. */
+    private val rejected: () -> Boolean = { false }
 ) {
     /** @return how many days were reported and cleared. */
     suspend fun uploadPending(): Int = lock.withLock {
@@ -139,6 +141,7 @@ class DailyReportUploader(
             // New rows carry their original identity. Resolve legacy null owners once per day.
             val legacyOwner = distinctId()
             var allOk = true
+            var skipDay = false
             for ((id, list) in rows.groupBy { it.owner ?: legacyOwner }) {
                 val key = "$id|$date"
                 var left = list
@@ -163,14 +166,17 @@ class DailyReportUploader(
                     val body = DailyReport.batchBody(apiKey(), id, installId, date, DailyReport.properties(date, batch, platform), zone, batch = ids.joinToString(","))
                     if (!enabled() || consentEpoch() != epoch) return done
                     val ok = try { send(body) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
-                    if (!ok) { allOk = false; break }
+                    if (!ok) { allOk = false; skipDay = rejected(); break }
                     dao.deleteBatch(ids) // a listen that finished meanwhile stays for the next report
                     pending.remove(key)
                     left = left - batch.toSet()
                 }
                 if (!allOk) break
             }
-            if (!allOk) break // offline or rejected: keep this and later days, try again next time (same rows, same uuid)
+            if (!allOk) {
+                if (skipDay) continue // refused for good: keep its rows, but one bad day must not hold back the others
+                break // offline or a server error: keep this and later days, try again next time (same rows, same uuid)
+            }
             done++
         }
         done

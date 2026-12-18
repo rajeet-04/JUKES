@@ -298,4 +298,44 @@ class DailyReportTest {
         assertEquals("2023-11-14T12:00:00Z", ev["timestamp"]!!.jsonPrimitive.content)
         assertTrue(ev["uuid"]!!.jsonPrimitive.content.isNotBlank())
     }
+
+    @Test fun aDayRefusedForGoodDoesNotBlockTheLaterDays() = runBlocking {
+        val dao = FakeDao(listOf(row("2023-11-13"), row("2023-11-14"), row("2023-11-15")))
+        val sent = mutableListOf<JsonObject>()
+        var refuse = true
+        val up = DailyReportUploader(
+            dao = dao, distinctId = { "me@example.com" }, deviceId = { "dev1" }, enabled = { true },
+            today = { LocalDate.parse("2023-11-20") }, apiKey = { "key" },
+            rejected = { true },
+            send = { body ->
+                sent += body
+                val first = refuse && sent.size == 1 // only the oldest day is refused
+                !first
+            }
+        )
+        assertEquals(2, up.uploadPending())
+        assertEquals(listOf("2023-11-13"), dao.dates()) // the refused day keeps its rows
+        assertEquals(3, sent.size)
+    }
+
+    @Test fun aServerErrorStillStopsAtTheFirstDay() = runBlocking {
+        val dao = FakeDao(listOf(row("2023-11-13"), row("2023-11-14")))
+        val sent = mutableListOf<JsonObject>()
+        val up = DailyReportUploader(
+            dao = dao, distinctId = { "me@example.com" }, deviceId = { "dev1" }, enabled = { true },
+            today = { LocalDate.parse("2023-11-20") }, apiKey = { "key" },
+            rejected = { false }, send = { sent += it; false }
+        )
+        assertEquals(0, up.uploadPending())
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun onlyClientErrorsThatWontPassAreRefusedForGood() {
+        assertTrue(DailyReports.isPermanent(400))
+        assertTrue(DailyReports.isPermanent(413))
+        assertTrue(!DailyReports.isPermanent(408))
+        assertTrue(!DailyReports.isPermanent(429))
+        assertTrue(!DailyReports.isPermanent(500))
+        assertTrue(!DailyReports.isPermanent(503))
+    }
 }

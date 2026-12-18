@@ -26,30 +26,72 @@ object DailyReports {
         }
     }
 
-    /** Fire and forget; safe to call on every app open. */
+    /** A 4xx other than 408 (timeout) and 429 (slow down) will not get better by retrying the same body. */
+    internal fun isPermanent(status: Int) = status in 400..499 && status != 408 && status != 429
+
+    /**
+     * Fire and forget; safe to call on every app open. A run that fails for a reason that may pass (offline, a server
+     * error) is tried again after 20 s and after 90 s while the process lives, and a run that still fails is reported
+     * once a day as `daily_report_failed` with its reason, so a stuck upload explains itself.
+     */
     fun uploadPending(context: android.content.Context) {
         val app = context.applicationContext
         scope.launch {
-            runCatching {
-                DailyReportUploader(
-                    dao = com.example.juke.database.MusicDatabase.getDatabase(app).playEventDao(),
-                    pending = PrefsPendingBatches(app),
-                    distinctId = { distinctId(app) },
-                    deviceId = { deviceId(app) },
-                    enabled = { AnalyticsManager.isEnabled(app) },
-                    lock = Account.listeningUploadLock,
-                    consentEpoch = AnalyticsManager::consentEpoch,
-                    apiKey = { com.example.juke.BuildConfig.POSTHOG_API_KEY },
-                    send = { body ->
-                        val url = com.example.juke.BuildConfig.POSTHOG_HOST.trimEnd('/') + "/batch/"
-                        com.example.juke.network.ApiClient.httpClient.post(url) {
-                            contentType(ContentType.Application.Json)
-                            setBody(body.toString())
-                        }.status.isSuccess()
-                    }
-                ).uploadPending()
+            var attempt = 0
+            while (true) {
+                // Per run, so two app opens in a row never read each other's outcome.
+                val failure = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                val permanent = java.util.concurrent.atomic.AtomicBoolean(false)
+                runCatching {
+                    DailyReportUploader(
+                        dao = com.example.juke.database.MusicDatabase.getDatabase(app).playEventDao(),
+                        pending = PrefsPendingBatches(app),
+                        distinctId = { distinctId(app) },
+                        deviceId = { deviceId(app) },
+                        enabled = { AnalyticsManager.isEnabled(app) },
+                        lock = Account.listeningUploadLock,
+                        consentEpoch = AnalyticsManager::consentEpoch,
+                        apiKey = { com.example.juke.BuildConfig.POSTHOG_API_KEY },
+                        rejected = { permanent.get() },
+                        send = { body ->
+                            val url = com.example.juke.BuildConfig.POSTHOG_HOST.trimEnd('/') + "/batch/"
+                            try {
+                                val status = com.example.juke.network.ApiClient.httpClient.post(url) {
+                                    contentType(ContentType.Application.Json)
+                                    setBody(body.toString())
+                                }.status
+                                if (!status.isSuccess()) { failure.set("http ${status.value}"); permanent.set(isPermanent(status.value)) }
+                                status.isSuccess()
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                failure.set(e.javaClass.simpleName)
+                                false
+                            }
+                        }
+                    ).uploadPending()
+                }.onFailure { failure.set("error ${it.javaClass.simpleName}: ${it.message?.take(80)}") } // swallowed before: a failing prefs write or database read left no trace
+                val reason = failure.get() ?: return@launch
+                if (!permanent.get() && attempt < RETRY_DELAYS_MS.size) {
+                    kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
+                    continue
+                }
+                reportFailure(app, reason, attempt + 1)
+                return@launch
             }
         }
+    }
+
+    private val RETRY_DELAYS_MS = longArrayOf(20_000, 90_000)
+
+    /** At most one event a day, with no listening data: the reason, the attempts and how many days are waiting. */
+    private suspend fun reportFailure(app: android.content.Context, reason: String, attempts: Int) {
+        val prefs = app.getSharedPreferences("daily_report_diag", android.content.Context.MODE_PRIVATE)
+        val today = java.time.LocalDate.now().toString()
+        if (prefs.getString("last_day", null) == today) return
+        prefs.edit().putString("last_day", today).apply()
+        val waiting = runCatching { com.example.juke.database.MusicDatabase.getDatabase(app).playEventDao().dates().size }.getOrDefault(-1)
+        AnalyticsManager.getInstance(app).track("daily_report_failed", mapOf("reason" to reason, "attempts" to attempts, "days_waiting" to waiting))
     }
 }
 
