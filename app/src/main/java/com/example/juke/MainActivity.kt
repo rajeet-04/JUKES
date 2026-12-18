@@ -181,6 +181,7 @@ class MainActivity : ComponentActivity() {
                 // --- UPDATE CHECK LOGIC ---
                 var updateAvailable by remember { mutableStateOf<GithubRelease?>(null) }
                 var showAccountNudge by remember { mutableStateOf(false) }
+                var pendingReplies by remember { mutableStateOf<List<com.example.juke.report.SupportReply>>(emptyList()) }
                 val updateDownloadState by UpdateManager.downloadState.collectAsStateWithLifecycle()
 
                 LaunchedEffect(Unit) {
@@ -195,8 +196,10 @@ class MainActivity : ComponentActivity() {
                         com.example.juke.report.CrashReporter.sendPending(context.applicationContext)
                     }
                     updateAvailable = UpdateManager.checkForUpdates(context)
+                    // Answers to this user's requests come first; the invitation to register waits for another day.
+                    if (updateAvailable == null) pendingReplies = com.example.juke.report.SupportReplies.fetchUnseen(context)
                     // Logged-out users get an invitation to register, at most every 3 days, never over an update.
-                    if (updateAvailable == null && com.example.juke.account.Account.email.value == null &&
+                    if (updateAvailable == null && pendingReplies.isEmpty() && com.example.juke.account.Account.email.value == null &&
                         com.example.juke.ui.components.AccountNudge.due(context)
                     ) {
                         delay(2_000.milliseconds)
@@ -230,6 +233,12 @@ class MainActivity : ComponentActivity() {
                             UpdateManager.clearDownloadState()
                         }
                     )
+                }
+                pendingReplies.firstOrNull()?.takeIf { updateAvailable == null }?.let { reply ->
+                    com.example.juke.ui.components.SupportReplySheet(reply) {
+                        com.example.juke.report.SupportReplies.markSeen(context, listOf(reply))
+                        pendingReplies = pendingReplies.drop(1)
+                    }
                 }
                 if (showAccountNudge && com.example.juke.account.Account.email.value == null) {
                     com.example.juke.ui.components.AccountNudgeSheet(

@@ -92,7 +92,8 @@ export async function createReport(request: Request, env: Env): Promise<Response
     const issue = await fileIssue(env, title, issueBody, feature ? 'feature-request' : 'user-report');
     if (issue === null) return Response.json({ error: 'Could not file the report' }, { status: 502 });
 
-    await env.DB.prepare('INSERT INTO reports (id, install_id, created_at, issue, logs) VALUES (?, ?, ?, ?, ?)')
-        .bind(reportId, installId, now, issue, logs).run();
+    const appInfo = clip(scrub(JSON.stringify(body.app ?? {})), 1500);
+    await env.DB.prepare('INSERT INTO reports (id, install_id, created_at, issue, logs, kind, description, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(reportId, installId, now, issue, logs, feature ? 'feature' : 'bug', description, appInfo).run();
     return Response.json({ issue });
 }

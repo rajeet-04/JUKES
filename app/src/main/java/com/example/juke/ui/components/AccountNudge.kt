@@ -87,3 +87,31 @@ fun AccountNudgeSheet(onCreate: () -> Unit, onDismiss: () -> Unit) {
         }
     }
 }
+
+/** Answers to requests this user filed, one sheet per reply. [onSeen] is called as the sheet closes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SupportReplySheet(reply: com.example.juke.report.SupportReply, onSeen: () -> Unit) {
+    val haptic = rememberJukeHaptics()
+    GlassModalBottomSheet(
+        onDismissRequest = onSeen,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("We answered your request", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            reply.question?.takeIf { it.isNotBlank() }?.let {
+                Text("You asked", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(it.take(300), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(reply.reply, style = MaterialTheme.typography.bodyLarge)
+            GlassPillButton(
+                text = "Got it",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { haptic.click(); onSeen() }
+            )
+        }
+    }
+}

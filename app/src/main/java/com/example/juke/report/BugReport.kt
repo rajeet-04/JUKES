@@ -100,7 +100,7 @@ object BugReport {
             contentType(ContentType.Application.Json)
             setBody(Payload(AnalyticsManager.getInstance(context).installId(), scrub(description), app, jamInfo(), logs, kind))
         }
-        if (res.status.isSuccess()) res.body<Filed>().issue else null
+        if (res.status.isSuccess()) res.body<Filed>().issue.also { SupportReplies.markAsked(context) } else null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
