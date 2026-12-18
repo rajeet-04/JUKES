@@ -654,9 +654,19 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            composable("artist/{artistId}") {
+                            composable("artist/{artistId}") { entry ->
                                 val searchViewModel =
                                     activityViewModelProvider[SearchViewModel::class.java]
+                                // The artist state is one shared copy: opening artist B from A overwrites A's.
+                                // When this route enters composition (also on back from B or an album), make
+                                // sure the state belongs to this route's artist, else load it again.
+                                val routeArtistId = entry.arguments?.getString("artistId")
+                                LaunchedEffect(routeArtistId) {
+                                    val shown = searchViewModel.artistDetailState.value
+                                    if (routeArtistId != null && shown.artist?.id != routeArtistId && !shown.isLoading) {
+                                        searchViewModel.loadArtistDetailsById(routeArtistId)
+                                    }
+                                }
                                 ArtistDetailScreen(
                                     searchViewModel = searchViewModel,
                                     musicViewModel = musicViewModel,
