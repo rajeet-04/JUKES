@@ -97,6 +97,8 @@ android {
                 keepRules { ignoreFrom("com.posthog:posthog-android") }
             }
             proguardFiles("proguard-rules.pro", "posthog-rules.pro")
+            // Gradle signs with the debug key only as a placeholder. Run tools/sign-release.sh on the APK
+            // before it ships: it adds the release key and the rotation lineage (docs/RELEASE_SIGNING.md).
             signingConfig = signingConfigs.getByName("debug")
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
