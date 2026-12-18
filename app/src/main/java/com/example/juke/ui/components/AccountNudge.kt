@@ -20,7 +20,7 @@ import com.example.juke.utils.rememberJukeHaptics
 import com.example.juke.wrapped.WrappedWindow
 import java.time.LocalDate
 
-/** Decides when the "create an account" sheet may show: logged out, and at most once every 3 days. */
+/** Decides when an invitation sheet (register, or link YouTube Music) may show: at most once every 3 days. */
 object AccountNudge {
     private const val PREFS = "account_nudge"
     private const val EVERY_MS = 3L * 24 * 60 * 60 * 1000
@@ -79,6 +79,44 @@ fun AccountNudgeSheet(onCreate: () -> Unit, onDismiss: () -> Unit) {
                 text = "Create my account",
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { haptic.heavyClick(); onCreate() }
+            )
+            TextButton(
+                onClick = { haptic.click(); onDismiss() },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) { Text("Not now") }
+        }
+    }
+}
+
+/** A dismissable invitation to link YouTube Music, shown to registered users who haven't. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun YoutubeNudgeSheet(onConnect: () -> Unit, onDismiss: () -> Unit) {
+    val haptic = rememberJukeHaptics()
+    GlassModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Radio that knows your taste", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Connect your YouTube Music account and JUKES builds radio and recommendations from what you already listen to there. Without it, radio is anonymous and starts from scratch.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    "Radio and \"play similar\" follow your own taste",
+                    "Your session is stored encrypted and used only for your recommendations",
+                    "Disconnect any time in Settings and your data is deleted"
+                ).forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium) }
+            }
+            GlassPillButton(
+                text = "Connect YouTube Music",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { haptic.heavyClick(); onConnect() }
             )
             TextButton(
                 onClick = { haptic.click(); onDismiss() },

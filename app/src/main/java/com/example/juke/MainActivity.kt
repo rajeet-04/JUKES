@@ -180,7 +180,8 @@ class MainActivity : ComponentActivity() {
 
                 // --- UPDATE CHECK LOGIC ---
                 var updateAvailable by remember { mutableStateOf<GithubRelease?>(null) }
-                var showAccountNudge by remember { mutableStateOf(false) }
+                // Which invitation is up: "account" (not registered), "youtube" (registered, no YouTube Music linked), or none.
+                var nudge by remember { mutableStateOf<String?>(null) }
                 val updateDownloadState by UpdateManager.downloadState.collectAsStateWithLifecycle()
 
                 LaunchedEffect(Unit) {
@@ -197,12 +198,15 @@ class MainActivity : ComponentActivity() {
                     updateAvailable = UpdateManager.checkForUpdates(context)
                     // Answers to this user's requests: fetched quietly, the lightbulb on Home shows a dot.
                     com.example.juke.report.SupportReplies.refresh(context)
-                    // Logged-out users get an invitation to register, at most every 3 days, never over an update.
-                    if (updateAvailable == null && com.example.juke.account.Account.email.value == null &&
-                        com.example.juke.ui.components.AccountNudge.due(context)
-                    ) {
+                    // One invitation at most every 3 days, never over an update: register first, then link YouTube Music.
+                    val which = when {
+                        com.example.juke.account.Account.email.value == null -> "account"
+                        com.example.juke.network.JukesApi.session.value == com.example.juke.network.JukesApi.Session.OFF -> "youtube"
+                        else -> null
+                    }
+                    if (updateAvailable == null && which != null && com.example.juke.ui.components.AccountNudge.due(context)) {
                         delay(2_000.milliseconds)
-                        if (updateAvailable == null) showAccountNudge = true
+                        if (updateAvailable == null) nudge = which
                     }
                 }
 
@@ -233,16 +237,29 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                if (showAccountNudge && com.example.juke.account.Account.email.value == null) {
+                if (nudge == "account" && com.example.juke.account.Account.email.value == null) {
                     com.example.juke.ui.components.AccountNudgeSheet(
                         onCreate = {
                             com.example.juke.ui.components.AccountNudge.markShown(context)
-                            showAccountNudge = false
+                            nudge = null
                             navController.navigate("settings") // the account form is its first card
                         },
                         onDismiss = {
                             com.example.juke.ui.components.AccountNudge.markShown(context)
-                            showAccountNudge = false
+                            nudge = null
+                        }
+                    )
+                }
+                if (nudge == "youtube") {
+                    com.example.juke.ui.components.YoutubeNudgeSheet(
+                        onConnect = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            nudge = null
+                            navController.navigate("settings/youtube")
+                        },
+                        onDismiss = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            nudge = null
                         }
                     )
                 }
