@@ -32,7 +32,9 @@ async function file(payload: object) {
 
 test('a feature request is titled and labelled as one and keeps no logs', async () => {
     const { res, issues, inserts } = await file({ installId: 'abcdef123456', description: 'Add a sleep timer', app: { version: '1' }, logs: 'secret log', kind: 'feature' });
-    expect(await res.json()).toEqual({ issue: 7 });
+    const out: any = await res.json();
+    expect(out.issue).toBe(7);
+    expect(out.id).toMatch(/^[0-9a-f]{16}$/); // the app keeps it to match a later reply
     expect(issues[0].title).toBe('[Feature] Add a sleep timer');
     expect(issues[0].labels).toEqual(['feature-request']);
     expect(issues[0].body).not.toContain('### Jam');

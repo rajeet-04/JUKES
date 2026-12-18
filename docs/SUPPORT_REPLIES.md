@@ -33,4 +33,6 @@ Plain text, up to 2000 characters, trimmed. Posting again to the same `id` repla
 
 ## What the user sees
 
-On the next app open, a sheet "We answered your request" with the question and the answer. Replies are fetched with `GET /report/replies` (app secret plus the install ID) and are kept 30 days, like the reports. A reply to a request older than 30 days has nowhere to go: those rows are already purged.
+Home's lightbulb opens **Help & feedback** with three tabs: Request, Report a bug and Answers. Both forms file a GitHub issue through `POST /report`, which now returns `{ "issue": 49, "id": "<request id>" }`; the phone keeps the question and the id. A dot on the lightbulb says an answer has not been looked at yet. The Answers tab lists answers newest first, with the new ones marked, and questions still waiting for an answer below them. Answers are stored on the phone (the latest 50), so they stay readable after the server forgets them.
+
+The phone fetches with `GET /report/replies` (app secret plus the install ID) on app open and when the sheet opens, only if it has filed a request. The server keeps requests 30 days, like reports; a question still waiting after that is dropped from the list, and a reply to a request older than 30 days has nowhere to go.

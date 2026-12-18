@@ -95,5 +95,5 @@ export async function createReport(request: Request, env: Env): Promise<Response
     const appInfo = clip(scrub(JSON.stringify(body.app ?? {})), 1500);
     await env.DB.prepare('INSERT INTO reports (id, install_id, created_at, issue, logs, kind, description, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(reportId, installId, now, issue, logs, feature ? 'feature' : 'bug', description, appInfo).run();
-    return Response.json({ issue });
+    return Response.json({ issue, id: reportId });
 }

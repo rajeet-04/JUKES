@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -107,6 +108,7 @@ fun HomeScreen(
 
     // Fill the feed as soon as connectivity returns instead of waiting for a manual refresh.
     val context = LocalContext.current
+    LaunchedEffect(Unit) { com.example.juke.report.SupportReplies.load(context) }
     DisposableEffect(context) {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -122,7 +124,7 @@ fun HomeScreen(
     }
 
     var showRequestFeature by remember { mutableStateOf(false) }
-    if (showRequestFeature) com.example.juke.ui.components.RequestFeatureDialog(onDismiss = { showRequestFeature = false })
+    if (showRequestFeature) com.example.juke.ui.components.HelpSheet(musicViewModel, onDismiss = { showRequestFeature = false })
 
     Column(
         modifier = Modifier
@@ -342,11 +344,20 @@ private fun HomeHeader(
             modifier = Modifier.weight(1f)
         )
 
-        GlassIconButton(
-            onClick = onRequestFeatureClick,
-            contentDescription = "Request a feature"
-        ) {
-            Icon(JukeIcons.RequestFeature, contentDescription = null)
+        val unseenAnswers by com.example.juke.report.SupportReplies.unseenCount.collectAsStateWithLifecycle()
+        Box {
+            GlassIconButton(
+                onClick = onRequestFeatureClick,
+                contentDescription = if (unseenAnswers > 0) "Help and feedback, new answer" else "Help and feedback"
+            ) {
+                Icon(JukeIcons.RequestFeature, contentDescription = null)
+            }
+            if (unseenAnswers > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(10.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                )
+            }
         }
 
         Spacer(Modifier.width(12.dp))

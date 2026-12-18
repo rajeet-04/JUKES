@@ -36,7 +36,7 @@ object BugReport {
     )
 
     @Serializable
-    private data class Filed(val issue: Int)
+    private data class Filed(val issue: Int, val id: String? = null)
 
     private val SECRETS = Regex("(authorization|bearer|token|secret|api[_-]?key|password|key)([\"'\\s:=]+)[A-Za-z0-9._~+/=-]{12,}", RegexOption.IGNORE_CASE)
     private val URL_PARAMS = Regex("([?&](?:access_token|token|key|secret|code)=)[^&\\s\"']+", RegexOption.IGNORE_CASE)
@@ -100,7 +100,11 @@ object BugReport {
             contentType(ContentType.Application.Json)
             setBody(Payload(AnalyticsManager.getInstance(context).installId(), scrub(description), app, jamInfo(), logs, kind))
         }
-        if (res.status.isSuccess()) res.body<Filed>().issue.also { SupportReplies.markAsked(context) } else null
+        if (res.status.isSuccess()) {
+            val filed = res.body<Filed>()
+            SupportReplies.addSent(context, filed.id, scrub(description))
+            filed.issue
+        } else null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
