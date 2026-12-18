@@ -2,8 +2,6 @@ package com.example.juke.network
 
 import android.util.Log
 import com.example.juke.models.SpotifyTrack
-import com.google.gson.Gson
-import com.google.gson.JsonObject
 import io.ktor.client.call.body
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -11,6 +9,16 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -27,8 +35,6 @@ object RecommenderApi {
     private const val TAG = "RecommenderApi"
     private const val YT_MUSIC_API_URL =
         "https://music.youtube.com/youtubei/v1/next?prettyPrint=true"
-
-    private val gson = Gson()
 
     private val OFFICIAL_KEYWORDS = listOf(
         "official", "official video", "official music video", "official lyric video",
@@ -128,9 +134,9 @@ object RecommenderApi {
         // Replace " and " with a comma for uniform parsing
         val normalized = artistString.replace(" and ", ", ")
 
-        // Split by comma and trim whitespace
+        // Split by comma or "&" (YouTube Music joins artists with "&", Spotify with ", ")
         return normalized
-            .split(",")
+            .split(",", "&")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
     }
@@ -246,18 +252,12 @@ object RecommenderApi {
      * 
      * Result: "Artist A, Artist B and Artist C"
      */
-    private fun extractArtistFromRuns(runsArray: com.google.gson.JsonArray?): String {
+    private fun extractArtistFromRuns(runsArray: JsonArray?): String {
         if (runsArray == null) return "Unknown"
 
         return try {
             runsArray
-                .map { run ->
-                    run.asJsonObject
-                        .get("text")
-                        ?.asString
-                        ?.trim()
-                        ?: ""
-                }
+                .map { it.jsonObject.textAt("text")?.trim().orEmpty() }
                 .filter { it.isNotEmpty() }
                 .joinToString("")
         } catch (e: Exception) {
@@ -360,32 +360,26 @@ object RecommenderApi {
         val key = songKey(title, artist)
         audioSeeds[key]?.let { return it.takeIf { id -> id.isNotEmpty() } }
         return try {
-            val body = mapOf(
-                "query" to "$title $artist",
-                "params" to YT_SONGS_FILTER,
-                "context" to mapOf(
-                    "client" to mapOf(
-                        "hl" to "en-IN", "gl" to "IN",
-                        "clientName" to "WEB_REMIX", "clientVersion" to "1.20251203.02.00"
-                    )
-                )
-            )
+            val body = buildJsonObject {
+                put("query", "$title $artist")
+                put("params", YT_SONGS_FILTER)
+                put("context", youtubeMusicContext())
+            }
             val response = ApiClient.httpClient.post(YT_MUSIC_SEARCH_URL) {
                 contentType(ContentType.Application.Json)
-                setBody(gson.toJson(body))
+                setBody(body.toString())
                 header("User-Agent", "Mozilla/5.0")
             }
-            val root = gson.fromJson(response.body<ByteArray>().decodeToString(), JsonObject::class.java)
+            val root = Json.parseToJsonElement(response.body<ByteArray>().decodeToString()).jsonObject
             val wanted = SongTitle.parse(title)
             val found = songRows(root).firstNotNullOfOrNull { row ->
-                val id = row.getAsJsonObject("playlistItemData")?.get("videoId")?.asString ?: return@firstNotNullOfOrNull null
-                val columns = row.getAsJsonArray("flexColumns") ?: return@firstNotNullOfOrNull null
+                val id = row.objectAt("playlistItemData")?.textAt("videoId") ?: return@firstNotNullOfOrNull null
+                val columns = row.arrayAt("flexColumns") ?: return@firstNotNullOfOrNull null
                 fun text(i: Int): String {
-                    if (i >= columns.size()) return ""
-                    val runs = columns[i].asJsonObject
-                        .getAsJsonObject("musicResponsiveListItemFlexColumnRenderer")
-                        ?.getAsJsonObject("text")?.getAsJsonArray("runs") ?: return ""
-                    return runs.joinToString("") { it.asJsonObject.get("text")?.asString.orEmpty() }
+                    val runs = columns.getOrNull(i)?.jsonObject
+                        ?.objectAt("musicResponsiveListItemFlexColumnRenderer")
+                        ?.objectAt("text")?.arrayAt("runs") ?: return ""
+                    return runs.joinToString("") { it.jsonObject.textAt("text").orEmpty() }
                 }
                 val rowTitle = text(0)
                 val length = SongTitle.clockSeconds(text(1).substringAfterLast(" • "))
@@ -402,17 +396,45 @@ object RecommenderApi {
     }
 
     /** Song rows from a YouTube Music (songs-filtered) search response, best first. */
-    private fun songRows(node: com.google.gson.JsonElement, out: MutableList<JsonObject> = mutableListOf()): List<JsonObject> {
-        when {
-            node.isJsonObject -> {
-                val obj = node.asJsonObject
-                obj.getAsJsonObject("musicResponsiveListItemRenderer")?.let { out += it }
-                obj.entrySet().forEach { songRows(it.value, out) }
+    private fun songRows(node: JsonElement, out: MutableList<JsonObject> = mutableListOf()): List<JsonObject> {
+        when (node) {
+            is JsonObject -> {
+                node.objectAt("musicResponsiveListItemRenderer")?.let { out += it }
+                node.values.forEach { songRows(it, out) }
             }
-            node.isJsonArray -> node.asJsonArray.forEach { songRows(it, out) }
+            is JsonArray -> node.forEach { songRows(it, out) }
+            else -> Unit
         }
         return out
     }
+
+    private fun youtubeMusicContext() = buildJsonObject {
+        put("client", buildJsonObject {
+            put("hl", "en-IN")
+            put("gl", "IN")
+            put("clientName", "WEB_REMIX")
+            put("clientVersion", "1.20251203.02.00")
+        })
+    }
+
+    private fun JsonObject.objectAt(name: String): JsonObject? = this[name]?.jsonObject
+    private fun JsonObject.arrayAt(name: String): JsonArray? = this[name]?.jsonArray
+    private fun JsonObject.textAt(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
+
+    private fun JsonObject.radioTracks(): JsonArray? = objectAt("contents")
+        ?.objectAt("singleColumnMusicWatchNextResultsRenderer")
+        ?.objectAt("tabbedRenderer")
+        ?.objectAt("watchNextTabbedResultsRenderer")
+        ?.arrayAt("tabs")?.firstOrNull()?.jsonObject
+        ?.objectAt("tabRenderer")
+        ?.objectAt("content")
+        ?.objectAt("musicQueueRenderer")
+        ?.objectAt("content")
+        ?.objectAt("playlistPanelRenderer")
+        ?.arrayAt("contents")
+
+    private fun JsonObject.firstRunText(name: String): String? =
+        objectAt(name)?.arrayAt("runs")?.firstOrNull()?.jsonObject?.textAt("text")
 
     /**
      * Fetch full radio queue recommendations from YouTube Music.
@@ -428,52 +450,35 @@ object RecommenderApi {
         Log.d(TAG, "fetchFullRadioQueue called with videoId: $videoId")
 
         return try {
-            val context = mapOf(
-                "client" to mapOf(
-                    "hl" to "en-IN",
-                    "gl" to "IN",
-                    "clientName" to "WEB_REMIX",
-                    "clientVersion" to "1.20251203.02.00"
-                )
-            )
+            val context = youtubeMusicContext()
 
             // STEP 1: Get Radio Playlist ID
             Log.d(TAG, "Step 1: Getting radio playlist ID")
-            val step1Payload = mapOf(
-                "videoId" to videoId,
-                "context" to context
-            )
+            val step1Payload = buildJsonObject {
+                put("videoId", videoId)
+                put("context", context)
+            }
 
             val step1Response = ApiClient.httpClient.post(YT_MUSIC_API_URL) {
                 contentType(ContentType.Application.Json)
-                setBody(gson.toJson(step1Payload))
+                setBody(step1Payload.toString())
                 header("User-Agent", "Mozilla/5.0")
             }
 
             val step1Body: ByteArray = step1Response.body()
-            val root = gson.fromJson(step1Body.decodeToString(), JsonObject::class.java)
+            val root = Json.parseToJsonElement(step1Body.decodeToString()).jsonObject
 
             val playlistId = try {
-                val watchEndpoint = root.getAsJsonObject("contents")
-                    .getAsJsonObject("singleColumnMusicWatchNextResultsRenderer")
-                    .getAsJsonObject("tabbedRenderer")
-                    .getAsJsonObject("watchNextTabbedResultsRenderer")
-                    .getAsJsonArray("tabs")[0].asJsonObject
-                    .getAsJsonObject("tabRenderer")
-                    .getAsJsonObject("content")
-                    .getAsJsonObject("musicQueueRenderer")
-                    .getAsJsonObject("content")
-                    .getAsJsonObject("playlistPanelRenderer")
-                    .getAsJsonArray("contents")[0].asJsonObject
-                    .getAsJsonObject("playlistPanelVideoRenderer")
-                    .getAsJsonObject("menu")
-                    .getAsJsonObject("menuRenderer")
-                    .getAsJsonArray("items")[0].asJsonObject
-                    .getAsJsonObject("menuNavigationItemRenderer")
-                    .getAsJsonObject("navigationEndpoint")
-                    .getAsJsonObject("watchEndpoint")
-
-                watchEndpoint.get("playlistId").asString
+                root.radioTracks()?.firstOrNull()?.jsonObject
+                    ?.objectAt("playlistPanelVideoRenderer")
+                    ?.objectAt("menu")
+                    ?.objectAt("menuRenderer")
+                    ?.arrayAt("items")?.firstOrNull()?.jsonObject
+                    ?.objectAt("menuNavigationItemRenderer")
+                    ?.objectAt("navigationEndpoint")
+                    ?.objectAt("watchEndpoint")
+                    ?.textAt("playlistId")
+                    ?: return emptyList()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to extract playlist ID: ${e.message}", e)
                 return emptyList()
@@ -482,36 +487,25 @@ object RecommenderApi {
             Log.d(TAG, "Got playlist ID: $playlistId")
 
             // STEP 2: Fetch Full Queue
-            Log.d(TAG, "Step 2: Fetching full queue")
-            val step2Payload = mapOf(
-                "videoId" to videoId,
-                "playlistId" to playlistId,
-                "isAudioOnly" to true,
-                "tunerSettingValue" to "AUTOMIX_SETTING_NORMAL",
-                "context" to context
-            )
+            val step2Payload = buildJsonObject {
+                put("videoId", videoId)
+                put("playlistId", playlistId)
+                put("isAudioOnly", true)
+                put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL")
+                put("context", context)
+            }
 
             val step2Response = ApiClient.httpClient.post(YT_MUSIC_API_URL) {
                 contentType(ContentType.Application.Json)
-                setBody(gson.toJson(step2Payload))
+                setBody(step2Payload.toString())
                 header("User-Agent", "Mozilla/5.0")
             }
 
             val step2Body: ByteArray = step2Response.body()
-            val queueRoot = gson.fromJson(step2Body.decodeToString(), JsonObject::class.java)
+            val queueRoot = Json.parseToJsonElement(step2Body.decodeToString()).jsonObject
 
             val tracks = try {
-                queueRoot.getAsJsonObject("contents")
-                    .getAsJsonObject("singleColumnMusicWatchNextResultsRenderer")
-                    .getAsJsonObject("tabbedRenderer")
-                    .getAsJsonObject("watchNextTabbedResultsRenderer")
-                    .getAsJsonArray("tabs")[0].asJsonObject
-                    .getAsJsonObject("tabRenderer")
-                    .getAsJsonObject("content")
-                    .getAsJsonObject("musicQueueRenderer")
-                    .getAsJsonObject("content")
-                    .getAsJsonObject("playlistPanelRenderer")
-                    .getAsJsonArray("contents")
+                queueRoot.radioTracks() ?: return emptyList()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to extract tracks: ${e.message}", e)
                 return emptyList()
@@ -520,8 +514,8 @@ object RecommenderApi {
             // A real radio starts with its seed. YouTube sometimes answers with an unrelated
             // generic list instead (seen on device: a Seedhe Maut seed returned folk/bhajan
             // trending songs); queueing that poisons the whole session, so reject it.
-            val firstId = tracks.firstOrNull()?.asJsonObject
-                ?.getAsJsonObject("playlistPanelVideoRenderer")?.get("videoId")?.asString
+            val firstId = tracks.firstOrNull()?.jsonObject
+                ?.objectAt("playlistPanelVideoRenderer")?.textAt("videoId")
             if (firstId != videoId) {
                 Log.w(TAG, "Radio for $videoId starts with $firstId, not the seed; ignoring it")
                 return emptyList()
@@ -533,29 +527,14 @@ object RecommenderApi {
             tracks.forEachIndexed { index, el ->
                 if (index == 0) return@forEachIndexed // Skip first track
 
-                if (!el.asJsonObject.has("playlistPanelVideoRenderer")) return@forEachIndexed
-
                 try {
-                    val node = el.asJsonObject.getAsJsonObject("playlistPanelVideoRenderer")
+                    val node = el.jsonObject.objectAt("playlistPanelVideoRenderer") ?: return@forEachIndexed
+                    val videoIdRec = node.textAt("videoId") ?: return@forEachIndexed
+                    val title = node.firstRunText("title") ?: return@forEachIndexed
 
-                    val videoIdRec = node.get("videoId")?.asString ?: return@forEachIndexed
-
-                    val title = node.getAsJsonObject("title")
-                        ?.getAsJsonArray("runs")?.get(0)?.asJsonObject
-                        ?.get("text")?.asString ?: return@forEachIndexed
-
-                    // Extract artist from shortBylineText runs (all runs combined)
-                    // Path: shortBylineText.runs[*].text → join all text
-                    val artist = extractArtistFromRuns(
-                        node.getAsJsonObject("shortBylineText")
-                            ?.getAsJsonArray("runs")
-                    )
-
-                    // Extract duration from lengthText
+                    val artist = extractArtistFromRuns(node.objectAt("shortBylineText")?.arrayAt("runs"))
                     val duration = try {
-                        node.getAsJsonObject("lengthText")
-                            ?.getAsJsonArray("runs")?.get(0)?.asJsonObject
-                            ?.get("text")?.asString
+                        node.firstRunText("lengthText")
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not extract duration for ${title}: ${e.message}")
                         null
@@ -586,6 +565,76 @@ object RecommenderApi {
         }
     }
 
+    /** A Spotify result accepted as the same song as a YouTube item, with its scores. */
+    data class SpotifyMatch(
+        val track: SpotifyTrack,
+        val titleSimilarity: Double,
+        val durationSimilarity: Double,
+        val confidence: Double,
+    )
+
+    /**
+     * Which of Spotify's top 5 [tracks] is the same song as [rec], or null if none is.
+     *
+     * The title has to match: the same core title and version ([SongTitle.parse]), or a close
+     * spelling. Artist and length alone are not enough. Without that gate, another song by the
+     * same artist of about the same length scored 0.97 and was accepted (Trending "Jawani Pa"
+     * played "Janua Se Jeet Jayi", "Casa Tupka Anthemo" played "Millionaire").
+     */
+    fun bestSpotifyMatch(rec: YouTubeRecommendation, tracks: List<SpotifyTrack>): SpotifyMatch? {
+        val youtubeDurationSec = parseDurationToSeconds(rec.duration)
+        val youtubeArtists = parseArtists(rec.artist)
+        val ourTitle = SongTitle.parse(rec.title)
+        var best: SpotifyMatch? = null
+
+        for (spotifyTrack in tracks.take(5)) {
+            val spotifyDurationSec = spotifyTrack.durationMs / 1000
+            // A clearly different length is a different recording (live, extended, wrong song).
+            if (youtubeDurationSec != null && abs(youtubeDurationSec - spotifyDurationSec) > 20) continue
+
+            val rawTitleSim = similarity(rec.title, spotifyTrack.name)
+            val cleanTitleSim = similarity(cleanTitle(rec.title), cleanTitle(spotifyTrack.name))
+            // A different version (remix vs original, live vs studio) is not the same song even
+            // when the bare titles match: judge it on the raw title and halve that.
+            val titleSimilarity = if (SongTitle.differentVersion(rec.title, spotifyTrack.name)) rawTitleSim * 0.5
+            else maxOf(rawTitleSim, cleanTitleSim)
+            val theirTitle = SongTitle.parse(spotifyTrack.name)
+            val sameCoreTitle = ourTitle.core.isNotEmpty() && ourTitle.core == theirTitle.core &&
+                ourTitle.versions == theirTitle.versions
+            if (!sameCoreTitle && titleSimilarity < MIN_TITLE_SIMILARITY) continue
+
+            val spotifyArtists = parseArtists(spotifyTrack.artists.joinToString(", ") { it.name })
+            val artistSimilarity = artistListSimilarity(spotifyArtists, youtubeArtists)
+            val durSim = durationSimilarity(youtubeDurationSec, spotifyDurationSec)
+
+            // Text confidence: 70% artist, 30% title
+            val textConfidence = (titleSimilarity * 0.3) + (artistSimilarity * 0.7)
+            var confidence = (textConfidence * 0.6) + (durSim * 0.4)
+            // Boost for excellent artist matches
+            confidence += when {
+                artistSimilarity >= 0.9 -> 0.15
+                artistSimilarity >= 0.7 -> 0.1
+                artistSimilarity >= 0.5 -> 0.05
+                else -> 0.0
+            }
+
+            val accepted = when {
+                titleSimilarity >= 0.8 && durSim >= 0.8 && confidence >= 0.75 -> true
+                titleSimilarity >= 0.7 && durSim >= 0.6 && confidence >= 0.65 -> true
+                durSim >= 0.95 && confidence >= 0.5 -> true
+                confidence >= 0.7 -> true
+                else -> false
+            }
+            if (accepted && confidence > (best?.confidence ?: 0.0)) {
+                best = SpotifyMatch(spotifyTrack, titleSimilarity, durSim, confidence)
+            }
+        }
+        return best
+    }
+
+    /** Below this (and without the same core title) a Spotify result is a different song. */
+    private const val MIN_TITLE_SIMILARITY = 0.7
+
     /**
      * Validate a single YouTube recommendation against Spotify.
      * Returns a ValidatedRecommendation if the match is accepted, null otherwise.
@@ -613,83 +662,27 @@ object RecommenderApi {
                 return null
             }
 
-            // Try top 5 Spotify results for best matching
-            var bestMatch: SpotifyTrack? = null
-            var bestConfidence = 0.0
-            var bestTitleSimilarity = 0.0
-            var bestDurationSimilarity = 0.0
-
-            for (spotifyTrack in spotifyResults.take(5)) {
-                val rawTitleSim = similarity(rec.title, spotifyTrack.name)
-                val cleanTitleSim = similarity(cleanTitle(rec.title), cleanTitle(spotifyTrack.name))
-                // A different version (remix vs original, live vs studio) is not the same song even
-                // when the bare titles match: judge it on the raw title and halve that.
-                val titleSimilarity = if (SongTitle.differentVersion(rec.title, spotifyTrack.name)) rawTitleSim * 0.5
-                else maxOf(rawTitleSim, cleanTitleSim)
-
-                val spotifyArtists = parseArtists(spotifyTrack.artists.joinToString(", ") { it.name })
-                val youtubeArtists = parseArtists(rec.artist)
-                val artistSimilarity = artistListSimilarity(spotifyArtists, youtubeArtists)
-
-                val youtubeDurationSec = parseDurationToSeconds(rec.duration)
-                val spotifyDurationSec = spotifyTrack.durationMs / 1000
-                val durSim = durationSimilarity(youtubeDurationSec, spotifyDurationSec)
-                // A clearly different length is a different recording (live, extended, wrong song).
-                if (youtubeDurationSec != null && abs(youtubeDurationSec - spotifyDurationSec) > 20) continue
-
-                // Text confidence: 70% artist, 30% title
-                val textConfidence = (titleSimilarity * 0.3) + (artistSimilarity * 0.7)
-                var overallConfidence = (textConfidence * 0.6) + (durSim * 0.4)
-
-                // Boost for excellent artist matches
-                if (artistSimilarity >= 0.9) {
-                    overallConfidence += 0.15
-                } else if (artistSimilarity >= 0.7) {
-                    overallConfidence += 0.1
-                } else if (artistSimilarity >= 0.5) {
-                    overallConfidence += 0.05
-                }
-
-                if (overallConfidence > bestConfidence) {
-                    bestConfidence = overallConfidence
-                    bestMatch = spotifyTrack
-                    bestTitleSimilarity = titleSimilarity
-                    bestDurationSimilarity = durSim
-                }
-            }
-
-            // Acceptance criteria
-            val shouldAccept = when {
-                bestTitleSimilarity >= 0.8 && bestDurationSimilarity >= 0.8 && bestConfidence >= 0.75 -> true
-                bestTitleSimilarity >= 0.7 && bestDurationSimilarity >= 0.6 && bestConfidence >= 0.65 -> true
-                bestDurationSimilarity >= 0.95 && bestConfidence >= 0.5 && bestTitleSimilarity >= 0.05 -> true
-                bestConfidence >= 0.7 -> true
-                else -> false
-            }
-
-            if (bestMatch != null && shouldAccept && bestMatch.externalUrls.spotify != null) {
-                val officialScore = getOfficialScore(rec.title)
-
+            val match = bestSpotifyMatch(rec, spotifyResults)
+            val spotifyUrl = match?.track?.externalUrls?.spotify
+            if (match != null && spotifyUrl != null) {
+                val bestMatch = match.track
                 Log.d(
                     TAG,
-                    "✓ Validated [$ytIndex]: ${bestMatch.name} by ${bestMatch.artists.first().name} (Title: ${(bestTitleSimilarity * 100).toInt()}%, Duration: ${(bestDurationSimilarity * 100).toInt()}%, Conf: ${(bestConfidence * 100).toInt()}%)"
+                    "✓ Validated [$ytIndex]: ${bestMatch.name} by ${bestMatch.artists.first().name} (Title: ${(match.titleSimilarity * 100).toInt()}%, Duration: ${(match.durationSimilarity * 100).toInt()}%, Conf: ${(match.confidence * 100).toInt()}%)"
                 )
 
                 return ValidatedRecommendation(
                     youtubeVideoId = rec.id,
                     title = bestMatch.name,
                     artist = bestMatch.artists.joinToString(", ") { it.name },
-                    spotifyUrl = bestMatch.externalUrls.spotify,
-                    confidence = bestConfidence,
-                    isOfficial = officialScore > 0.0,
+                    spotifyUrl = spotifyUrl,
+                    confidence = match.confidence,
+                    isOfficial = getOfficialScore(rec.title) > 0.0,
                     durationSec = bestMatch.durationMs / 1000,
                     ytIndex = ytIndex
                 )
             } else {
-                Log.d(
-                    TAG,
-                    "✗ Rejected [$ytIndex]: ${rec.title} (Title ${(bestTitleSimilarity * 100).toInt()}%, Duration ${(bestDurationSimilarity * 100).toInt()}%, Conf ${(bestConfidence * 100).toInt()}%)"
-                )
+                Log.d(TAG, "✗ Rejected [$ytIndex]: ${rec.title} (no Spotify result with the same title, length and artist)")
             }
         } catch (e: OfflineException) {
             throw e // Propagate offline to stop all batches

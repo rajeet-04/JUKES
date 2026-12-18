@@ -10,32 +10,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.juke.ui.theme.JUKETheme
 
-@Preview(name = "JUKE glyphs · light", showBackground = true)
 @Composable
-private fun LightIconPreview() = IconSheet(dark = false)
-
-@Preview(name = "JUKE glyphs · dark", showBackground = true)
-@Composable
-private fun DarkIconPreview() = IconSheet(dark = true)
-
-@Preview(name = "JUKE glyphs · RTL", showBackground = true)
-@Composable
-private fun RtlIconPreview() {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        IconSheet(dark = false)
-    }
-}
-
-@Composable
-private fun IconSheet(dark: Boolean) {
+internal fun JukeIconSheet(dark: Boolean) {
     val icons = listOf(
         "Home" to JukeIcons.Home, "Selected" to JukeIcons.HomeSelected,
         "Search" to JukeIcons.Search, "Library" to JukeIcons.Library,

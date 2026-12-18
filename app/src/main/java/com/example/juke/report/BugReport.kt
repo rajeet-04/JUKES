@@ -32,11 +32,12 @@ object BugReport {
         val app: Map<String, String>,
         val jam: Map<String, String>?,
         val logs: String,
-        val kind: String
+        val kind: String,
+        val image: String? = null
     )
 
     @Serializable
-    private data class Filed(val issue: Int)
+    private data class Filed(val issue: Int, val id: String? = null)
 
     private val SECRETS = Regex("(authorization|bearer|token|secret|api[_-]?key|password|key)([\"'\\s:=]+)[A-Za-z0-9._~+/=-]{12,}", RegexOption.IGNORE_CASE)
     private val URL_PARAMS = Regex("([?&](?:access_token|token|key|secret|code)=)[^&\\s\"']+", RegexOption.IGNORE_CASE)
@@ -93,14 +94,19 @@ object BugReport {
     }
 
     /** [kind] is "bug" or "feature"; the Worker titles and labels the issue by it. The GitHub issue number, or null if the report couldn't be sent (offline, too many reports today, ...). */
-    suspend fun send(context: Context, description: String, app: Map<String, String>, includeLogs: Boolean, kind: String = "bug"): Int? = try {
+    suspend fun send(context: Context, description: String, app: Map<String, String>, includeLogs: Boolean, kind: String = "bug", image: ByteArray? = null): Int? = try {
         val logs = if (includeLogs) recentLogs() else ""
         val res: HttpResponse = ApiClient.httpClient.post("${BuildConfig.SHARE_BASE_URL.trimEnd('/')}/report") {
             header("X-App-Secret", BuildConfig.SPOTIFY_TOKEN_KEY)
             contentType(ContentType.Application.Json)
-            setBody(Payload(AnalyticsManager.getInstance(context).installId(), scrub(description), app, jamInfo(), logs, kind))
+            setBody(Payload(AnalyticsManager.getInstance(context).installId(), scrub(description), app, jamInfo(), logs, kind,
+                image?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }))
         }
-        if (res.status.isSuccess()) res.body<Filed>().issue else null
+        if (res.status.isSuccess()) {
+            val filed = res.body<Filed>()
+            SupportReplies.addSent(context, filed.id, scrub(description))
+            filed.issue
+        } else null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

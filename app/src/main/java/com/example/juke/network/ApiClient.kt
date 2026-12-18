@@ -21,9 +21,8 @@ import kotlinx.serialization.json.Json
 object ApiClient {
 
     /**
-     * One OkHttp connection pool for the API calls and the player (see PlaybackService): the
-     * player's first request to the backend reuses the connection that prepare/poll just opened,
-     * so a stream starts without a fresh TCP + TLS handshake.
+     * Shared transport for API calls, artwork and playback. Same-origin playback requests can
+     * reuse the connection opened by prepare/poll. Coil and Media3 manage their own disk caches.
      */
     val okHttp: OkHttpClient = OkHttpClient.Builder()
         .retryOnConnectionFailure(true)

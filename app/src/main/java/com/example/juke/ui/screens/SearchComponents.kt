@@ -24,9 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +77,7 @@ import com.example.juke.ui.components.SearchResultItemM3
 import com.example.juke.ui.components.SwipeToAddNextContainer
 import com.example.juke.ui.components.TrackListSkeleton
 import com.example.juke.ui.components.onRightClick
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.theme.GlassCard
 import com.example.juke.ui.theme.GlassLevel
@@ -474,7 +472,7 @@ internal fun EmptySearchState(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 40.dp)
         ) {
-            val icon = if (isQueryEmpty) JukeIcons.MusicNote else Icons.Outlined.SearchOff
+            val icon = if (isQueryEmpty) JukeIcons.MusicNote else ExtendedMaterialIcons.SearchOff
             val title = if (isQueryEmpty) "Find your next song" else "No results found"
             val subtitle = if (isQueryEmpty) "Search for songs, artists, playlists or albums"
             else "Try a different spelling or keyword"
@@ -551,7 +549,7 @@ internal fun RecentSearches(
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.History,
+                    imageVector = ExtendedMaterialIcons.History,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)

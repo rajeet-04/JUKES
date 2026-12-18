@@ -6,6 +6,7 @@ import { account, authed } from './account';
 import { claimInstalls, precompute, wrapped } from './wrapped';
 import { spotifyToken } from './spotify';
 import { createReport, REPORT_KEEP_MS } from './report';
+import { admin, installReplies } from './support';
 
 export interface Env {
     KV: KVNamespace;
@@ -21,6 +22,7 @@ export interface Env {
     POSTHOG_API_HOST?: string; // private query API host, e.g. https://us.posthog.com
     POSTHOG_PROJECT_ID?: string;
     POSTHOG_PERSONAL_API_KEY?: string; // secret: personal API key with query read
+    ADMIN_API_KEY?: string; // secret: bearer key for /admin/requests (answering in-app requests); the routes 404 until it is set
 }
 
 const SHARE_TTL_S = 7 * 86400;               // sliding: reads push expiry out again
@@ -113,6 +115,7 @@ export default {
         if (event.cron !== DAILY_CRON) return precompute(env); // the December-night Wrapped trigger
         await env.DB.prepare('DELETE FROM shares WHERE expires_at < ?').bind(Date.now()).run();
         await env.DB.prepare('DELETE FROM reports WHERE created_at < ?').bind(Date.now() - REPORT_KEEP_MS).run();
+        await env.DB.prepare('DELETE FROM report_images WHERE created_at < ?').bind(Date.now() - REPORT_KEEP_MS).run();
     },
 
     async fetch(request: Request, env: Env): Promise<Response> {
@@ -125,6 +128,8 @@ export default {
         }
         if (m?.[1] === 'p') return landing(env, m[2]);
         if (pathname === '/report' && request.method === 'POST') return createReport(request, env);
+        if (pathname === '/report/replies' && request.method === 'GET') return installReplies(request, env);
+        if (pathname.startsWith('/admin/requests')) return admin(request, env, pathname);
         if (pathname === '/crash' && request.method === 'POST') return createCrash(request, env);
         if (pathname === '/jam' && request.method === 'POST') return createJam(request, env);
         const jam = pathname.match(/^\/(jam|j)\/([A-HJKMNP-Za-hjkmnp-z2-9]{6})(\/ws)?$/);

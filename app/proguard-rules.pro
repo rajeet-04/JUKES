@@ -40,8 +40,7 @@
 # -----------------------------------------------------------------
 # No package-wide keeps on our own models, Room entities or API classes: they cost ~1.6% of the
 # program (R8 config analyzer, 3.2.4). kotlinx.serialization ships its own -if rules for every
-# @Serializable class, Room keeps RoomDatabase subclasses (the _Impl lookup), and Gson here only
-# writes Maps and reads JsonObject, so nothing reaches our classes by reflected name.
+# @Serializable class, and Room keeps its RoomDatabase subclasses for the _Impl lookup.
 
 # Keep JNI/Native methods if you use any (Standard safety)
 -keepclasseswithmembernames class * {
@@ -61,14 +60,11 @@
 # 3. GSON & SERIALIZATION RULES
 # -----------------------------------------------------------------
 
-# Keep generic type signatures (Crucial for Gson parsing List<Track>, etc.)
+# Keep metadata used by library serializers, including the PostHog SDK's Gson adapters.
 -keepattributes Signature
 -keepattributes *Annotation*
 -keepattributes EnclosingMethod
 -keepattributes InnerClasses
-
-# Gson's own consumer rules cover TypeToken/TypeAdapter; JsonObject and friends are called
-# directly, so they need no keep.
 
 # Note: an earlier "-assumenosideeffects class androidx.media3.extractor.<fmt>.** { *; }" block
 # was removed. It saved nothing (DefaultExtractorsFactory still references every extractor) and

@@ -649,8 +649,8 @@ object JukesApi {
     fun warmupVideo(videoId: String, source: String? = null, resolveOnly: Boolean = false) =
         warm("v:$videoId" + if (resolveOnly) ":r" else "", buildJsonObject { put("video_id", videoId) }, source, resolveOnly)
 
-    /** Server limit is 30 warmups/min per IP; stay well under it and never warm a song twice in a row. */
-    private const val WARMUPS_PER_MINUTE = 20
+    /** Server limit is 60 warmups/min per IP; stay well under it and never warm a song twice in a row. */
+    private const val WARMUPS_PER_MINUTE = 40
     private const val REWARM_AFTER_MS = 30 * 60_000L
     private val warmed = LinkedHashMap<String, Long>()
     private val recentWarmups = ArrayDeque<Long>()

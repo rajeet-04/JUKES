@@ -23,12 +23,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,6 +76,7 @@ import com.example.juke.ui.components.player.PlayerControls
 import com.example.juke.ui.components.player.PlayerProgress
 import com.example.juke.ui.components.player.QueueBottomSheetContent
 import com.example.juke.ui.components.playerStage
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.theme.GlassBackdrop
 import com.example.juke.ui.components.playerBackdrop
@@ -1221,7 +1216,7 @@ fun PlayerHeader(
                         DropdownMenuItem(
                             text = { Text("Speed ${if (playbackSpeed % 1f == 0f) playbackSpeed.toInt().toString() else playbackSpeed.toString()}×") },
                             leadingIcon = {
-                                Icon(Icons.Outlined.Speed, contentDescription = null)
+                                Icon(ExtendedMaterialIcons.Speed, contentDescription = null)
                             },
                             onClick = onCycleSpeed
                         )
@@ -1236,7 +1231,7 @@ fun PlayerHeader(
                         DropdownMenuItem(
                             text = { Text("Sleep Timer") },
                             leadingIcon = {
-                                Icon(Icons.Outlined.Timer, contentDescription = null)
+                                Icon(ExtendedMaterialIcons.Timer, contentDescription = null)
                             },
                             onClick = {
                                 showMenu = false
@@ -1291,7 +1286,7 @@ fun PlayerHeader(
                             DropdownMenuItem(
                                 text = { Text("Song Volume") },
                                 leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                                    Icon(ExtendedMaterialIcons.VolumeUpFilled, contentDescription = null)
                                 },
                                 onClick = {
                                     showMenu = false
@@ -1310,7 +1305,7 @@ fun PlayerHeader(
                                 )
                             },
                             leadingIcon = {
-                                Icon(Icons.Outlined.Translate, contentDescription = null)
+                                Icon(ExtendedMaterialIcons.Translate, contentDescription = null)
                             },
                             onClick = {
                                 showMenu = false
@@ -1326,7 +1321,7 @@ fun PlayerHeader(
                                 text = { Text(if (hasBlacklisted) "Manage Blocked Artists" else "Block Artist") },
                                 leadingIcon = {
                                     Icon(
-                                        Icons.Outlined.Block,
+                                        ExtendedMaterialIcons.BlockOutlined,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.error
                                     )

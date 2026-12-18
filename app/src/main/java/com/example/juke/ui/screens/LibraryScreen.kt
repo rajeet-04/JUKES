@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,6 +84,7 @@ import com.example.juke.ui.components.LibraryTrackItem
 import com.example.juke.ui.components.SearchHeader
 import com.example.juke.ui.components.SwipeToAddNextContainer
 import com.example.juke.ui.components.TrackListSkeleton
+import com.example.juke.ui.icons.ExtendedMaterialIcons
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.ui.theme.GlassCard
 import com.example.juke.ui.theme.glassPane
@@ -567,7 +567,7 @@ fun LibraryScreen(
                             modifier = Modifier.padding(32.dp)
                         ) {
                             Icon(
-                                imageVector = if (uiState.searchQuery.isNotEmpty()) Icons.Outlined.SearchOff
+                                imageVector = if (uiState.searchQuery.isNotEmpty()) ExtendedMaterialIcons.SearchOff
                                 else if (uiState.showFavoritesOnly) JukeIcons.Heart
                                 else JukeIcons.Library,
                                 contentDescription = null,

@@ -8,6 +8,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
+import com.example.juke.network.ApiClient
 
 class JukeApplication : Application(), ImageLoaderFactory {
 
@@ -22,7 +23,7 @@ class JukeApplication : Application(), ImageLoaderFactory {
         // Build the heavy singletons (HTTP client, Room open + migrations, stream cache) on a
         // background thread so the first frame and PlaybackService.onCreate find them ready.
         Thread {
-            com.example.juke.network.ApiClient.httpClient
+            ApiClient.httpClient
             com.example.juke.database.MusicDatabase.getDatabase(this).openHelper.writableDatabase
             com.example.juke.services.PlaybackService.StreamCacheManager.getCache(this)
         }.apply { name = "startup-warmup"; priority = Thread.NORM_PRIORITY - 1; start() }
@@ -44,6 +45,7 @@ class JukeApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .okHttpClient { ApiClient.okHttp }
             .memoryCache {
                 MemoryCache.Builder(this)
                     // 25% of heap — keep aggressive in-memory caching for fast track switches

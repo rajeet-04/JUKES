@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.juke"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "3.3.1"
+        versionCode = 38
+        versionName = "3.3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -97,6 +97,8 @@ android {
                 keepRules { ignoreFrom("com.posthog:posthog-android") }
             }
             proguardFiles("proguard-rules.pro", "posthog-rules.pro")
+            // Gradle signs with the debug key only as a placeholder. Run tools/sign-release.sh on the APK
+            // before it ships: it adds the release key and the rotation lineage (docs/RELEASE_SIGNING.md).
             signingConfig = signingConfigs.getByName("debug")
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
@@ -145,7 +147,15 @@ android {
 
 dependencies {
     implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.messaging) {
+        // FCM uses Firebase's data transport only to export delivery metrics to BigQuery, which is
+        // off unless turned on in the manifest. Without it FirebaseMessaging gets a null
+        // TransportFactory and skips that export (MessagingAnalytics.logToFirelog). The one class FCM
+        // still names, the TransportBackend qualifier, is stubbed in app/src/main/java.
+        exclude(group = "com.google.firebase", module = "firebase-datatransport")
+        exclude(group = "com.google.android.datatransport", module = "transport-runtime")
+        exclude(group = "com.google.android.datatransport", module = "transport-backend-cct")
+    }
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.core.ktx)
@@ -157,10 +167,9 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.navigation.compose)
 
     // Kotlin
@@ -196,9 +205,6 @@ dependencies {
     implementation(libs.haze2.blur)
     implementation(libs.haze2.glass)
 
-    // Gson
-    implementation(libs.gson)
-
     // PostHog
     implementation(libs.posthog.android)
 
@@ -210,5 +216,6 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

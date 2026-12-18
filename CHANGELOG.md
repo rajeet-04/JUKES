@@ -2,6 +2,29 @@
 
 ## Changelog
 
+## [3.3.2-stable] - 2026-12-18
+
+Android. Changes since 3.3.1-stable, from 2026-12-07. The backend changes (support replies, memory caps, yt-dlp 2026.12.06, original audio track) ship on the server and need no update.
+
+### Added
+
+- **Help & feedback.** The lightbulb on Home opens one sheet with three tabs: Request a feature, Report a bug and Answers. Answers to your requests are written by hand and arrive in the app, only on the phone that asked. A dot on the lightbulb says there is a new one, and answers stay readable after the server forgets them. "Report a bug" moved here from Settings.
+- **Screenshots.** A request or bug report can carry one screenshot. It is private: it never goes on the public GitHub issue and is deleted after 30 days.
+- **An invitation to register.** Without an account, JUKES asks every 3 days (never over an update) and says what an account gives you: your library on every phone, and Spun in December. Registered users who have not connected YouTube Music get a second invitation, to connect it for radio that follows their own taste. Both close with "Not now".
+
+### Changed
+
+- **Faster start.** Home's data loads while the first frame draws, the three database queries run in parallel, and the last network feed is painted from a copy on disk. Cold start on the test phone, 10 runs each: first draw 230 to 209 ms, fully drawn 394 to 248 ms.
+- **Speed dial.** The 5 most played songs stay and 4 more are drawn from the next 15, new each day. Still one song per artist.
+- **Smaller APK.** 133 KB less from audio-only players, and the app no longer carries the extended icon set, Gson or a second HTTP client.
+- **Warmup.** The app may ask the server for up to 40 song warmups a minute, up from 20.
+
+### Fixed
+
+- **Wrong song on Trending and radio.** A song could be matched to another song by the same artist of about the same length, so "Jawani Pa" played "Janua Se Jeet Jayi". A match now needs the same title, and artists joined with "&" by YouTube Music count as the same artists Spotify lists.
+- **Back from an artist.** Going back to an artist screen reloads that artist instead of showing the last one you opened.
+- **Spun reports that did not upload.** The daily listening report is retried inside the same app open, a day the server refuses no longer holds back the days after it, and the app records why an upload failed so it can be traced.
+
 ## [3.3.1-stable] - 2026-12-07
 
 Android. Changes since 3.3.0-stable, from 2026-12-05. The backend changes ship on the server and need no update.

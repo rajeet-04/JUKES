@@ -292,7 +292,7 @@ internal fun Soundtrack(r: WrappedReport, page: Int, muted: Boolean, chosen: Son
 }
 
 /** Renderers whose audio passes through [tap] (16-bit PCM, which the tap works on). */
-private fun tappedRenderers(context: Context, tap: WrappedTap) = object : DefaultRenderersFactory(context) {
+private fun tappedRenderers(context: Context, tap: WrappedTap) = object : com.example.juke.services.AudioOnlyRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context).setEnableFloatOutput(false).setAudioProcessors(arrayOf(tap)).build()
 }

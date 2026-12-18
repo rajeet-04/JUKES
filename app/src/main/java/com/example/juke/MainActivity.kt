@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +80,7 @@ import com.example.juke.ui.theme.JUKETheme
 import com.example.juke.ui.theme.LocalHazeState
 import com.example.juke.utils.rememberJukeHaptics
 import com.example.juke.viewmodels.AlbumDetailViewModel
+import com.example.juke.viewmodels.HomeViewModel
 import com.example.juke.viewmodels.MusicViewModel
 import com.example.juke.viewmodels.PlaylistDetailViewModel
 import com.example.juke.viewmodels.SearchViewModel
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity() {
         com.example.juke.push.Push.askPermissionOnce(this)
 
         enableEdgeToEdge()
+        ViewModelProvider(this)[HomeViewModel::class.java].preload()
         com.example.juke.ui.theme.GlassPrefs.solid =
             getSharedPreferences("ui_prefs", MODE_PRIVATE).getBoolean("solid_surfaces", false)
         com.example.juke.ambient.AmbientPrefs.enabled =
@@ -177,6 +180,8 @@ class MainActivity : ComponentActivity() {
 
                 // --- UPDATE CHECK LOGIC ---
                 var updateAvailable by remember { mutableStateOf<GithubRelease?>(null) }
+                // Which invitation is up: "account" (not registered), "youtube" (registered, no YouTube Music linked), or none.
+                var nudge by remember { mutableStateOf<String?>(null) }
                 val updateDownloadState by UpdateManager.downloadState.collectAsStateWithLifecycle()
 
                 LaunchedEffect(Unit) {
@@ -191,8 +196,18 @@ class MainActivity : ComponentActivity() {
                         com.example.juke.report.CrashReporter.sendPending(context.applicationContext)
                     }
                     updateAvailable = UpdateManager.checkForUpdates(context)
-
-
+                    // Answers to this user's requests: fetched quietly, the lightbulb on Home shows a dot.
+                    com.example.juke.report.SupportReplies.refresh(context)
+                    // One invitation at most every 3 days, never over an update: register first, then link YouTube Music.
+                    val which = when {
+                        com.example.juke.account.Account.email.value == null -> "account"
+                        com.example.juke.network.JukesApi.session.value == com.example.juke.network.JukesApi.Session.OFF -> "youtube"
+                        else -> null
+                    }
+                    if (updateAvailable == null && which != null && com.example.juke.ui.components.AccountNudge.due(context)) {
+                        delay(2_000.milliseconds)
+                        if (updateAvailable == null) nudge = which
+                    }
                 }
 
                 val manualRelease by UpdateManager.manualRelease.collectAsStateWithLifecycle()
@@ -219,6 +234,32 @@ class MainActivity : ComponentActivity() {
                             updateAvailable?.let { if (!it.isCritical) UpdateManager.snooze(context, it) }
                             updateAvailable = null
                             UpdateManager.clearDownloadState()
+                        }
+                    )
+                }
+                if (nudge == "account" && com.example.juke.account.Account.email.value == null) {
+                    com.example.juke.ui.components.AccountNudgeSheet(
+                        onCreate = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            nudge = null
+                            navController.navigate("settings") // the account form is its first card
+                        },
+                        onDismiss = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            nudge = null
+                        }
+                    )
+                }
+                if (nudge == "youtube") {
+                    com.example.juke.ui.components.YoutubeNudgeSheet(
+                        onConnect = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            nudge = null
+                            navController.navigate("settings/youtube")
+                        },
+                        onDismiss = {
+                            com.example.juke.ui.components.AccountNudge.markShown(context)
+                            nudge = null
                         }
                     )
                 }
@@ -540,6 +581,8 @@ class MainActivity : ComponentActivity() {
                             composable(Screen.Home.route) {
                                 HomeScreen(
                                     musicViewModel = musicViewModel,
+                                    homeViewModel = activityViewModelProvider[HomeViewModel::class.java],
+                                    reportFullyDrawn = { ready -> ReportDrawnWhen { ready } },
                                     onSettingsClick = { navController.navigate("settings") },
                                     onSearchClick = { query ->
                                         if (query != null) activityViewModelProvider[SearchViewModel::class.java].apply {
@@ -649,9 +692,19 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            composable("artist/{artistId}") {
+                            composable("artist/{artistId}") { entry ->
                                 val searchViewModel =
                                     activityViewModelProvider[SearchViewModel::class.java]
+                                // The artist state is one shared copy: opening artist B from A overwrites A's.
+                                // When this route enters composition (also on back from B or an album), make
+                                // sure the state belongs to this route's artist, else load it again.
+                                val routeArtistId = entry.arguments?.getString("artistId")
+                                LaunchedEffect(routeArtistId) {
+                                    val shown = searchViewModel.artistDetailState.value
+                                    if (routeArtistId != null && shown.artist?.id != routeArtistId && !shown.isLoading) {
+                                        searchViewModel.loadArtistDetailsById(routeArtistId)
+                                    }
+                                }
                                 ArtistDetailScreen(
                                     searchViewModel = searchViewModel,
                                     musicViewModel = musicViewModel,
