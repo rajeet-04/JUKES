@@ -16,7 +16,7 @@ kotlin { jvmToolchain(21) }
 // Reference the Android sources directly (no drift); Android-only files are excluded below and
 // re-implemented under src/main/kotlin.
 val androidSrc = rootProject.file("app/src/main/java")
-val androidOnly = listOf(
+val androidOnly = (listOf(
     "MainActivity.kt", "JukeApplication.kt", "services/UpdateManager.kt", "services/MusicService.kt.keep", "ui/theme/Glass.kt", "ui/theme/Type.kt",
     "services/PlaybackService.kt", "services/AutoLibrary.kt",
     "services/BoostAudioProcessor.kt", "services/EdgeSilenceProcessor.kt",
@@ -25,7 +25,9 @@ val androidOnly = listOf(
     "ui/screens/YoutubeSignInScreen.kt",
     "ui/icons/JukeIconPreview.kt", "ui/icons/ExtendedMaterialIcons.kt", "database/MusicDatabase.kt", "push/Push.kt",
     "ambient/AmbientWaves.kt", "ambient/LevelMeterProcessor.kt",
-).map { "com/example/juke/$it" }
+    // Spun is phone-only (ExoPlayer story, audio taps, share sheet); desktop gets a stub. The photo picker's JPEG step and ExoPlayer's renderer factory have desktop twins or no use here.
+    "report/ReportImage.kt", "services/AudioOnlyRenderersFactory.kt",
+) + rootProject.file("app/src/main/java/com/example/juke/wrapped").listFiles { f -> f.extension == "kt" }!!.map { "wrapped/${it.name}" }).map { "com/example/juke/$it" }
 val stageAndroid = tasks.register<Sync>("stageAndroid") {
     from(androidSrc) {
         androidOnly.forEach { exclude(it) }
@@ -34,6 +36,10 @@ val stageAndroid = tasks.register<Sync>("stageAndroid") {
             filter { it.replace("import androidx.lifecycle.viewmodel.compose.viewModel", "import com.example.juke.desktop.viewModel") }
             // a right click opens the song menu, like a long press on the phone
             filter { it.replace("import androidx.compose.foundation.combinedClickable", "import com.example.juke.desktop.combinedClickable") }
+        }
+        // test tags as resource ids are an Android UiAutomator thing
+        filesMatching("**/HomeScreen.kt") {
+            filter { it.replace("import androidx.compose.ui.semantics.testTagsAsResourceId", "").replace(".semantics { testTagsAsResourceId = true }", "") }
         }
         // desktop's one search bar lives in the top bar
         filesMatching("**/SearchScreen.kt") {

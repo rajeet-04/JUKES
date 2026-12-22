@@ -25,6 +25,24 @@ class AudioEffectController private constructor(context: Context) {
     private val _isNormalizationEnabled = MutableStateFlow(prefs.getBoolean("normalization_enabled", false))
     val isNormalizationEnabled: StateFlow<Boolean> = _isNormalizationEnabled.asStateFlow()
 
+    // Loudness settings: stored so the shared settings screen works, but nothing on desktop applies them yet.
+    private val _loudnessLevel = MutableStateFlow(runCatching { com.example.juke.audio.LoudnessLevel.valueOf(prefs.getString("loudness_level", null) ?: "") }.getOrDefault(com.example.juke.audio.LoudnessLevel.BALANCED))
+    val loudnessLevel: StateFlow<com.example.juke.audio.LoudnessLevel> = _loudnessLevel.asStateFlow()
+    private val _allowLoudnessBoost = MutableStateFlow(prefs.getBoolean("loudness_allow_boost", true))
+    val allowLoudnessBoost: StateFlow<Boolean> = _allowLoudnessBoost.asStateFlow()
+    private val _isEvenOutEnabled = MutableStateFlow(prefs.getBoolean("even_out_enabled", false))
+    val isEvenOutEnabled: StateFlow<Boolean> = _isEvenOutEnabled.asStateFlow()
+    private val _loudnessMode = MutableStateFlow(runCatching { com.example.juke.audio.LoudnessMode.valueOf(prefs.getString("loudness_mode", null) ?: "") }.getOrDefault(com.example.juke.audio.LoudnessMode.AUTO))
+    val loudnessMode: StateFlow<com.example.juke.audio.LoudnessMode> = _loudnessMode.asStateFlow()
+    val targetLufs: StateFlow<Float> = MutableStateFlow(com.example.juke.audio.GainPlanner.DEFAULT_TARGET_LUFS)
+    val measuredTrackCount: StateFlow<Int> = MutableStateFlow(0)
+    fun setLoudnessLevel(level: com.example.juke.audio.LoudnessLevel) { _loudnessLevel.value = level; prefs.edit { putString("loudness_level", level.name) } }
+    fun setAllowLoudnessBoost(allow: Boolean) { _allowLoudnessBoost.value = allow; prefs.edit { putBoolean("loudness_allow_boost", allow) } }
+    fun setEvenOutEnabled(enabled: Boolean) { _isEvenOutEnabled.value = enabled; prefs.edit { putBoolean("even_out_enabled", enabled) } }
+    fun setLoudnessMode(mode: com.example.juke.audio.LoudnessMode) { _loudnessMode.value = mode; prefs.edit { putString("loudness_mode", mode.name) } }
+    fun songOffsetDb(mediaId: String): Float = prefs.getFloat("offset_$mediaId", 0f)
+    fun setSongOffsetDb(mediaId: String, db: Float) = prefs.edit { putFloat("offset_$mediaId", db) }
+
     /** Called on the FX thread for each new player. */
     fun attach(p: MediaPlayer) { player = p; apply() }
 

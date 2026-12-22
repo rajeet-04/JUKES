@@ -25,6 +25,7 @@ open class Context {
     val packageName: String get() = "com.example.juke"
     val contentResolver = ContentResolver()
     private val prefs = HashMap<String, Prefs>()
+    @Synchronized fun deleteSharedPreferences(name: String): Boolean { prefs.remove(name); return File(dataDir, "prefs/$name.properties").delete() }
     @Synchronized fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs.getOrPut(name) { Prefs(File(dataDir, "prefs/$name.properties")) }
     @Suppress("UNCHECKED_CAST") fun <T> getSystemService(c: Class<T>): T = (if (c == android.net.ConnectivityManager::class.java) android.net.ConnectivityManager() else error("no service ${c.simpleName}")) as T
     fun getSystemService(name: String): Any? = if (name == CONNECTIVITY_SERVICE) android.net.ConnectivityManager() else null
