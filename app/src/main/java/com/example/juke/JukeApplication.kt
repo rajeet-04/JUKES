@@ -20,12 +20,15 @@ class JukeApplication : Application(), ImageLoaderFactory {
         com.example.juke.report.CrashReporter.install(this)
         com.example.juke.push.Push.init(this)
         android.os.Handler(mainLooper).postDelayed({ com.example.juke.analytics.AnalyticsManager.setup(this) }, 1_500)
+        com.example.juke.network.SpotifyApi.init(this)
         // Build the heavy singletons (HTTP client, Room open + migrations, stream cache) on a
         // background thread so the first frame and PlaybackService.onCreate find them ready.
         Thread {
             ApiClient.httpClient
             com.example.juke.database.MusicDatabase.getDatabase(this).openHelper.writableDatabase
             com.example.juke.services.PlaybackService.StreamCacheManager.getCache(this)
+            // Last, so it can't delay the others: the first search then finds a token waiting.
+            kotlinx.coroutines.runBlocking { com.example.juke.network.SpotifyApi.prefetchToken() }
         }.apply { name = "startup-warmup"; priority = Thread.NORM_PRIORITY - 1; start() }
         // Progressive playback (Audio settings), on by default
         com.example.juke.network.JukesApi.progressiveEnabled =

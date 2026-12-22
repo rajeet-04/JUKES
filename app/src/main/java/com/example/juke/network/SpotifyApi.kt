@@ -128,9 +128,22 @@ object SpotifyApi {
         val format: String? = null
     )
 
-    private var accessToken: String? = null
-    private var tokenExpiryTime: Long = 0
+    private var tokens = SpotifyTokenCache()
     private val tokenMutex = Mutex()
+
+    /** Keep the token across launches; call once from Application.onCreate. */
+    fun init(context: android.content.Context) {
+        val prefs = context.applicationContext.getSharedPreferences("spotify_token", android.content.Context.MODE_PRIVATE)
+        tokens = SpotifyTokenCache(
+            load = { prefs.getString("token", null)?.let { it to prefs.getLong("expires_at", 0L) } },
+            save = { token, at -> prefs.edit().putString("token", token).putLong("expires_at", at).apply() },
+        )
+    }
+
+    /** Fetch the token now (no-op while the saved one is fresh), so the first search doesn't wait for it. */
+    suspend fun prefetchToken() {
+        try { getAccessToken() } catch (e: Exception) { Log.d(TAG, "Token prefetch skipped: ${e.message}") }
+    }
 
     // Dynamic market code (set from app preferences)
     var defaultMarket: String = "US"
@@ -149,10 +162,7 @@ object SpotifyApi {
      */
     private suspend fun getAccessToken(): String {
         tokenMutex.withLock {
-            // Check if current token is still valid (with 5 minute buffer)
-            if (accessToken != null && System.currentTimeMillis() < tokenExpiryTime - 300000) {
-                return accessToken!!
-            }
+            tokens.valid()?.let { return it }
 
             Log.d(TAG, "Requesting new Spotify OAuth token")
 
@@ -189,15 +199,14 @@ object SpotifyApi {
                     )
                 }
 
-                accessToken = tokenResponse.accessToken
-                tokenExpiryTime = System.currentTimeMillis() + (tokenResponse.expiresIn * 1000L)
+                tokens.put(tokenResponse.accessToken, tokenResponse.expiresIn)
 
                 Log.d(
                     TAG,
                     "Successfully obtained access token (expires in ${tokenResponse.expiresIn}s)"
                 )
 
-                return accessToken!!
+                return tokenResponse.accessToken
 
             } catch (e: OfflineException) {
                 throw e // Already typed, propagate as-is
