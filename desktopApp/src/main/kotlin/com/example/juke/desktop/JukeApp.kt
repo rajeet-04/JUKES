@@ -171,6 +171,12 @@ fun JukeApp() {
             }
         }
 
+        // MainActivity, which loads this on the phone, isn't part of the desktop build
+        remember {
+            com.example.juke.ambient.AmbientPrefs.enabled =
+                context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getBoolean("ambient_waves", true)
+        }
+
         // --- UPDATE CHECK LOGIC ---
         var updateAvailable by remember { mutableStateOf<GithubRelease?>(null) }
         val updateDownloadState by UpdateManager.downloadState.collectAsStateWithLifecycle()
@@ -532,14 +538,16 @@ fun JukeApp() {
             // Backdrop source: the ambient light field and every screen scroll inside it,
             // so the floating glass (tab bar, mini player) blurs what is really behind it.
             // Ambient layer below the page source: cards inside the page refract it.
-            Box(Modifier.fillMaxSize().hazeSource(hazeState, zIndex = -1f).background(GlassBackdrop.color(isGlassDark()))) {
-                val art = uiState.extractedColors
-                com.example.juke.ambient.AmbientWaves(
-                    playing = uiState.isPlaying && !showPlayerModal,
-                    colors = art?.let { listOf(it.primary, it.secondary, it.tertiary) }.orEmpty(),
-                    dark = isGlassDark()
-                )
+            val art = uiState.extractedColors
+            val ambientPlaying = uiState.isPlaying && !showPlayerModal
+            val ambientColors = art?.let { listOf(it.primary, it.secondary, it.tertiary) }.orEmpty()
+            val ambientDark = isGlassDark()
+            Box(Modifier.fillMaxSize().hazeSource(hazeState, zIndex = -1f).background(GlassBackdrop.color(ambientDark))) {
+                // Still glow in the same colours, so the glass tints with the song.
+                com.example.juke.ambient.AmbientGlow(ambientPlaying, ambientColors, ambientDark)
             }
+            // Outside the haze source: as a source, every wave frame re-blurred every glass surface (issue #41).
+            com.example.juke.ambient.AmbientWaves(ambientPlaying, ambientColors, ambientDark)
             Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
             Row(modifier = Modifier.fillMaxSize().then(if (desktop) Modifier.padding(top = innerPadding.calculateTopPadding(), bottom = innerPadding.calculateBottomPadding(), start = 8.dp, end = 8.dp) else Modifier),
                 horizontalArrangement = Arrangement.Start) {

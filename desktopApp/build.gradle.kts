@@ -41,6 +41,10 @@ val stageAndroid = tasks.register<Sync>("stageAndroid") {
         filesMatching("**/HomeScreen.kt") {
             filter { it.replace("import androidx.compose.ui.semantics.testTagsAsResourceId", "").replace(".semantics { testTagsAsResourceId = true }", "") }
         }
+        // the lyrics sweep asks for frames at 30 fps, not every vsync
+        filesMatching("**/KaraokeText.kt") {
+            filter { it.replace("import androidx.compose.runtime.withFrameMillis", "import com.example.juke.desktop.withFrameMillis") }
+        }
         // desktop's one search bar lives in the top bar
         filesMatching("**/SearchScreen.kt") {
             filter { it.replace("            SearchInput(", "            if (false) SearchInput(") }
