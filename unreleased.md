@@ -2,7 +2,20 @@
 
 ## Since 3.3.2-stable (2026-12-18)
 
-Nothing yet.
+Android. Changes since 3.3.2-stable, from 2026-12-18. The backend changes ship on the server and need no update.
+
+### Changed
+
+- **Spotify token kept between launches.** The token was held in memory only, so every cold start asked the server for it before the first search (about 2.6 s of a 4.7 s song start in the 12 Dec test). It is now saved in a small private file and loaded on the next launch, and the start-up thread fetches a fresh one when the saved one has under 5 minutes left. Not yet timed on a phone.
+
+### Fixed
+
+- **Warm-up report for radio, Mix and queue songs.** The `warmup_prepare` event looked a song's warm-up up by title only, so songs warmed by video id (radio, Mix, the next songs in the queue) were reported as not warmed. It now matches by id first, then by title. This changes the analytics only, not playback.
+
+### Backend (server only)
+
+- **Resolver memory.** The warm resolver ran out of memory three times in 24 hours. Its Node heap is now 256 MB (was 192) and its container limit 448 MB (was 320). The cause of the growth is not found.
+- **Resolver failure log.** A failed request now records the HTTP status Google's servers returned, to find out why about 8% of cold songs fall back to the slow path.
 
 ## Overview (earlier work, after v2.3.2-beta, 2026-04-27)
 
