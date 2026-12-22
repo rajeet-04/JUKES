@@ -384,7 +384,7 @@ object JukesApi {
                 }
                 wlog("prepare '$title' -> ${prepared.status} pool=${prepared.pool} video=${prepared.videoId} after ${elapsed()}ms")
                 noteLoudness(prepared.videoId, prepared.loudnessLufs, prepared.loudnessPeak)
-                reportPrepare(title, artist, prepared, elapsed())
+                reportPrepare(title, artist, prepared, elapsed(), videoId)
                 // The server picks the best match; the app makes the final call.
                 // An id we sent was already validated by the radio/Spotify match; only title searches need our check.
                 // artist_relaxed: the title must still match, only the credited artist may differ.
@@ -677,20 +677,29 @@ object JukesApi {
     }
 
     /** What this app instance warmed, to join with the prepare that follows (permanent record: PostHog `warmup_prepare`). */
-    private class WarmInfo(val source: String?, val resolveOnly: Boolean, val at: Long)
+    internal class WarmInfo(val source: String?, val resolveOnly: Boolean, val at: Long)
     private val warmInfo = LinkedHashMap<String, WarmInfo>()
     private val warmSent = java.util.concurrent.atomic.AtomicInteger()
     private val warmSkipped = java.util.concurrent.atomic.AtomicInteger()
 
-    @Synchronized private fun noteWarm(key: String, info: WarmInfo) {
+    @Synchronized internal fun noteWarm(key: String, info: WarmInfo) {
         warmInfo[key] = info
         if (warmInfo.size > 500) warmInfo.remove(warmInfo.keys.first())
     }
 
     @Synchronized private fun warmFor(key: String): WarmInfo? = warmInfo[key] ?: warmInfo["$key:r"]
 
-    private fun reportPrepare(title: String, artist: String, prepared: Prepared, ms: Long) {
-        val info = warmFor("t:${title.trim().lowercase()}|${artist.split(", ").first().trim().lowercase()}")
+    /**
+     * The warm this prepare follows. A warm sent for a video id (radio, mix, the queue) is stored under
+     * `v:<id>`, one sent for a title under `t:<title>|<artist>`; a prepare by id has the first, a prepare
+     * by title the second, and either can follow either kind of warm.
+     */
+    @Synchronized internal fun warmForPrepare(title: String, artist: String, videoId: String?): WarmInfo? =
+        videoId?.takeIf { it.isNotBlank() }?.let { warmFor("v:$it") }
+            ?: warmFor("t:${title.trim().lowercase()}|${artist.split(", ").first().trim().lowercase()}")
+
+    private fun reportPrepare(title: String, artist: String, prepared: Prepared, ms: Long, videoId: String?) {
+        val info = warmForPrepare(title, artist, videoId ?: prepared.videoId)
         com.example.juke.analytics.AnalyticsManager.log("warmup_prepare", mapOf(
                 "status" to prepared.status,
                 "pool" to (prepared.pool ?: "unknown"),

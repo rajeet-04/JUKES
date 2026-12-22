@@ -297,4 +297,22 @@ class JukesApiTest {
         assertTrue(JukesApi.admitWarmup("a", t0 + 31 * 60_000L))      // re-warm after 30 min
         JukesApi.resetWarmups()
     }
+
+    @Test
+    fun prepareFindsItsWarmByVideoIdOrByTitle() {
+        JukesApi.noteWarm("v:warmById11", JukesApi.WarmInfo("queue", resolveOnly = false, at = 1L))
+        JukesApi.noteWarm("v:resolveOnly1:r", JukesApi.WarmInfo("mix", resolveOnly = true, at = 2L))
+        JukesApi.noteWarm("t:some title|some artist", JukesApi.WarmInfo("playlist", resolveOnly = false, at = 3L))
+
+        // A prepare by id follows a warm sent for that id (radio, mix, the queue), full or resolve-only.
+        assertEquals("queue", JukesApi.warmForPrepare("Whatever", "Anyone", "warmById11")?.source)
+        assertEquals("mix", JukesApi.warmForPrepare("Whatever", "Anyone", "resolveOnly1")?.source)
+        // A prepare by title follows a warm sent for the title; only the first credited artist counts.
+        assertEquals("playlist", JukesApi.warmForPrepare("Some Title", "Some Artist, Other", null)?.source)
+        // The id wins over the title when both were warmed.
+        assertEquals("queue", JukesApi.warmForPrepare("Some Title", "Some Artist", "warmById11")?.source)
+        // Nothing warmed: no match, so the event says "none".
+        assertNull(JukesApi.warmForPrepare("Unwarmed", "Nobody", "neverWarmed1"))
+        assertNull(JukesApi.warmForPrepare("Unwarmed", "Nobody", ""))
+    }
 }
