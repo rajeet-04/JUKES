@@ -163,7 +163,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun playNextPending(id: String) {
         val current = _uiState.value.currentTrack ?: return
-        queueManager.copyPendingNext(id, current)
+        queueManager.copyPendingNext(id, current) { resolveInstantStream(it, playNext = true) }
     }
 
     private val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -598,7 +598,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // is playing now (playback kept going with ready songs while it loaded).
         viewModelScope.launch {
             queueManager.playNextReady.collect { track ->
-                if (!playbackManager.insertNext(track)) {
+                if (playbackManager.insertNext(track)) {
+                    hydrateQueuedStream(track)
+                } else {
                     Toast.makeText(getApplication(), "Couldn't queue \"${track.title}\"", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -997,7 +999,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * Insert a track so it plays immediately after the current track.
      */
     fun addNext(track: Track) {
-        addNext(listOf(track))
+        addNext(listOf(track)) { added -> if (added) hydrateQueuedStream(track) }
     }
 
     /** Insert selected songs after the current song, preserving pause, position and incoming order. */
@@ -1052,7 +1054,43 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun resolveQueueTrack(spotdownSong: SpotdownSong, useStreamMode: Boolean): Track {
+    // Called on IO. A queued stream can cache as soon as it is inserted, even if the current
+    // song has minutes left. Play Now gives the player first use of the connection.
+    private suspend fun resolveInstantStream(song: SpotdownSong, playNext: Boolean): Track =
+        musicService.streamTrackInstant(
+            song = song,
+            pinnedUuids = _uiState.value.queue.mapTo(HashSet()) { it.uuid },
+            cachedAudioFile = playbackManager::cachedAudioFile,
+            awaitCacheStart = { id ->
+                if (playNext) {
+                    playbackManager.queueFlow.first { id in it }
+                } else {
+                    combine(playbackManager.currentTrackIdFlow, playbackManager.isPlayingFlow) { current, playing ->
+                        current == id && playing
+                    }.first { it }
+                }
+            },
+            onLocalFileReady = { completed ->
+                val local = withContext(Dispatchers.IO) {
+                    database.withTransaction {
+                        val latest = trackDao.getTrackByUuid(completed.uuid)?.toTrack() ?: completed
+                        mergeCompletedStream(completed, latest).also { trackDao.insertTrack(it.toEntity()) }
+                    }
+                }
+                playbackManager.replaceTrackInQueue(local.uuid, local, seamlessIfPlaying = true)
+                queueManager.replaceTrackInQueue(local.uuid, local)
+                updateTrackInUiState(local)
+            }
+        ).also { trackDao.insertTrack(it.toEntity()) }
+
+    private fun hydrateQueuedStream(track: Track) {
+        if (!track.isStream) return
+        if (track.syncedLyrics.isNullOrBlank() && track.plainLyrics.isNullOrBlank()) refreshLyrics(track)
+        if (track.ytVideoId.isNullOrBlank()) refreshYtVideoId(track)
+    }
+
+    private suspend fun resolveQueueTrack(spotdownSong: SpotdownSong, useStreamMode: Boolean, next: Boolean = false): Track {
+        if (next && useStreamMode) return resolveInstantStream(spotdownSong, playNext = true)
         return if (useStreamMode) {
             Log.d(
                 "MusicViewModel",
@@ -1135,7 +1173,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 queueManager.notifyDownloadStarted(trackToNotify)
 
                 val track = withContext(Dispatchers.IO) {
-                    resolveQueueTrack(spotdownSong, useStreamMode)
+                    resolveQueueTrack(spotdownSong, useStreamMode, next)
                 }
                 if (next) addNext(track) else addToQueue(listOf(track))
             } catch (e: Exception) {
@@ -1297,54 +1335,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(isLoading = true) }
 
                 try {
-                    val pinnedUuids = _uiState.value.queue.map { it.uuid }.toSet()
-
                     val httpTrack = withContext(Dispatchers.IO) {
-                        musicService.streamTrackInstant(
-                            song = song,
-                            forceSpotmateFirst = true,
-                            pinnedUuids = pinnedUuids,
-                            cachedAudioFile = playbackManager::cachedAudioFile,
-                            awaitPlaybackStarted = { trackId ->
-                                combine(
-                                    playbackManager.currentTrackIdFlow,
-                                    playbackManager.isPlayingFlow
-                                ) { currentId, playing -> currentId == trackId && playing }
-                                    .first { it }
-                            },
-                            onLocalFileReady = { completedTrack ->
-                                val localTrack = withContext(Dispatchers.IO) {
-                                    database.withTransaction {
-                                        val latest = trackDao.getTrackByUuid(completedTrack.uuid)?.toTrack() ?: completedTrack
-                                        val merged = mergeCompletedStream(completedTrack, latest)
-                                        trackDao.insertTrack(merged.toEntity())
-                                        merged
-                                    }
-                                }
-                                // Background download finished — swap ExoPlayer source to local file.
-                                // seamlessIfPlaying=true keeps audio uninterrupted during the swap.
-                                val swapped = playbackManager.replaceTrackInQueue(
-                                    oldMediaId = localTrack.uuid,
-                                    newTrack = localTrack,
-                                    seamlessIfPlaying = true
-                                )
-                                // Update DB and in-memory queue with the local file path
-                                queueManager.replaceTrackInQueue(localTrack.uuid, localTrack)
-                                _uiState.update { state ->
-                                    val newQueue = state.queue.map {
-                                        if (it.uuid == localTrack.uuid) localTrack else it
-                                    }
-                                    state.copy(
-                                        queue = newQueue,
-                                        currentTrack = if (state.currentTrack?.uuid == localTrack.uuid) localTrack else state.currentTrack
-                                    )
-                                }
-                                Log.d("MusicViewModel", "Swapped to local file for '${localTrack.title}' (swapped=$swapped)")
-                            }
-                        ).also { track ->
-                            // Persist the HTTP-URI track to DB so queue survives app restart
-                            trackDao.insertTrack(track.toEntity())
-                        }
+                        resolveInstantStream(song, playNext = false)
                     }
 
                     // Play immediately from the HTTP URL
@@ -1457,7 +1449,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     resolveQueueTrack(
                         spotdownSong,
-                        useStreamMode = queueManager.isStreamMode
+                        useStreamMode = queueManager.isStreamMode,
+                        next = true
                     )
                 }
                 addNext(trackToQueue)

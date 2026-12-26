@@ -62,7 +62,9 @@ class MusicService(private val context: Context) {
     ): SpotifyApi.DirectDownloadRequest {
         val durationSec = SpotifyApi.parseDuration(song.duration)
         return when (source) {
-            Source.BACKEND -> AlexaBackendApi.getDownloadRequest(song.title, song.artist, durationSec, live)
+            Source.BACKEND -> AlexaBackendApi.getDownloadRequest(
+                song.title, song.artist, durationSec, live, videoId = if (live) song.ytVideoId else null
+            )
             Source.SPOTSAVER -> SpotsaverApi.getDownloadRequest(song.title, song.artist, durationSec)
             Source.GAMEPVZ -> SpotifyApi.getGamepvzDownloadRequest(song.url).let {
                 if (live) it.copy(url = com.example.juke.network.gamepvzStreamUrl(it.url)) else it
@@ -558,10 +560,9 @@ class MusicService(private val context: Context) {
 
 
     /**
-     * Instant-play path: resolves the direct MP3 URL and returns a Track immediately so
-     * ExoPlayer can start streaming from the network URL right away (sub-second start).
+     * Play Now and Play Next can use the HLS playlist before the complete file is available.
      *
-     * Simultaneously kicks off a background download via [FastDownloader] to save the full
+     * After [awaitCacheStart], a background download via [FastDownloader] saves the full
      * file to [stream_files/]. When the download completes, [onLocalFileReady] is called
      * with the updated Track (localUri pointing to the local file) so the caller can swap
      * the ExoPlayer source for better persistence and LRU caching.
@@ -578,7 +579,7 @@ class MusicService(private val context: Context) {
         song: SpotdownSong,
         forceSpotmateFirst: Boolean = true,
         pinnedUuids: Set<String> = emptySet(),
-        awaitPlaybackStarted: suspend (String) -> Unit,
+        awaitCacheStart: suspend (String) -> Unit,
         cachedAudioFile: (String) -> File? = { null },
         onLocalFileReady: suspend (Track) -> Unit
     ): Track {
@@ -725,7 +726,8 @@ class MusicService(private val context: Context) {
             artist = song.artist,
             thumbnailUri = song.thumbnail.ifBlank { null },
             durationSec = durationSec,
-            localUri = resolvedRequest.url,   // <-- HTTP URL, not a file path
+            localUri = resolvedRequest.url,
+            ytVideoId = JukesApi.videoIdOf(resolvedRequest.url) ?: song.ytVideoId ?: existing?.ytVideoId,
             isStream = true,
             isFavourite = existing?.isFavourite ?: false,
             playCount = existing?.playCount ?: 0,
@@ -744,8 +746,8 @@ class MusicService(private val context: Context) {
         val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         bgScope.launch {
             try {
-                // Give the player's initial HTTP connection exclusive access to this URL.
-                withTimeout(60_000L.milliseconds) { awaitPlaybackStarted(uuid) }
+                // Wait for queue insertion or the start of immediate playback before caching.
+                withTimeout(60_000L.milliseconds) { awaitCacheStart(uuid) }
                 Log.d(tag, "streamTrackInstant: background download started for '${song.title}'")
                 if (!streamDir.exists()) streamDir.mkdirs()
                 val finalFile = File(streamDir, "${uuid}_stream.mp3")

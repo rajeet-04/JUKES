@@ -8,6 +8,7 @@ import com.example.juke.network.JukesApi
 import com.example.juke.database.MusicDatabase
 import com.example.juke.database.toEntity
 import com.example.juke.database.toTrack
+import com.example.juke.models.SpotdownSong
 import com.example.juke.models.Track
 import com.example.juke.network.OfflineException
 import com.example.juke.network.RecommenderApi
@@ -492,14 +493,15 @@ class QueueManager private constructor(private val context: Context) {
      * a copy is fetched now (ahead of everything else) and put after whatever is playing once it
      * is ready, so playback carries on with ready songs while it loads.
      */
-    fun copyPendingNext(id: String, current: Track): Boolean {
+    fun copyPendingNext(id: String, current: Track, streamNext: suspend (SpotdownSong) -> Track): Boolean {
         val rec = pendingRecs.firstOrNull { it.id == id } ?: return false
         if (_heldNext.value.any { it.id == id }) return false
         _heldNext.update { listOf(pendingSong(rec, loading = true)) + it }
         val gen = sessionGen.get()
         sessionScope.launch {
             val track = try {
-                copies[rec.id] ?: inFlight[rec.id]?.await() ?: resolveRecommendation(rec, current, allowQueued = true)
+                copies[rec.id] ?: inFlight[rec.id]?.await()
+                    ?: resolveRecommendation(rec, current, allowQueued = true, streamNext = streamNext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1123,7 +1125,8 @@ class QueueManager private constructor(private val context: Context) {
     private suspend fun resolveRecommendation(
         rec: RecommenderApi.YouTubeRecommendation,
         current: Track,
-        allowQueued: Boolean = false
+        allowQueued: Boolean = false,
+        streamNext: (suspend (SpotdownSong) -> Track)? = null
     ): Track? {
         val validated = try {
             previewMatches.remove(rec.id) ?: RecommenderApi.matchOnSpotify(rec)
@@ -1151,6 +1154,7 @@ class QueueManager private constructor(private val context: Context) {
         _downloadingTracks.update { it + info }
         try {
             val song = SpotifyApi.spotifyTrackToSong(SpotifyApi.getTrack(spotifyId)).copy(ytVideoId = rec.id)
+            if (isStreamMode && streamNext != null) return streamNext(song)
             return if (isStreamMode) {
                 // Pin queued uuids so cache eviction never removes a file about to be played.
                 val pinned = _currentQueue.value.map { it.uuid }.toSet()

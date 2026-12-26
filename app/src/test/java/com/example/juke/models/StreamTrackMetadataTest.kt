@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StreamTrackMetadataTest {
+    @Test fun lateStreamCacheKeepsPermanentDownload() {
+        val saved = Track("id", "Song", "Artist", durationSec = 180, localUri = "/music/id.mp3")
+        val cached = saved.copy(isStream = true, localUri = "/stream_files/id_stream.mp3")
+        assertEquals(saved, mergeCompletedStream(cached, saved))
+    }
+
     @Test fun downloadCompletionPreservesLyricsHydratedDuringPlayback() {
         val snapshot = Track("id", "Song", "Artist", durationSec = 180, localUri = "/stream.mp3", isStream = true)
         val latest = snapshot.copy(localUri = "https://stream", syncedLyrics = "[00:01] Lyrics", plainLyrics = "Lyrics", ytVideoId = "video", isFavourite = true, lyricsOffsetMs = 300)

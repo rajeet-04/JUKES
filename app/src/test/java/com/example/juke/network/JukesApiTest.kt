@@ -118,6 +118,20 @@ class JukesApiTest {
     private val streaming = job("downloading", ""","streamable":true,"stream_url":"$streamUrl","stream_id":"s1"""")
 
     @Test
+    fun streamablePrepare_returnsPlaylistAndVideoIdWithoutWaitingForFile() = runTest {
+        val response = json(HttpStatusCode.Accepted, """
+            {"video_id":"fsiPzT50ZiM","title":"Song","artist":"Artist","duration_ms":180000,
+             "job_id":"j1","status":"downloading","streamable":true,"stream_url":"$streamUrl"}""")
+        val request = JukesApi.requestForPlayback(
+            "Song", "Artist", 180, showPreparing = true, client = client(response), progressive = true
+        )
+        assertEquals(streamUrl, request.url)
+        assertEquals("fsiPzT50ZiM", JukesApi.videoIdOf(request.url))
+        assertEquals(1, requests.size)
+        assertTrue(request.awaitFile != null)
+    }
+
+    @Test
     fun progressive_playsStreamWhileDownloading_thenDownloadsCompletedFile() = runTest {
         val request = JukesApi.requestForPlayback(
             "Tum Hi Ho", "Arijit Singh", 262, showPreparing = true,
