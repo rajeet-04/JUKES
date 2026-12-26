@@ -46,8 +46,10 @@ class BetaUiRegressionTest {
                     onNavigateToAlbum = {}, onShareTrack = {})
             }
         }
+        val title = "LOVER BOY ROMANCE (feat. Hasan Raheem & Natasha Noorani)"
+        val artist = "Umair, Hasan Raheem, Natasha Noorani"
         compose.runOnIdle {
-            vm.playTrackLocal(Track(uuid = "layout-fixture", title = "Layout test", artist = "Artist",
+            vm.playTrackLocal(Track(uuid = "layout-fixture", title = title, artist = artist,
                 durationSec = 120, syncedLyrics = "[00:00.00]First line\n[00:30.00]Second line"))
         }
         // The ticker under the artwork opens the lyrics view in the stage, and the controls stay put.
@@ -56,6 +58,16 @@ class BetaUiRegressionTest {
             it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "Open lyrics"
         }
         compose.waitUntil(5_000) { compose.onAllNodes(ticker).fetchSemanticsNodes().isNotEmpty() }
+        for (label in listOf(title, artist)) {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(label).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(1, layout.lineCount)
+            assertEquals(label.length, layout.getLineEnd(0))
+            assertTrue(!layout.isLineEllipsized(0))
+        }
+        compose.onNodeWithText(artist).assertHasClickAction()
         compose.onNode(ticker).assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Adjust lyrics timing").assertIsDisplayed()
         compose.onNodeWithContentDescription("Playback position").assertIsDisplayed()

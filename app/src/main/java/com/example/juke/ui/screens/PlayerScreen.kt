@@ -472,22 +472,21 @@ fun PlayerScreen(
                                                 text = currentTrack.title,
                                                 style = titleStyle.copy(fontWeight = FontWeight.Bold, fontSize = if (isCompact) 20.sp else 24.sp),
                                                 color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 2,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                maxLines = 1,
+                                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                             )
                                             Text(
                                                 text = currentTrack.artist,
                                                 style = subtitleStyle,
                                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                                 maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 modifier = Modifier.clickable {
                                                     val ids = currentTrack.artistSpotifyIds
                                                     if (!ids.isNullOrEmpty()) {
                                                         if (ids.size == 1) onNavigateToArtist(ids[0])
                                                         else showArtistSelectionSheet = true
                                                     }
-                                                }
+                                                }.basicMarquee(iterations = Int.MAX_VALUE)
                                             )
                                         }
                                         if (currentTrack.isStream) {
@@ -826,7 +825,7 @@ fun PlayerScreen(
                                     style = titleStyle.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    modifier = Modifier.basicMarquee()
+                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -835,7 +834,6 @@ fun PlayerScreen(
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     maxLines = 1,
                                     modifier = Modifier
-                                        .basicMarquee()
                                         .clickable {
                                             val ids = currentTrack.artistSpotifyIds
                                             if (!ids.isNullOrEmpty()) {
@@ -843,6 +841,7 @@ fun PlayerScreen(
                                                 else showArtistSelectionSheet = true
                                             }
                                         }
+                                        .basicMarquee(iterations = Int.MAX_VALUE)
                                 )
                             }
     
