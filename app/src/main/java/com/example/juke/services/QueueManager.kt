@@ -374,6 +374,8 @@ class QueueManager private constructor(private val context: Context) {
      * @param updatedTrack The new Track object with updated metadata/paths
      */
     fun replaceTrackInQueue(trackId: String, updatedTrack: Track) {
+        // A "play next" copy is reused when the original's turn comes: it needs the new source too.
+        copies.replaceAll { _, copy -> if (copy.uuid == trackId) updatedTrack else copy }
         val currentList = _currentQueue.value.toMutableList()
         val index = currentList.indexOfFirst { it.uuid == trackId }
         if (index != -1) {

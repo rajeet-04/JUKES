@@ -439,7 +439,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.map { it.currentTrack }
                 .distinctUntilChanged { old, new -> old?.uuid == new?.uuid }
-                .collect { track ->
+                .collect { queued ->
+                    // Library lists load songs without lyrics. Read the saved row first: fetching them
+                    // again can change the text, which discards the saved romanization.
+                    var track = queued
+                    if (queued != null && queued.syncedLyrics.isNullOrBlank() && queued.plainLyrics.isNullOrBlank()) {
+                        val saved = withContext(Dispatchers.IO) { trackDao.getTrackByUuid(queued.uuid)?.toTrack() }
+                        if (saved != null && (!saved.syncedLyrics.isNullOrBlank() || !saved.plainLyrics.isNullOrBlank())) {
+                            updateTrackInUiState(saved)
+                            track = saved
+                        }
+                    }
                     val badTiming = track?.syncedLyrics?.takeIf { it.isNotBlank() }?.let { hasUntrustedTiming(it, track.durationSec) } == true
                     // Plain-only lyrics: the server may have aligned timed ones since (its background
                     // upgrade can outlast the one retry), so ask again once per session.

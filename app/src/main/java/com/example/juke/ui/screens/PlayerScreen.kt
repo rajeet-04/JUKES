@@ -334,19 +334,19 @@ fun PlayerScreen(
                 romanizedPlainLyrics = romanizedPlain
             )
 
-            val allDone = romanizedSynced?.let(complete) != false && romanizedPlain?.let(complete) != false
-            if (!allDone) continue
-            // Only a complete result is saved, so one bad fetch can't stick to the track forever.
-            if (romanizedSynced != currentTrack.romanizedSyncedLyrics ||
-                romanizedPlain != currentTrack.romanizedPlainLyrics
-            ) {
+            // Only complete results are saved, so one bad fetch can't stick to the track forever.
+            // Each is saved on its own: a failed plain text must not lose the timed one.
+            val syncedToSave = romanizedSynced?.takeIf { complete(it) && it != currentTrack.romanizedSyncedLyrics }
+            val plainToSave = romanizedPlain?.takeIf { complete(it) && it != currentTrack.romanizedPlainLyrics }
+            if (syncedToSave != null || plainToSave != null) {
                 musicViewModel.persistRomanizedLyrics(
                     track = currentTrack,
-                    romanizedSyncedLyrics = romanizedSynced,
-                    romanizedPlainLyrics = romanizedPlain
+                    romanizedSyncedLyrics = syncedToSave,
+                    romanizedPlainLyrics = plainToSave
                 )
             }
-            break
+            val allDone = romanizedSynced?.let(complete) != false && romanizedPlain?.let(complete) != false
+            if (allDone) break
         }
     }
 

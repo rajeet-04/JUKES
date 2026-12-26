@@ -10,6 +10,7 @@ import com.example.juke.database.toEntity
 import com.example.juke.database.toTrack
 import com.example.juke.models.SpotdownSong
 import com.example.juke.models.Track
+import com.example.juke.models.withSavedDetails
 import com.example.juke.models.withUpdatedLyrics
 import com.example.juke.network.ApiClient
 import com.example.juke.network.RecommenderApi
@@ -143,7 +144,7 @@ class MusicService(private val context: Context) {
         if (!streamDir.exists()) streamDir.mkdirs()
 
         val finalFile = File(streamDir, "${stableUuid}_stream.mp3")
-        val tempFile = File(streamDir, "${stableUuid}_stream.tmp")
+        val tempFile = streamTempFile(streamDir, stableUuid)
 
         // Spotsaver is primary; keep the existing legacy provider preference for fallback.
         val useGamepvzFirst = !forceSpotmateFirst && (System.currentTimeMillis() % 2L) == 0L
@@ -255,6 +256,9 @@ class MusicService(private val context: Context) {
             false
         }
     }
+
+    /** One temp file per download: the same song can be caching twice at once. */
+    private fun streamTempFile(dir: File, uuid: String) = File(dir, "${uuid}_stream.${generateUUID()}.tmp")
 
     private class WrongLengthException(message: String) : Exception(message)
 
@@ -539,7 +543,7 @@ class MusicService(private val context: Context) {
                 albumSpotifyId = song.albumSpotifyId,
                 artistSpotifyIds = song.artistSpotifyIds,
                 isStream = false
-            ).withUpdatedLyrics(
+            ).withSavedDetails(existingTrack?.toTrack()).withUpdatedLyrics(
                 syncedLyrics = syncedLyrics,
                 plainLyrics = plainLyrics
             )
@@ -636,8 +640,8 @@ class MusicService(private val context: Context) {
             lastPlayedAt = existing?.lastPlayedAt,
             downloadedAt = existing?.downloadedAt ?: System.currentTimeMillis(),
             spotifyId = song.spotifyId, albumSpotifyId = song.albumSpotifyId,
-            artistSpotifyIds = song.artistSpotifyIds
-        )
+            artistSpotifyIds = song.artistSpotifyIds, ytVideoId = song.ytVideoId
+        ).withSavedDetails(existing?.toTrack())
         val resolvedRequest = try {
             if (sourceMemory.avoided(songKey).isNotEmpty() || sourceMemory.preferred != null) {
                 // The user rejected a source for this song: go through the providers one at a time,
@@ -727,7 +731,7 @@ class MusicService(private val context: Context) {
             thumbnailUri = song.thumbnail.ifBlank { null },
             durationSec = durationSec,
             localUri = resolvedRequest.url,
-            ytVideoId = JukesApi.videoIdOf(resolvedRequest.url) ?: song.ytVideoId ?: existing?.ytVideoId,
+            ytVideoId = JukesApi.videoIdOf(resolvedRequest.url) ?: song.ytVideoId,
             isStream = true,
             isFavourite = existing?.isFavourite ?: false,
             playCount = existing?.playCount ?: 0,
@@ -735,11 +739,8 @@ class MusicService(private val context: Context) {
             downloadedAt = existing?.downloadedAt ?: System.currentTimeMillis(),
             spotifyId = song.spotifyId,
             albumSpotifyId = song.albumSpotifyId,
-            artistSpotifyIds = song.artistSpotifyIds,
-            syncedLyrics = existing?.syncedLyrics,
-            plainLyrics = existing?.plainLyrics,
-            lyricsOffsetMs = existing?.lyricsOffsetMs ?: 0L
-        )
+            artistSpotifyIds = song.artistSpotifyIds
+        ).withSavedDetails(existing?.toTrack())
 
         // Background: download the full file to stream_files/ for LRU persistence.
         // When done, call back so the caller can swap ExoPlayer's source to the local file.
@@ -751,7 +752,7 @@ class MusicService(private val context: Context) {
                 Log.d(tag, "streamTrackInstant: background download started for '${song.title}'")
                 if (!streamDir.exists()) streamDir.mkdirs()
                 val finalFile = File(streamDir, "${uuid}_stream.mp3")
-                val tempFile = File(streamDir, "${uuid}_stream.tmp")
+                val tempFile = streamTempFile(streamDir, uuid)
 
                 // A legacy `/audio/` live URL has no length; ask for the finished file instead (the
                 // server waits for the stream that is already running, so yt-dlp doesn't run twice).
@@ -996,7 +997,7 @@ class MusicService(private val context: Context) {
             artistSpotifyIds = song.artistSpotifyIds,
             isStream = true,
             lyricsOffsetMs = existing?.lyricsOffsetMs ?: 0L
-        ).withUpdatedLyrics(
+        ).withSavedDetails(existing?.toTrack()).withUpdatedLyrics(
             syncedLyrics = syncedLyrics,
             plainLyrics = plainLyrics
         )
@@ -1117,7 +1118,7 @@ class MusicService(private val context: Context) {
             artistSpotifyIds = track.artistSpotifyIds ?: stored?.artistSpotifyIds,
             isStream = false,
             lyricsOffsetMs = track.lyricsOffsetMs
-        ).withUpdatedLyrics(
+        ).withSavedDetails(stored?.toTrack() ?: track).withUpdatedLyrics(
             syncedLyrics = syncedLyrics,
             plainLyrics = plainLyrics
         )
@@ -1186,6 +1187,12 @@ class MusicService(private val context: Context) {
         try {
             val streamDir = File(context.filesDir, "stream_files")
             if (!streamDir.exists()) return
+
+            // Partial downloads left by a failure or a killed app; live ones time out well within an hour.
+            val staleBefore = System.currentTimeMillis() - 60 * 60_000L
+            streamDir.listFiles()
+                ?.filter { (it.name.endsWith(".tmp") || it.name.endsWith(".downloading")) && it.lastModified() < staleBefore }
+                ?.forEach { it.delete() }
 
             val files =
                 streamDir.listFiles()?.filter { it.isFile && it.name.endsWith("_stream.mp3") }

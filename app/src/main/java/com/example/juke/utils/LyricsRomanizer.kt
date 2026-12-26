@@ -58,22 +58,11 @@ object LyricsRomanizer {
     }
 
     /**
-     * The romanization to show for [original]: [saved] when it is complete, else a new one from
-     * [romanize]. A saved Urdu romanization is redone once per run of the app, since it may be
-     * from before the vowels came from Hindi; it stays if redoing fails (offline, rate-limited).
+     * The romanization to show for [original]: [saved] when it is complete (no request, so it works
+     * offline and does not change between plays), else a new one from [romanize].
      */
-    suspend fun current(original: String?, saved: String?, romanize: suspend (String) -> String): String? {
-        val usable = saved?.takeIf(::isFullyRomanized)
-        if (usable != null && !mayPredateVowels(original)) return usable
-        val fresh = original?.let { romanize(it) }
-        return if (usable != null && fresh?.let(::isFullyRomanized) != true) usable else fresh
-    }
-
-    /** True when [original] has an Arabic-script line this run of the app has not romanized yet. */
-    private fun mayPredateVowels(original: String?): Boolean = original.orEmpty().lineSequence()
-        .map { line -> wordStamp.replace(lrcTimestampRegex.find(line)?.groupValues?.get(2) ?: line, "").trim() }
-        .firstOrNull { scriptOf(it) == Character.UnicodeScript.ARABIC }
-        ?.let { lineCache["$DEFAULT_SOURCE_LANGUAGE::$it"] == null } ?: false
+    suspend fun current(original: String?, saved: String?, romanize: suspend (String) -> String): String? =
+        saved?.takeIf(::isFullyRomanized) ?: original?.let { romanize(it) }
 
     /** Google's ISO 15919 Punjabi ("Sōcāṁ"); a stored romanization with these is redone by [Gurmukhi]. */
     private const val ISO_MARKS = "āīūēōṁṇṭḍḻṛśṣẖḵ"
