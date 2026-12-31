@@ -34,6 +34,9 @@ class JukeApplication : Application(), ImageLoaderFactory {
         com.example.juke.network.JukesApi.progressiveEnabled =
             getSharedPreferences("music_settings_prefs", MODE_PRIVATE).getBoolean("progressive_playback", true)
         com.example.juke.network.JukesApi.init(this)
+        com.example.juke.network.JukesApi.clearRadioBrowser = {
+            com.example.juke.ui.screens.clearYoutubeLogin(this)
+        }
         // Continue any Spotify import that was cut off when the app was closed, and again each time
         // the app comes back to the foreground (the process may have been kept alive with its
         // network blocked, which parks the import).

@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.example.juke.network.JukesApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -331,6 +332,31 @@ class MainActivity : ComponentActivity() {
 
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
+                val radioSession by JukesApi.session.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) { JukesApi.checkRadioSession() }
+                var declined by androidx.compose.runtime.saveable.rememberSaveable(radioSession) {
+                    mutableStateOf(false)
+                }
+                if (radioSession == JukesApi.Session.RECONNECT && !declined &&
+                    currentRoute != null && currentRoute != "settings/youtube" &&
+                    nudge == null && updateAvailable == null && JukesApi.personalisedRadio
+                ) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { declined = true },
+                        title = { Text("Reconnect Google for personalised radio?") },
+                        text = { Text("Your YouTube Music session expired. Radio will use anonymous recommendations until you sign in again.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                declined = true
+                                navController.navigate("settings/youtube")
+                            }) { Text("Reconnect Google") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { declined = true }) { Text("Later") }
+                        }
+                    )
+                }
+
 
                 var currentMainTab by remember { mutableStateOf(Screen.Home.route) }
 

@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -180,12 +182,22 @@ object JukesApi {
     /** Settings toggle: backend (signed-in account) radio first instead of anonymous direct radio. */
     @Volatile var personalisedRadio = false
         private set
-    private val token get() = prefs?.getString("token", null)
+    // Serialize account changes, but never hold the lock during a radio lookup.
+    private val identityLock = Mutex()
+    private class Identity(val token: String?)
+    @Volatile private var identity = Identity(null)
+    internal var clearRadioBrowser: suspend () -> Unit = {}
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("jukes_identity", Context.MODE_PRIVATE).also { prefs = it }
+        restoreRadio(context.getSharedPreferences("jukes_identity", Context.MODE_PRIVATE))
+    }
+
+    internal fun restoreRadio(p: SharedPreferences) {
+        prefs = p
         personalisedRadio = p.getBoolean("personalised", false)
-        _session.value = runCatching { Session.valueOf(p.getString("session", "OFF")!!) }.getOrDefault(Session.OFF)
+        identity = Identity(p.getString("token", null)?.takeIf { it.isNotBlank() })
+        val saved = runCatching { Session.valueOf(p.getString("session", "OFF")!!) }.getOrDefault(Session.OFF)
+        _session.value = if (saved == Session.CONNECTED && identity.token == null) Session.RECONNECT else saved
     }
 
     fun setPersonalisedRadio(on: Boolean) {
@@ -193,32 +205,77 @@ object JukesApi {
         prefs?.edit { putBoolean("personalised", on) }
     }
 
-    private fun setSession(s: Session) {
-        _session.value = s
-        prefs?.edit { putString("session", s.name) }
+    private fun saveIdentity(token: String?, state: Session) {
+        identity = Identity(token)
+        prefs?.edit {
+            if (token == null) remove("token") else putString("token", token)
+            putString("session", state.name)
+            putBoolean("personalised", personalisedRadio)
+        }
+        _session.value = state
     }
 
-    /** Sends the Cookie header captured from music.youtube.com to the backend. Throws [JukesException]. */
-    suspend fun connectYoutube(cookie: String) {
-        val t = token ?: call<Issued>(ApiClient.httpClient, HttpMethod.Post, "/v1/installations").token
-            .also { prefs?.edit { putString("token", it) } }
-        check(t.isNotBlank())
-        call<Unit>(
-            ApiClient.httpClient, HttpMethod.Put, "/v1/me/youtube",
-            buildJsonObject { put("cookie", cookie); put("account_index", 0) }, auth = true
-        )
-        setSession(Session.CONNECTED)
+    @Serializable
+    private data class Connection(val connected: Boolean)
+
+    private fun JukesException.invalidToken() = http == 401 && code == "invalid_token"
+
+    private suspend fun stale(request: Identity, revoked: Boolean = false) = identityLock.withLock {
+        // Ignore responses from requests sent before disconnect or credential replacement.
+        if (identity === request) saveIdentity(if (revoked) null else request.token, Session.RECONNECT)
     }
 
-    /** Revokes the installation: deletes the stored session and token on the backend. */
-    suspend fun disconnectYoutube() {
-        if (token != null) call<Unit>(ApiClient.httpClient, HttpMethod.Delete, "/v1/me", auth = true)
-        forgetInstallation()
+    suspend fun checkRadioSession(client: HttpClient = ApiClient.httpClient) {
+        val request = identity
+        if (_session.value != Session.CONNECTED || request.token == null) return
+        try {
+            val status = call<Connection>(client, HttpMethod.Get, "/v1/me/youtube?verify=1", auth = request.token)
+            if (!status.connected) stale(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: JukesException) {
+            if (e.invalidToken()) stale(request, revoked = true)
+        } catch (_: Exception) {
+            // Offline, timeout or incompatible response. Leave the saved login alone.
+        }
     }
 
-    private fun forgetInstallation() {
-        prefs?.edit { remove("token") }
-        setSession(Session.OFF)
+    suspend fun connectYoutube(cookie: String, client: HttpClient = ApiClient.httpClient) = identityLock.withLock {
+        val existing = identity.token
+        suspend fun issue(): String {
+            val token = call<Issued>(client, HttpMethod.Post, "/v1/installations").token
+            check(token.isNotBlank())
+            saveIdentity(token, _session.value)
+            return token
+        }
+        suspend fun connect(token: String) {
+            val result = call<Connection>(
+                client, HttpMethod.Put, "/v1/me/youtube",
+                buildJsonObject { put("cookie", cookie); put("account_index", 0) }, auth = token
+            )
+            check(result.connected)
+            saveIdentity(token, Session.CONNECTED)
+        }
+        try {
+            connect(existing ?: issue())
+        } catch (e: JukesException) {
+            if (existing == null || !e.invalidToken()) throw e
+            saveIdentity(null, Session.RECONNECT)
+            connect(issue())
+        }
+    }
+
+    suspend fun disconnectYoutube(client: HttpClient = ApiClient.httpClient) = identityLock.withLock {
+        clearRadioBrowser()
+        identity.token?.let {
+            try {
+                call<Unit>(client, HttpMethod.Delete, "/v1/me", auth = it)
+            } catch (e: JukesException) {
+                if (!e.invalidToken()) throw e
+            }
+        }
+        personalisedRadio = false
+        saveIdentity(null, Session.OFF)
     }
 
     @Serializable
@@ -266,11 +323,11 @@ object JukesApi {
         method: HttpMethod,
         path: String,
         body: JsonObject? = null,
-        auth: Boolean = false,
+        auth: String? = null,
     ): T {
         val response = client.request("$base$path") {
             this.method = method
-            if (auth) token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+            auth?.let { header(HttpHeaders.Authorization, "Bearer $it") }
             if (body != null) {
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())
@@ -282,7 +339,6 @@ object JukesApi {
             @Suppress("UNCHECKED_CAST")
             return if (text.isBlank()) Unit as T else json.decodeFromString(text)
         }
-        if (auth && status == 401) forgetInstallation()
         val error = runCatching { json.decodeFromString<ErrorBody>(text).error }.getOrNull()
         // An unknown route is a JSON 404 `not_found` on new servers and an HTML page on old ones.
         if (status == 404 && (error == null || error.code == "not_found")) throw V1MissingException()
@@ -755,18 +811,19 @@ object JukesApi {
      * dedupes and reseeds. Used when the direct YouTube Music radio fetch returns nothing.
      * Null when the backend can't answer.
      */
-    suspend fun radio(videoId: String, limit: Int = 50): List<RecommenderApi.YouTubeRecommendation>? {
+    suspend fun radio(videoId: String, limit: Int = 50, client: HttpClient = ApiClient.httpClient): List<RecommenderApi.YouTubeRecommendation>? {
         if (!AlexaBackendApi.isConfigured || !BuildConfig.JUKE_BACKEND_V1) return null
         // Signed-in users only: anonymous backend radio is heavy and not wanted.
-        if (token == null || _session.value == Session.OFF) return null
+        val request = identity
+        if (request.token == null || _session.value != Session.CONNECTED) return null
         return try {
             val radio = call<Radio>(
-                ApiClient.httpClient, HttpMethod.Post, "/v1/recommendations",
+                client, HttpMethod.Post, "/v1/recommendations",
                 buildJsonObject { put("video_id", videoId); put("limit", limit.coerceIn(1, 100)) },
-                auth = true
+                auth = request.token
             )
-            Log.d(TAG, "Backend radio for $videoId: status=${radio.status} tracks=${radio.tracks.size}")
-            if (radio.status == "reconnect_required") setSession(Session.RECONNECT)
+            if (identity !== request) return null
+            if (radio.status == "reconnect_required" || radio.status == "anonymous") stale(request)
             if (radio.status != "connected") return null
             radio.tracks.filter { it.videoId.isNotBlank() && it.title.isNotBlank() }.map {
                 RecommenderApi.YouTubeRecommendation(
@@ -782,6 +839,7 @@ object JukesApi {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e is JukesException && e.invalidToken()) stale(request, revoked = true)
             Log.w(TAG, "Backend radio for $videoId failed: ${e.message}")
             null
         }

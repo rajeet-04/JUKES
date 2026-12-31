@@ -1,7 +1,13 @@
 package com.example.juke.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.WebStorage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,6 +32,25 @@ private const val CHROME_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/124.0.0.0 Mobile Safari/537.36"
 
+// YouTube sign-in is Juke's only WebView. This store is separate from Chrome and Android accounts.
+internal suspend fun clearYoutubeLogin(context: Context) {
+    clearLoginStorage()
+    WebView(context).apply {
+        clearCache(true)
+        clearFormData()
+        destroy()
+    }
+}
+
+private suspend fun clearLoginStorage() {
+    val cookies = CookieManager.getInstance()
+    suspendCancellableCoroutine { continuation ->
+        cookies.removeAllCookies { continuation.resume(Unit) }
+    }
+    cookies.flush()
+    WebStorage.getInstance().deleteAllData()
+}
+
 /** Signs in to YouTube Music in a WebView and hands the session cookie to the backend. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -43,23 +68,45 @@ fun YoutubeSignInScreen(onDone: () -> Unit) {
                     settings.userAgentString = CHROME_UA
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                            if (sent[0] || !url.startsWith(MUSIC)) return
+                            val page = Uri.parse(url)
+                            if (sent[0] || page.scheme != "https" || page.host != "music.youtube.com") return
                             val cookie = CookieManager.getInstance().getCookie(MUSIC)
                             if (cookie?.contains("__Secure-3PAPISID") != true) return
                             sent[0] = true
                             scope.launch {
-                                val ok = runCatching { JukesApi.connectYoutube(cookie) }.isSuccess
+                                view.stopLoading()
+                                val ok = try {
+                                    JukesApi.connectYoutube(cookie)
+                                    true
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    false
+                                }
                                 Toast.makeText(
                                     ctx,
                                     if (ok) "Personalised radio connected" else "Could not connect, try again",
                                     Toast.LENGTH_SHORT
                                 ).show()
-                                if (ok) onDone() else sent[0] = false
+                                onDone()
                             }
                         }
                     }
-                    loadUrl(SIGN_IN)
+                    scope.launch {
+                        clearLoginStorage()
+                        clearCache(true)
+                        clearFormData()
+                        loadUrl(SIGN_IN)
+                    }
                 }
+            },
+            onRelease = { view ->
+                view.stopLoading()
+                view.clearHistory()
+                view.clearCache(true)
+                view.destroy()
+                CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
+                WebStorage.getInstance().deleteAllData()
             }
         )
     }
