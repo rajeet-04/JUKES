@@ -9,6 +9,8 @@ open class Context {
         const val MODE_PRIVATE = 0
         const val CONNECTIVITY_SERVICE = "connectivity"
         val dataDir: File by lazy {
+            // the test task points this at a scratch folder under build/
+            System.getProperty("juke.dataDir")?.let { return@lazy File(it).also { d -> d.mkdirs() } }
             val home = System.getProperty("user.home")
             val os = System.getProperty("os.name").lowercase()
             val base = when {

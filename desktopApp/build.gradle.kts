@@ -141,6 +141,10 @@ dependencies {
 }
 
 tasks.test {
+    // Tests play, delete and sync, so each run gets its own empty data folder, never the person's library and account.
+    val testData = layout.buildDirectory.dir("test-data").get().asFile
+    systemProperty("juke.dataDir", testData.path)
+    doFirst { testData.deleteRecursively() }
     useJUnit(); System.getProperty("ghostUri")?.let { systemProperty("ghostUri", it) }; System.getProperty("qsize")?.let { systemProperty("qsize", it) }; testLogging { showStandardStreams = true }
     // CI has no audio device, no display and no Spotify/backend access; these probes need all three, so they run on a dev Mac only
     if (System.getenv("CI") != null) filter {

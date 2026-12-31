@@ -1,15 +1,36 @@
 import android.app.Application
+import com.example.juke.database.toEntity
+import com.example.juke.models.Track
 import com.example.juke.network.JukesApi
+import com.example.juke.network.SpotifyApi
+import com.example.juke.services.MusicService
 import com.example.juke.services.PlaybackManager
 import kotlinx.coroutines.runBlocking
 import androidx.core.content.edit
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 
 class RestoreTest {
+    /** The scratch library starts empty: give it a queue's worth of playable tracks. */
+    @BeforeTest fun seed(): Unit = runBlocking {
+        val wav = java.io.File(android.content.Context.dataDir, "restore.wav")
+        val format = AudioFormat(8000f, 16, 1, true, false)
+        val frames = 60 * 8000L
+        AudioSystem.write(AudioInputStream(ByteArray((frames * 2).toInt()).inputStream(), format, frames), AudioFileFormat.Type.WAVE, wav)
+        com.example.juke.database.MusicDatabase.getDatabase(Application.instance).trackDao().insertTracks(List(300) {
+            Track(uuid = "restore-$it", title = "Restore $it", artist = "Test", durationSec = 60, localUri = wav.path).toEntity()
+        })
+    }
+
     @Test fun restoreMissingFile() = runBlocking {
         val app = Application.instance; JukesApi.init(app)
         val dao = com.example.juke.database.MusicDatabase.getDatabase(app).trackDao()
-        val src = dao.getAllTracks().first { it.spotifyId != null }.let { it }
+        val hit = SpotifyApi.search("Blinding Lights The Weeknd", listOf("track")).tracks!!.items.first()
+        val src = MusicService(app).streamTrack(SpotifyApi.spotifyTrackToSong(hit)).toEntity()
         val ghost = src.copy(uuid = "ghost-test", localUri = System.getProperty("ghostUri") ?: "/nonexistent/ghost.mp3")
         dao.insertTrack(ghost)
         app.getSharedPreferences("playback_state_prefs", android.content.Context.MODE_PRIVATE).edit {
