@@ -110,7 +110,13 @@ the app's per-call timeout overrides — test on a device.
    (an HTTP-200 logged-out page is rejected, `422 session_rejected`), encrypts it,
    and keeps the previous session if validation fails.
 4. `GET /v1/me/youtube` → `{connected, credential_generation?, connected_at?}` (redacted).
-5. `DELETE /v1/me/youtube` disconnect; `DELETE /v1/me` revoke the token and delete everything.
+   The default reports stored credentials. Add `?verify=1` to check the account
+   with YouTube Music. A missing or rejected session returns `connected: false`.
+   The server allows one verification per installation every five minutes.
+   Keep the login on `429`, `503` or a network failure. For `401 invalid_token`,
+   request a new installation token when the user reconnects.
+5. `DELETE /v1/me/youtube` removes the radio credentials. `DELETE /v1/me` also
+   revokes the installation token. Both evict the cached account client.
 
 Idle expiry: token-only installations 30 days, connected 180 days (credentials
 deleted). Personalisation needs `JUKES_CREDENTIAL_ENCRYPTION_KEY`; without it,

@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import com.example.juke.network.JukesApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -484,11 +485,13 @@ fun AudioSettingsScreen(
                 }
 
                 item {
-                    val session by com.example.juke.network.JukesApi.session.collectAsStateWithLifecycle()
-                    var personalised by remember {
-                        mutableStateOf(com.example.juke.network.JukesApi.personalisedRadio)
+                    val session by JukesApi.session.collectAsStateWithLifecycle()
+                    var personalised by remember(session) {
+                        mutableStateOf(JukesApi.personalisedRadio)
                     }
-                    val connected = session != com.example.juke.network.JukesApi.Session.OFF
+                    val connected = session == JukesApi.Session.CONNECTED
+                    var deleting by remember { mutableStateOf(false) }
+                    var failed by remember { mutableStateOf(false) }
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
@@ -502,7 +505,8 @@ fun AudioSettingsScreen(
                                 },
                                 supportingContent = {
                                     Text(
-                                        if (connected) "Radio from your YouTube Music account. Off uses anonymous radio"
+                                        if (session == JukesApi.Session.RECONNECT) "Sign in to Google again. Radio is using anonymous recommendations."
+                                        else if (connected) "Radio from your YouTube Music account. Off uses anonymous radio"
                                         else "Connect your YouTube Music account to use it"
                                     )
                                 },
@@ -510,36 +514,60 @@ fun AudioSettingsScreen(
                                 trailingContent = {
                                     Switch(
                                         checked = personalised && connected,
-                                        enabled = connected,
+                                        enabled = connected && !deleting,
                                         onCheckedChange = {
                                             haptic.toggle()
                                             personalised = it
-                                            com.example.juke.network.JukesApi.setPersonalisedRadio(it)
+                                            JukesApi.setPersonalisedRadio(it)
                                         }
                                     )
                                 }
                             )
-                            CompactItem(
-                                headlineContent = {
-                                    Text(
-                                        when (session) {
-                                            com.example.juke.network.JukesApi.Session.OFF -> "Connect YouTube Music"
-                                            com.example.juke.network.JukesApi.Session.CONNECTED -> "Disconnect and delete my data"
-                                            com.example.juke.network.JukesApi.Session.RECONNECT -> "Reconnect YouTube Music"
-                                        },
-                                        modifier = Modifier.clickable {
-                                            if (session == com.example.juke.network.JukesApi.Session.CONNECTED) {
-                                                scope.launch { runCatching { com.example.juke.network.JukesApi.disconnectYoutube() } }
-                                            } else onNavigateToYoutubeSignIn()
-                                        },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                supportingContent = {
-                                    Text("Your session is sent to the JUKES server, stored encrypted, and used only for your recommendations")
-                                }
-                            )
+                            if (!connected) {
+                                CompactItem(
+                                    headlineContent = {
+                                        Text(
+                                            if (session == JukesApi.Session.RECONNECT) "Reconnect Google" else "Connect YouTube Music",
+                                            modifier = Modifier.clickable(enabled = !deleting) { onNavigateToYoutubeSignIn() },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text("JUKES stores your encrypted YouTube Music session for recommendations.")
+                                    }
+                                )
+                            }
+                            if (session != JukesApi.Session.OFF) {
+                                CompactItem(
+                                    headlineContent = {
+                                        Text(
+                                            if (deleting) "Disconnecting…" else "Disconnect and delete my data",
+                                            modifier = Modifier.clickable(enabled = !deleting) {
+                                                deleting = true
+                                                failed = false
+                                                scope.launch {
+                                                    try {
+                                                        JukesApi.disconnectYoutube()
+                                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                                        throw e
+                                                    } catch (_: Exception) {
+                                                        failed = true
+                                                    } finally {
+                                                        deleting = false
+                                                    }
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(if (failed) "Couldn’t confirm deletion. Tap again to retry."
+                                            else "Removes your Google sign-in from Juke and your radio session from the server.")
+                                    }
+                                )
+                            }
                         }
                     }
                 }

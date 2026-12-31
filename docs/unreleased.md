@@ -1,7 +1,3 @@
-# Unreleased Changes
+# Unreleased changes
 
-## [Unreleased]
-
-### Added
-
-### Fixed
+See [the unreleased changelog](../unreleased.md) for Android beta features, fixes and deployed backend updates.
