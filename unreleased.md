@@ -20,6 +20,12 @@ The Android changes below are in beta. The server changes are already live.
 
 - **Warm-up report for radio, Mix and queue songs.** The `warmup_prepare` event looked a song's warm-up up by title only, so songs warmed by video id (radio, Mix, the next songs in the queue) were reported as not warmed. It now matches by id first, then by title. This changes the analytics only, not playback.
 
+### Desktop experiments (`desktop-libmpv-spike` only)
+
+- **Playback.** The experimental player uses the system installation of libmpv for playback, seeking and audio effects. The desktop package does not bundle libmpv yet. The bass test measured a higher level, but libmpv reported errors when updating filters during playback. Live slider changes still need verification.
+- **Rendering.** Desktop uses flat surfaces to reduce GPU work. The caption fade scales with the cover height so artwork stays visible on 1× displays.
+- **Test isolation.** Desktop tests use a scratch data folder to protect the real library, settings and queue. The standalone libmpv probe lives in `tools/libmpv-probe/Probe.java`.
+
 ### Backend (server only)
 
 - **Radio sessions.** The server can check whether Google still accepts a saved session. Temporary outages leave credentials intact. Disconnecting or replacing a session evicts the old account client from memory.
