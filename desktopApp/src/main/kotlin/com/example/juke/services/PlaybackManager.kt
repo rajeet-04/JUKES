@@ -9,29 +9,14 @@ import com.example.juke.database.toEntity
 import com.example.juke.database.toTrack
 import com.example.juke.models.Track
 import com.example.juke.network.SpotifyApi
-import javafx.application.Platform
-import javafx.scene.media.Media
 import com.example.juke.ambient.AudioLevels
-import com.example.juke.ambient.levelsFromSpectrum
-import javafx.scene.media.MediaPlayer
-import javafx.util.Duration
-import javax.swing.SwingUtilities
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
 
-/** JavaFX toolkit, started once in embedded mode so it coexists with Compose's AWT loop. */
-object Fx {
-    private val ready: Boolean by lazy {
-        if (SwingUtilities.isEventDispatchThread()) javafx.embed.swing.JFXPanel() else SwingUtilities.invokeAndWait { javafx.embed.swing.JFXPanel() }
-        Platform.setImplicitExit(false); true
-    }
-    fun run(block: () -> Unit) { check(ready); Platform.runLater { runCatching(block).onFailure { Log.e("Fx", "fx task failed", it) } } }
-}
-
 /**
- * Desktop playback: the same queue API the Android PlaybackManager exposes, over a JavaFX
- * MediaPlayer (AAC/m4a, MP3, HLS). The queue lives here; tracks are plain [Track]s.
+ * Desktop playback: the same queue API the Android PlaybackManager exposes, over
+ * libmpv (which brings its own decoders). The queue lives here; tracks are plain [Track]s.
  */
 class PlaybackManager private constructor(private val context: Context) {
     companion object {
@@ -50,7 +35,18 @@ class PlaybackManager private constructor(private val context: Context) {
     private val lock = Any()
     private val queue = ArrayList<Track>()
     private var index = -1
-    private var player: MediaPlayer? = null
+    /** Null when libmpv is missing: the app still opens, nothing plays. */
+    private val engine: MpvPlayer? by lazy {
+        runCatching { MpvPlayer() }.onFailure { Log.e(tag, "No audio engine: ${it.message}") }.getOrNull()?.also { player ->
+            player.setVolume(_volume.value)
+            player.levelsWanted = { AudioLevels.listening }
+            player.onLevels = { AudioLevels.timeline.push(System.currentTimeMillis(), it) }
+            audioEffectController.attach(player)
+        }
+    }
+    /** True from a load until the song ends or is stopped. */
+    @Volatile private var hasMedia = false
+    @Volatile private var loads = 0
     private var wantPlay = false
     private var speed = 1f
     @Volatile private var bufferedUntilMs = 0L
@@ -68,7 +64,7 @@ class PlaybackManager private constructor(private val context: Context) {
     private val _isShuffleEnabled = MutableStateFlow(false); val isShuffleEnabledFlow: StateFlow<Boolean> = _isShuffleEnabled.asStateFlow()
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF); val repeatModeFlow: StateFlow<Int> = _repeatMode.asStateFlow()
     private val _volume = MutableStateFlow(prefs.getFloat("volume", 1f)); val volumeFlow: StateFlow<Float> = _volume.asStateFlow()
-    fun setVolume(v: Float) { val c = v.coerceIn(0f, 1f); _volume.value = c; prefs.edit { putFloat("volume", c) }; Fx.run { player?.volume = c.toDouble() } }
+    fun setVolume(v: Float) { val c = v.coerceIn(0f, 1f); _volume.value = c; prefs.edit { putFloat("volume", c) }; engine?.setVolume(c) }
     val audioEffectController: AudioEffectController by lazy { AudioEffectController.get(context) }
     private var sleepJob: Job? = null
 
@@ -100,8 +96,8 @@ class PlaybackManager private constructor(private val context: Context) {
     }
     private fun uriOf(t: Track): String? {
         val u = t.localUri ?: return null
-        if (u.startsWith("http", true)) { val c = StreamCache.cached(u) ?: return u; return Mp4Defrag.playable(c).toURI().toString() }
-        return Mp4Defrag.playable(File(u.removePrefix("file://"))).toURI().toString()
+        if (u.startsWith("http", true)) return StreamCache.cached(u)?.absolutePath ?: u
+        return u.removePrefix("file://")
     }
 
     // ---- engine ------------------------------------------------------------------------------
@@ -112,60 +108,41 @@ class PlaybackManager private constructor(private val context: Context) {
         wantPlay = play
         bufferedUntilMs = 0L
         posMs = startMs; durMs = track.durationSec * 1000L
-        Fx.run { disposePlayer() } // old song stops now, even if the new one still has to be fetched
+        stopEngine() // old song stops now, even if the new one still has to be fetched
         publish()
         if (missing(track)) { if (track.spotifyId != null) recoverThenLoad(track, startMs) else skipAfterFailure(track); return }
         val raw = track.localUri
         if (raw != null && StreamCache.needsFetch(raw)) { fetchThenLoad(track, raw, startMs); return }
         val uri = uriOf(track) ?: return skipAfterFailure(track)
+        val player = engine ?: return
         val myIndex = index
-        Fx.run {
-            disposePlayer()
-            val mp = MediaPlayer(Media(uri))
-            player = mp
-            audioEffectController.attach(mp)
-            // Feeds the background waves; only while they are drawing (AudioLevels.listening).
-            mp.audioSpectrumInterval = 0.05
-            mp.audioSpectrumThreshold = -60
-            mp.setAudioSpectrumListener { _, _, magnitudes, _ ->
-                if (player === mp && AudioLevels.listening) {
-                    AudioLevels.timeline.push(System.currentTimeMillis(), levelsFromSpectrum(magnitudes))
-                }
-            }
-            mp.volume = _volume.value.toDouble()
+        val mine = ++loads
+        hasMedia = true
+        player.setSpeed(speed)
+        player.load(uri, startMs, wantPlay, object : MpvPlayer.Events {
             var prefetched = false
-            fun prepareUpcoming() {
-                if (prefetched || player !== mp || mp.status != MediaPlayer.Status.PLAYING) return
-                if (!uri.startsWith("file:") && bufferedAheadMs() < 20_000L) return
+            override fun ready(durMs: Long) { if (mine == loads && durMs > 0) this@PlaybackManager.durMs = durMs }
+            override fun progress(posMs: Long, bufferedUntilMs: Long, playing: Boolean) {
+                if (mine != loads) return
+                this@PlaybackManager.posMs = posMs
+                this@PlaybackManager.bufferedUntilMs = bufferedUntilMs
+                _isPlaying.value = playing
+                if (prefetched || !playing || (uri.startsWith("http", true) && bufferedAheadMs() < 20_000L)) return
                 prefetched = true
                 validateUpcoming()
                 prefetchNext()
             }
-            mp.bufferProgressTimeProperty().addListener { _, _, time ->
-                if (player === mp) {
-                    bufferedUntilMs = time.toMillis().toLong()
-                    prepareUpcoming()
-                }
+            override fun ended() { if (mine == loads) { hasMedia = false; scope.launch { onEnded(myIndex) } } }
+            override fun failed(message: String) {
+                Log.e(tag, "Player error for ${track.title}: $message")
+                if (mine == loads) { hasMedia = false; _isPlaying.value = false; scope.launch { onFailed(track) } }
             }
-            mp.setOnReady {
-                if (player !== mp) return@setOnReady
-                durMs = mp.totalDuration.toMillis().takeIf { it > 0 && !it.isNaN() }?.toLong() ?: durMs
-                if (startMs > 0) mp.seek(Duration.millis(startMs.toDouble()))
-                if (wantPlay) mp.play()
-            }
-            mp.setOnPlaying { if (player === mp) { _isPlaying.value = true; prepareUpcoming() } }
-            mp.setOnPaused { if (player === mp) _isPlaying.value = false }
-            mp.setOnStopped { if (player === mp) _isPlaying.value = false }
-            // the stored speed goes on once the clock is really moving: setting it right after play() can stall the clock on macOS
-            mp.currentTimeProperty().addListener { _, _, t -> if (player === mp) { if (_isPlaying.value && mp.rate != speed.toDouble()) mp.rate = speed.toDouble(); val ms = t.toMillis().toLong(); if (hold > 0 && ms < hold) posMs = hold else { hold = 0; posMs = ms } } }
-            mp.setOnEndOfMedia { if (player === mp) scope.launch { onEnded(myIndex) } }
-            mp.setOnError { Log.e(tag, "Player error for ${track.title}: ${mp.error?.message}"); if (player === mp) scope.launch { onFailed(track) } }
-        }
+        })
         saveQueueStructure()
     }
 
-    private fun disposePlayer() { player?.let { runCatching { it.stop(); it.dispose() } }; player = null; _isPlaying.value = false }
-    private fun stopPlayer() { wantPlay = false; Fx.run { disposePlayer() } }
+    private fun stopEngine() { loads++; hasMedia = false; _isPlaying.value = false; engine?.stop() }
+    private fun stopPlayer() { wantPlay = false; stopEngine() }
 
     private fun onEnded(endedIndex: Int) {
         if (endedIndex != index) return
@@ -292,16 +269,16 @@ class PlaybackManager private constructor(private val context: Context) {
         publish(); saveQueueStructure(); return true
     }
 
-    // On macOS a rate change starts a paused player natively (no status event), so a paused player is
-    // never touched: the speed is stored and applied once the clock is moving.
-    fun setPlaybackSpeed(s: Float) { speed = s; if (_isPlaying.value) Fx.run { player?.rate = s.toDouble() } }
+    fun setPlaybackSpeed(s: Float) { speed = s; engine?.setSpeed(s) }
 
     fun togglePlayPause() {
         if (!jamApplying && com.example.juke.jam.JamControls.togglePlayPause()) return
         val playing = _isPlaying.value
         wantPlay = !playing
-        if (player == null && !playing) { if (synchronized(lock) { queue.isNotEmpty() }) load(posMs, true); return }
-        Fx.run { player?.let { if (playing) it.pause() else it.play() } }
+        // nothing loaded (startup, stopped, or the queue ran out): load again, from the top if it had finished
+        if (!hasMedia && !playing) { if (synchronized(lock) { queue.isNotEmpty() }) load(if (durMs > 0 && posMs >= durMs) 0 else posMs, true); return }
+        _isPlaying.value = !playing
+        engine?.let { if (playing) it.pause() else it.play() }
     }
 
     fun shouldResumeAfterTrackChange(): Boolean = wantPlay || _isPlaying.value
@@ -333,29 +310,10 @@ class PlaybackManager private constructor(private val context: Context) {
         if (!jamApplying && com.example.juke.jam.JamControls.seekTo(positionMs)) return
         seekToLocal(positionMs)
     }
-    /** While a precise seek is settling, the clock reads the requested time instead of the second the player snapped to. */
-    @Volatile private var hold = 0L
+    /** Every mpv seek is exact; kept as its own call because the shared lyrics screen asks for it. */
+    fun seekPrecise(ms: Long) = seekTo(ms)
 
-    /**
-     * macOS JavaFX seeks to whole seconds (it floors), so a lyric line can start up to 1 s early, inside the
-     * previous line. Seek to the second below, stay silent until the exact time, then unmute.
-     */
-    fun seekPrecise(ms: Long) {
-        val t = ms.coerceAtLeast(0)
-        if (!jamApplying && com.example.juke.jam.JamControls.seekTo(t)) return
-        val lead = t % 1000
-        if (lead < 150 || !_isPlaying.value) { seekToLocal(t); return }
-        hold = t; posMs = t
-        Fx.run { player?.let { it.volume = 0.0; it.seek(Duration.millis((t - lead).toDouble())) } }
-        scope.launch {
-            val end = System.currentTimeMillis() + 1500
-            while (hold > 0 && System.currentTimeMillis() < end) delay(10)
-            hold = 0
-            Fx.run { player?.volume = _volume.value.toDouble() }
-        }
-    }
-
-    private fun seekToLocal(ms: Long) { val t = ms.coerceAtLeast(0); posMs = t; Fx.run { player?.seek(Duration.millis(t.toDouble())) } }
+    private fun seekToLocal(ms: Long) { val t = ms.coerceAtLeast(0); posMs = t; engine?.seek(t) }
 
     fun seekToIndex(i: Int) { val ok = synchronized(lock) { if (i in queue.indices) { index = i; true } else false }; if (ok) load(0, shouldResumeAfterTrackChange()) }
     fun cachedAudioFile(url: String): java.io.File? = StreamCache.cached(url)
@@ -395,7 +353,7 @@ class PlaybackManager private constructor(private val context: Context) {
             queue[i] = newTrack
             // Saving a streamed song while it plays: the player already has the same audio open, so leave it running
             // (reloading from the new file stopped the sound for a moment). The saved file is used from the next load on.
-            reload = i == index && !(seamlessIfPlaying && !restartFromStart && player != null)
+            reload = i == index && !(seamlessIfPlaying && !restartFromStart && hasMedia)
         }
         if (reload) load(if (seamlessIfPlaying && !restartFromStart) posMs else 0, wantPlay) else publish()
         saveQueueStructure(); return true
@@ -418,7 +376,7 @@ class PlaybackManager private constructor(private val context: Context) {
         sleepJob = scope.launch {
             var left = minutes * 60_000L
             while (left > 0) { _sleepTimerRemaining.value = left; delay(1000); left -= 1000 }
-            _sleepTimerRemaining.value = null; wantPlay = false; Fx.run { player?.pause() }
+            _sleepTimerRemaining.value = null; wantPlay = false; engine?.pause()
         }
     }
     fun cancelSleepTimer() { sleepJob?.cancel(); sleepJob = null; _sleepTimerRemaining.value = null }

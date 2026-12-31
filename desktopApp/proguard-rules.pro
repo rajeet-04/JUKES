@@ -6,10 +6,7 @@
 -keep class android.** { *; }
 -keep class coil.** { *; }
 -keep class shim.** { *; }
-# Native / reflective libraries: JavaFX loads classes by name, JNA binds natives, SQLite bundles JNI.
--keep class javafx.** { *; }
--keep class com.sun.javafx.** { *; }
--keep class com.sun.media.** { *; }
+# Native / reflective libraries: JNA binds natives, SQLite bundles JNI.
 -keep class com.sun.jna.** { *; }
 -keep class androidx.sqlite.** { *; }
 -keep class androidx.room.** { *; }
@@ -23,10 +20,3 @@
 -keepclassmembers class * { @androidx.compose.runtime.Composable *; }
 -keepclassmembers class **$$serializer { *; }
 -keepclasseswithmembers class * { kotlinx.serialization.KSerializer serializer(...); }
--keep class com.sun.prism.** { *; }
--keep class com.sun.glass.** { *; }
--keep class com.sun.scenario.** { *; }
--keep class com.sun.openpisces.** { *; }
--keep class com.sun.pisces.** { *; }
--keep class com.sun.marlin.** { *; }
--keep class com.sun.webkit.** { *; }

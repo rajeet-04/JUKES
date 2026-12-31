@@ -110,12 +110,6 @@ val genBuildConfig = tasks.register("genBuildConfig") {
 sourceSets.main { kotlin.srcDir(genBuildConfig) }
 
 val os = org.gradle.internal.os.OperatingSystem.current()
-val fx = when {
-    os.isMacOsX -> if (System.getProperty("os.arch") == "aarch64") "mac-aarch64" else "mac"
-    os.isWindows -> "win"
-    else -> "linux"
-}
-
 dependencies {
     implementation(compose.desktop.currentOs) // only this OS's Skiko natives
     implementation(compose.material3)
@@ -137,18 +131,13 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.client.websockets)
     implementation("org.json:json:20240303")
-    // Now Playing / media keys on macOS go through the Objective-C runtime; other OSes never load it.
-    if (os.isMacOsX) implementation("net.java.dev.jna:jna:5.17.0") else compileOnly("net.java.dev.jna:jna:5.17.0")
-    // tests import JNA on every OS (the Now Playing test runs on Linux CI too)
-    testImplementation("net.java.dev.jna:jna:5.17.0")
+    // libmpv (playback) on every OS, and Now Playing / media keys through the Objective-C runtime on macOS
+    implementation("net.java.dev.jna:jna:5.17.0")
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.sqlite.bundled)
     ksp(libs.androidx.room.compiler)
     testImplementation(kotlin("test"))
-
-    // Audio: JavaFX Media decodes AAC/m4a, MP3 and HLS, which is everything the backend serves
-    for (m in listOf("base", "graphics", "media", "swing")) implementation("org.openjfx:javafx-$m:21.0.5:$fx")
 }
 
 tasks.test {
@@ -159,6 +148,11 @@ tasks.test {
     }
 }
 ksp { arg("room.schemaLocation", layout.buildDirectory.dir("schemas").get().asFile.path) }
+
+// Playback loads the system's libmpv at run time, which jpackage cannot detect. (Older distros name it libmpv1.)
+if (os.isLinux) tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
+    freeArgs.addAll("--linux-package-deps", "libmpv2 | libmpv1")
+}
 
 // Skiko's and SQLite's jars carry native libraries for every platform (skiko's macos-arm64 jar even holds the
 // 21 MB Intel one). The app only ever loads this build machine's, so drop the rest from the shrunk jars.
