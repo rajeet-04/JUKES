@@ -45,6 +45,10 @@ val stageAndroid = tasks.register<Sync>("stageAndroid") {
         filesMatching("**/KaraokeText.kt") {
             filter { it.replace("import androidx.compose.runtime.withFrameMillis", "import com.example.juke.desktop.withFrameMillis") }
         }
+        // glass is always off here (see the desktop Glass.kt); say why on the disabled switch
+        filesMatching("**/AudioSettingsScreen.kt") {
+            filter { it.replace("Always on: glass needs Android 13 or newer", "Always on for desktop, to save GPU") }
+        }
         // desktop's one search bar lives in the top bar
         filesMatching("**/SearchScreen.kt") {
             filter { it.replace("            SearchInput(", "            if (false) SearchInput(") }

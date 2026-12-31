@@ -397,6 +397,9 @@ private fun ReleaseCard(album: SpotifyAlbum, onClick: () -> Unit, actions: List<
     }
 }
 
+// a fraction of the card, not pixels: on a 1x screen the card is shorter than a fixed offset, which flipped the fade
+internal val CoverFade = Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))
+
 /** Square art with a caption over a dark fade, on a glass card; the shared shape for song lanes. */
 @Composable
 private fun CoverCard(
@@ -431,7 +434,7 @@ private fun CoverCard(
     ) {
         menu?.invoke(menuOpen) { menuOpen = false }
         ArtImage(imageUrl, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), startY = 160f)))
+        Box(Modifier.fillMaxSize().background(CoverFade))
         Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)

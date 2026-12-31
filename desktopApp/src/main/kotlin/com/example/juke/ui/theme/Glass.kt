@@ -1,59 +1,30 @@
 package com.example.juke.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.glass.ChromaticAberrationMode
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.OpticalSizeValue
-import dev.chrisbanes.haze.glass.RefractionProfile
-import dev.chrisbanes.haze.glass.hazeGlass
 
 /**
- * Liquid glass design system for JUKE.
- *
- * Two materials, used deliberately:
- *  - **Float glass** (`glassFloat`): real backdrop blur via Haze. Only for surfaces that hover over
- *    scrolling content (nav bar, mini player, top bars, pills over artwork).
- *  - **Pane glass** (`glassPane`): tinted fill, specular rim and sheen without blur. For in-flow
- *    surfaces (cards, rows, chips, fields) that sit on the ambient field, where blurring a smooth
- *    gradient would cost frames and show nothing.
- *
- * Both share the same rim and sheen so they read as one material.
+ * Desktop twin of the Android glass design system: same API, flat surfaces. A desktop window redraws
+ * whole for every frame, so backdrop blur, refraction and layered shadows cost GPU all the time while
+ * a song plays. Surfaces here are a fill and a hairline border.
  */
 enum class GlassLevel { Thin, Regular, Thick }
 
@@ -70,9 +41,9 @@ val LocalGlassAccent = compositionLocalOf { Color(0xFF8E7CFF) }
 /** The player and sheets ask for a stronger lens; Android scales its refraction by this. */
 val LocalGlassBoost = compositionLocalOf { false }
 
-/** True when real backdrop glass is drawn (a haze source exists and solid mode is off). */
+/** Live (blurred, refracting) glass is never drawn on desktop; shared screens use this to skip their own. */
 @Composable
-fun glassIsLive(): Boolean = LocalHazeState.current != null && !GlassPrefs.solid
+fun glassIsLive(): Boolean = false
 
 object GlassShapes {
     val Pill = RoundedCornerShape(percent = 50)
@@ -82,90 +53,26 @@ object GlassShapes {
     val Bar = RoundedCornerShape(28.dp)
 }
 
-private data class GlassSpec(
-    val fill: Float,
-    val blur: Dp,
-    val rimAlpha: Float,
-    val elevation: Dp,
-)
+private data class GlassSpec(val fill: Float, val border: Float)
 
 private fun GlassLevel.spec(dark: Boolean) = when (this) {
-    GlassLevel.Thin -> GlassSpec(if (dark) 0.07f else 0.62f, 14.dp, 0.30f, 2.dp)
-    GlassLevel.Regular -> GlassSpec(if (dark) 0.11f else 0.78f, 22.dp, 0.38f, 6.dp)
-    GlassLevel.Thick -> GlassSpec(if (dark) 0.16f else 0.90f, 32.dp, 0.45f, 12.dp)
+    GlassLevel.Thin -> GlassSpec(if (dark) 0.07f else 0.62f, 0.08f)
+    GlassLevel.Regular -> GlassSpec(if (dark) 0.11f else 0.78f, 0.10f)
+    GlassLevel.Thick -> GlassSpec(if (dark) 0.16f else 0.90f, 0.12f)
 }
 
 @Composable
 private fun glassBase(accent: Color, dark: Boolean): Color =
     if (dark) lerp(Color.White, accent, 0.08f) else Color.White
 
-/**
- * Fill color for the near-opaque "solid surfaces" mode. Dark glass is a faint white tint, which turns
- * into a white slab when pushed to 94% opacity, so solid dark surfaces use a dark panel instead.
- */
+/** Panel color for surfaces that float over scrolling content. */
 private fun solidBase(glass: Color, accent: Color, dark: Boolean): Color =
     if (dark) lerp(Color(0xFF1C1C22), accent, 0.10f) else glass
 
-/** Specular rim: bright at the lit top-left edge, fades through the body, catches again bottom-right. */
-private fun Modifier.glassRim(shape: Shape, rimAlpha: Float, dark: Boolean): Modifier =
-    drawWithContent {
-        drawContent()
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val lit = Color.White.copy(alpha = rimAlpha)
-        val bounce = Color.White.copy(alpha = rimAlpha * 0.38f)
-        val hairline = 1.dp.toPx()
-        // Sheen: light refracting through the top of the pane.
-        drawOutline(
-            outline = outline,
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.White.copy(alpha = if (dark) 0.09f else 0.30f), Color.Transparent),
-                startY = 0f,
-                endY = size.height * 0.55f
-            )
-        )
-        drawOutline(
-            outline = outline,
-            brush = Brush.linearGradient(
-                colors = listOf(lit, Color.White.copy(alpha = rimAlpha * 0.06f), bounce),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height)
-            ),
-            style = Stroke(width = hairline)
-        )
-    }
+private fun Modifier.flat(shape: Shape, fill: Color, border: Float, dark: Boolean): Modifier =
+    clip(shape).background(fill).border(1.dp, (if (dark) Color.White else Color.Black).copy(alpha = border), shape)
 
-/**
- * Soft lifted shadow drawn only OUTSIDE the shape. The platform elevation shadow also paints under
- * a translucent fill, which muddies glass; this clips the interior away.
- */
-private fun Modifier.glassShadow(shape: Shape, elevation: Dp, alpha: Float): Modifier =
-    this.drawBehind {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val path = Path().apply {
-            when (outline) {
-                is Outline.Rectangle -> addRect(outline.rect)
-                is Outline.Rounded -> addRoundRect(outline.roundRect)
-                is Outline.Generic -> addPath(outline.path)
-            }
-        }
-        val reach = elevation.toPx()
-        val dy = reach * 0.45f
-        clipPath(path, ClipOp.Difference) {
-            val steps = 7
-            for (i in steps downTo 1) {
-                val t = i / steps.toFloat()
-                translate(top = dy) {
-                    drawOutline(
-                        outline = outline,
-                        color = Color.Black.copy(alpha = alpha * (1f - t) * 0.5f),
-                        style = Stroke(width = reach * 2f * t)
-                    )
-                }
-            }
-        }
-    }
-
-/** In-flow glass: clear liquid over the app backdrop, rim, sheen and a soft lifted shadow. */
+/** In-flow surface: a light tint over the app backdrop. */
 @Composable
 fun Modifier.glassPane(
     shape: Shape = GlassShapes.Card,
@@ -174,124 +81,23 @@ fun Modifier.glassPane(
 ): Modifier {
     val dark = isGlassDark()
     val spec = level.spec(dark)
-    val base = glassBase(tint ?: LocalGlassAccent.current, dark)
-    val source = LocalHazeState.current
-    val lifted = this.glassShadow(shape, spec.elevation, 0.30f)
-    if (source == null || GlassPrefs.solid) {
-        return lifted
-            .clip(shape)
-            .background(
-                if (GlassPrefs.solid) solidBase(base, tint ?: LocalGlassAccent.current, dark).copy(alpha = 0.94f)
-                else base.copy(alpha = spec.fill)
-            )
-            .glassRim(shape, spec.rimAlpha, dark)
-    }
-    // Same recipe as Android: a whisper of neutral body, rim refraction and specular carry the material.
-    val boost = LocalGlassBoost.current
-    val clearTint = if (dark) Color.White.copy(alpha = 0.035f + 0.01f * level.ordinal) else Color.White.copy(alpha = 0.28f)
-    val style = remember(clearTint, shape, dark, boost) {
-        liquidStyle(
-            boost = boost, shape = shape, tint = clearTint, dark = dark, blur = 3.dp,
-            displacement = 48.dp, edge = 24.dp, fold = 0.25f, clear = true, rainbow = { 0.6f },
-        )
-    }
-    return lifted.hazeLiquid(source, shape, style)
+    return flat(shape, glassBase(tint ?: LocalGlassAccent.current, dark).copy(alpha = spec.fill), spec.border, dark)
 }
 
-/**
- * AGSL lens refraction (Android 13+). Content near the lens edge is pulled in from further toward
- * the center (magnifying rim), split slightly per color channel, and the effect swells with
- * the `strength` uniform while the lens is moving.
- */
-private const val LENS_AGSL = """
-uniform shader content;
-uniform float2 size;
-uniform float radius;
-uniform float strength;
-
-float sdRoundBox(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+/** Surface that floats over scrolling content: near-opaque, so it stays legible without blur. */
+@Composable
+fun Modifier.glassFloat(
+    shape: Shape = GlassShapes.Bar,
+    level: GlassLevel = GlassLevel.Regular,
+    tint: Color? = null,
+    source: HazeState? = null,
+): Modifier {
+    val dark = isGlassDark()
+    val accent = tint ?: LocalGlassAccent.current
+    return flat(shape, solidBase(glassBase(accent, dark), accent, dark).copy(alpha = 0.96f), level.spec(dark).border, dark)
 }
 
-half4 main(float2 fc) {
-    float2 c = size * 0.5;
-    float2 p = fc - c;
-    float d = sdRoundBox(p, c, radius);
-    float depth = clamp(-d / (min(size.x, size.y) * 0.5), 0.0, 1.0);
-    float edge = 1.0 - smoothstep(0.0, 0.6, depth);
-    float bend = edge * edge * (0.45 + 0.55 * strength);
-    float2 dir = p / max(length(p), 1.0);
-    float2 base = c + p * (1.0 - 0.06 * (0.4 + strength));
-    float2 pull = -dir * bend * 16.0;
-    // Color fringing only while the glass moves; at rest it is clear.
-    half4 g = content.eval(base + pull);
-    half r = content.eval(base + pull * (1.0 - 0.15 * strength)).r;
-    half b = content.eval(base + pull * (1.0 + 0.2 * strength)).b;
-    half spec = half(edge * edge * 0.10 * (0.5 + strength));
-    return half4(clamp(half3(r, g.g, b) + spec, 0.0, 1.0) * g.a, g.a);
-}
-"""
-
-/**
- * The one liquid-glass recipe every surface uses (same optics as Android): a wide, bending rim with
- * a meniscus fold, spectral dispersion for the rainbow, a Fresnel edge and a highlight placed by
- * [GlassLight] (the pointer on desktop). Snapshot reads inside [rainbow] are observed per frame.
- */
-private fun liquidStyle(
-    shape: Shape,
-    tint: Color,
-    dark: Boolean,
-    blur: Dp,
-    displacement: Dp = 64.dp,
-    edge: Dp = 30.dp,
-    fold: Float = 0.35f,
-    specular: Float = 0.7f,
-    clear: Boolean = false,
-    boost: Boolean = false,
-    rainbow: () -> Float = { 0.85f },
-    detail: Float = 0.45f,
-): GlassStyle = (if (clear) GlassStyle.clear else GlassStyle.regular).shaped(shape).then {
-    val displacement = if (boost) displacement * 1.3f else displacement
-    val edge = if (boost) edge + 8.dp else edge
-    val fold = if (boost) (fold + 0.15f).coerceAtMost(1f) else fold
-    val specular = if (boost) (specular + 0.1f).coerceAtMost(1f) else specular
-    optics {
-        copy(
-            blurRadius = OpticalSizeValue.Fixed(blur),
-            depth = OpticalSizeValue.Fixed(if (clear) 0.6f else 1f),
-            refractionStrength = if (clear) 1f else 0.95f,
-            refractionDisplacement = displacement,
-            refractionProfile = RefractionProfile.Edge(edge),
-            refractionFoldStrength = fold,
-            refractionDetailIntensity = detail,
-        )
-    }
-    chromaticAberrationMode(ChromaticAberrationMode.Full)
-    fresnelExponent(2f)
-    tint(tint)
-    if (!clear) {
-        whitePoint(if (dark) 0.06f else 0.5f)
-        contrast(0f)
-        ambientResponse(0.22f)
-    }
-    specularIntensity(specular)
-    lightPosition(GlassLight.position)
-    chromaticAberrationStrength((if (boost) rainbow() * 1.25f + 0.1f else rainbow()).coerceIn(0f, 1f))
-}
-
-private fun Modifier.hazeLiquid(source: HazeState, shape: Shape, style: GlassStyle): Modifier =
-    hazeGlass(HazeInput.Sources(source), style).clip(shape)
-
-/** Applies [shape] to a glass style when it is a rounded rectangle (the only shape Haze glass takes). */
-private fun GlassStyle.shaped(shape: Shape): GlassStyle =
-    (shape as? RoundedCornerShape)?.let { rounded -> then { shape(rounded) } } ?: this
-
-/**
- * Liquid glass: a clear pane that bends what is behind it at the rim, with a specular highlight
- * and a rainbow edge that grows with [strength] (0..1, read every frame). Without a haze source,
- * or in solid mode, it falls back to a tinted pane.
- */
+/** Android's liquid pane, flat here. The optics parameters are kept so shared screens compile unchanged. */
 @Composable
 fun Modifier.liquidGlass(
     shape: Shape,
@@ -299,134 +105,37 @@ fun Modifier.liquidGlass(
     blur: Dp = 8.dp,
     shadow: Dp = 0.dp,
     rimAlpha: Float = 0.5f,
-    source: HazeState? = LocalHazeState.current,
+    source: HazeState? = null,
     strength: () -> Float = { 0f },
     displacement: Dp = 64.dp,
     edge: Dp = 30.dp,
     fold: Float = 0.4f,
-    /** False: a fully frosted body (sheets, where text sits over the page); the rim still bends. */
     clear: Boolean = true,
-    /** The surface's fine ripple; 0 over artwork, where it reads as streaks. */
     detail: Float = 0.45f,
 ): Modifier {
     val dark = isGlassDark()
-    val lifted = if (shadow > 0.dp) glassShadow(shape, shadow, 0.34f) else this
-    if (source == null || GlassPrefs.solid) {
-        val solid = fill.copy(alpha = (fill.alpha + if (GlassPrefs.solid) 0.6f else 0.3f).coerceAtMost(0.96f))
-        return lifted.clip(shape).background(solid).glassRim(shape, rimAlpha, dark)
-    }
-    val boost = LocalGlassBoost.current
-    val style = remember(fill, shape, blur, dark, boost, displacement, edge, fold, clear, detail) {
-        liquidStyle(
-            boost = boost, shape = shape, tint = fill, dark = dark, blur = blur,
-            displacement = displacement, edge = edge, fold = fold, specular = 0.66f, clear = clear,
-            rainbow = { 0.45f + 0.5f * strength() },
-            detail = detail,
-        )
-    }
-    return lifted.hazeLiquid(source, shape, style)
+    // A smoke in the theme's own tone is a bar floating over content: near-opaque. A light tint (a chip) stays as given.
+    val floating = (fill.luminance() < 0.5f) == dark && fill.alpha > 0f
+    return flat(shape, if (floating) fill.copy(alpha = (fill.alpha + 0.6f).coerceAtMost(0.96f)) else fill, 0.12f, dark)
 }
 
-/**
- * The moving selection bubble: the same liquid glass as its bar, a little brighter, no shadow (it
- * sits inside the bar). [strength] swells the refraction while it moves.
- */
+/** The moving selection bubble inside a bar: a light tint. */
 @Composable
 fun Modifier.glassLens(
     shape: Shape = GlassShapes.Pill,
     tint: Color? = null,
-    source: HazeState? = LocalHazeState.current,
+    source: HazeState? = null,
     strength: () -> Float = { 0f },
 ): Modifier {
     val dark = isGlassDark()
     val base = glassBase(tint ?: LocalGlassAccent.current, dark)
-    return liquidGlass(
-        shape = shape,
-        fill = base.copy(alpha = if (dark) 0.13f else 0.5f),
-        blur = 6.dp,
-        rimAlpha = if (dark) 0.32f else 0.55f,
-        source = source,
-        strength = strength,
-    )
+    return flat(shape, base.copy(alpha = if (dark) 0.13f else 0.5f), 0.10f, dark)
 }
 
-/** User opt-out of translucency (blur and see-through fills): surfaces become near-opaque. */
+/** Always solid on desktop; the Settings switch shows it and is disabled. */
 object GlassPrefs {
-    /** Desktop always renders glass; Android locks solid surfaces below Android 13. */
-    val supported: Boolean = true
-    var solid by androidx.compose.runtime.mutableStateOf(false)
-}
-
-/** Floating glass: liquid glass over whatever scrolls beneath, plus tint, rim and sheen. */
-@Composable
-fun Modifier.glassFloat(
-    shape: Shape = GlassShapes.Bar,
-    level: GlassLevel = GlassLevel.Regular,
-    tint: Color? = null,
-    source: HazeState? = LocalHazeState.current,
-): Modifier {
-    val dark = isGlassDark()
-    val spec = level.spec(dark)
-    val base = glassBase(tint ?: LocalGlassAccent.current, dark)
-    val lifted = this.glassShadow(shape, spec.elevation, 0.36f)
-    if (source == null || GlassPrefs.solid) {
-        return lifted
-            .clip(shape)
-            .background(
-                if (GlassPrefs.solid) solidBase(base, tint ?: LocalGlassAccent.current, dark).copy(alpha = 0.96f)
-                else base.copy(alpha = (spec.fill + 0.30f).coerceAtMost(0.9f))
-            )
-            .glassRim(shape, spec.rimAlpha, dark)
-    }
-    val boost = LocalGlassBoost.current
-    val style = remember(base, spec, shape, dark, boost) {
-        liquidStyle(shape = shape, tint = base.copy(alpha = spec.fill * 1.1f), dark = dark, blur = spec.blur, boost = boost)
-    }
-    return lifted.hazeLiquid(source, shape, style)
-}
-
-/**
- * Where the light sits for glass highlights. Android steers it with the gravity sensor; on desktop
- * the pointer does, so the specular rim leans toward the cursor. Biases are in the material's frame,
- * beyond -1..1 the light sits outside the pane (a distant light); at rest it is above the top edge.
- */
-object GlassLight {
-    private const val REACH = 1.6f
-    val Rest = androidx.compose.ui.BiasAlignment(0f, -REACH)
-    var position: androidx.compose.ui.Alignment by androidx.compose.runtime.mutableStateOf(Rest)
-        private set
-
-    private var x = 0f
-    private var y = -REACH
-
-    /** Aims the light at a pointer position given as fractions of the window (0..1, y down). */
-    fun aim(fx: Float, fy: Float) {
-        val tx = ((fx - 0.5f) * 2f).coerceIn(-1f, 1f) * REACH
-        val ty = ((fy - 0.5f) * 2f).coerceIn(-1f, 1f) * REACH
-        // Low-pass filter so the highlight glides.
-        x += (tx - x) * 0.12f
-        y += (ty - y) * 0.12f
-        val current = position as? androidx.compose.ui.BiasAlignment
-        // Only publish visible moves; each publish re-resolves every glass style.
-        if (current == null || kotlin.math.abs(current.horizontalBias - x) > 0.015f ||
-            kotlin.math.abs(current.verticalBias - y) > 0.015f
-        ) position = androidx.compose.ui.BiasAlignment(x, y)
-    }
-
-    fun reset() { x = 0f; y = -REACH; position = Rest }
-}
-
-/** Steers [GlassLight] with the pointer. Wrap the app root; harmless when glass is solid. */
-fun Modifier.glassPointerLight(): Modifier = this.pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val p = event.changes.firstOrNull()?.position
-            if (p != null && size.width > 0 && size.height > 0 && !GlassPrefs.solid) {
-                GlassLight.aim(p.x / size.width, p.y / size.height)
-            }
-        }
-    }
+    val supported: Boolean = false
+    var solid by androidx.compose.runtime.mutableStateOf(true)
 }
 
 /** The one app backdrop: true black in dark, a soft off-white in light. No gradients, no motion. */
@@ -436,23 +145,15 @@ object GlassBackdrop {
     fun color(dark: Boolean): Color = if (dark) Dark else Light
 }
 
-/**
- * Blurs the real window behind a dialog or bottom sheet (API 31+). Dialog windows can't be
- * sampled by Haze, so the platform does it: the app behind dissolves into frosted light.
- * Below API 31 this is a no-op and the sheet's thicker tint carries the material alone.
- */
+/** Android blurs the window behind sheets; desktop does not. */
 @Composable
-fun GlassWindowBlur(radius: Dp = 28.dp, dim: Float = 0.28f) { /* desktop: no OS window blur */ }
+fun GlassWindowBlur(radius: Dp = 28.dp, dim: Float = 0.28f) {}
 
-/** Container color for sheets and dialogs: the thick glass fill over the window blur. */
+/** Container color for sheets and dialogs. */
 @Composable
 fun glassSheetColor(): Color {
     val dark = isGlassDark()
-    val base = glassBase(LocalGlassAccent.current, dark)
-    val surface = MaterialTheme.colorScheme.surface
-    // Window blur only exists on 31+; below that the sheet needs to be nearly opaque to stay legible.
-    val fill = 0.78f
-    return lerp(surface, base, 0.10f).copy(alpha = fill)
+    return lerp(MaterialTheme.colorScheme.surface, glassBase(LocalGlassAccent.current, dark), 0.10f)
 }
 
 /**

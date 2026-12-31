@@ -27,7 +27,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.example.juke.jam.JamSession
 import com.example.juke.network.JukesApi
 import com.example.juke.services.PlaylistImportManager
-import com.example.juke.ui.theme.GlassPrefs
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -57,7 +56,6 @@ private fun startup(args: Array<String>) {
     com.example.juke.report.CrashReporter.install(Application.instance) // uncaught exceptions: saved now, sent next launch
     NativeCrash.collect(Application.instance)   // a native crash from the last run, if any
     val app = Application.instance
-    GlassPrefs.solid = app.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE).getBoolean("solid_surfaces", false)
     // Heavy singletons off the UI thread, so the first frame doesn't wait for them
     Thread {
         com.example.juke.network.ApiClient.httpClient

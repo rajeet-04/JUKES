@@ -80,8 +80,6 @@ import com.example.juke.ui.screens.PlaylistDetailScreen
 import com.example.juke.ui.screens.SearchScreen
 import com.example.juke.ui.theme.GlassBackdrop
 import com.example.juke.ui.theme.JUKETheme
-import com.example.juke.ui.theme.LocalHazeState
-import com.example.juke.ui.theme.glassPointerLight
 import com.example.juke.ui.theme.isGlassDark
 import com.example.juke.utils.rememberJukeHaptics
 import com.example.juke.viewmodels.AlbumDetailViewModel
@@ -89,8 +87,6 @@ import com.example.juke.viewmodels.MusicViewModel
 import com.example.juke.viewmodels.PlaylistDetailViewModel
 import com.example.juke.viewmodels.SearchViewModel
 import com.example.juke.desktop.TopSearch
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import com.example.juke.*
@@ -357,7 +353,6 @@ fun JukeApp() {
 
         }
 
-        val hazeState = remember { HazeState() }
         // One Settings at a time: if it's already in the stack, return to it instead of stacking another.
         val openSettings: () -> Unit = {
             if (!navController.popBackStack("settings", inclusive = false)) navController.navigate("settings") { launchSingleTop = true }
@@ -372,7 +367,7 @@ fun JukeApp() {
             )
         }
 
-        // Menus are drawn in this window (GlassSheetLayer at the bottom) so their glass can refract the app.
+        // Menus are drawn in this window (GlassSheetLayer at the bottom).
         val sheetHost = remember { com.example.juke.ui.components.GlassSheetHost() }
         CompositionLocalProvider(com.example.juke.ui.components.LocalGlassSheetHost provides sheetHost) {
         com.example.juke.ui.components.PlayerTransitionHost(expanded = showPlayerModal, musicViewModel = musicViewModel) {
@@ -395,7 +390,6 @@ fun JukeApp() {
             }
         }
         CompositionLocalProvider(
-            LocalHazeState provides hazeState,
             com.example.juke.ui.components.LocalOpenMedia provides openMedia,
             com.example.juke.ui.components.LocalShare provides share
         ) {
@@ -534,21 +528,17 @@ fun JukeApp() {
                 bottom = 0.dp
             )
 
-            Box(modifier = Modifier.fillMaxSize().glassPointerLight()) {
-            // Backdrop source: the ambient light field and every screen scroll inside it,
-            // so the floating glass (tab bar, mini player) blurs what is really behind it.
-            // Ambient layer below the page source: cards inside the page refract it.
+            Box(modifier = Modifier.fillMaxSize()) {
             val art = uiState.extractedColors
             val ambientPlaying = uiState.isPlaying && !showPlayerModal
             val ambientColors = art?.let { listOf(it.primary, it.secondary, it.tertiary) }.orEmpty()
             val ambientDark = isGlassDark()
-            Box(Modifier.fillMaxSize().hazeSource(hazeState, zIndex = -1f).background(GlassBackdrop.color(ambientDark))) {
-                // Still glow in the same colours, so the glass tints with the song.
+            Box(Modifier.fillMaxSize().background(GlassBackdrop.color(ambientDark))) {
+                // Still glow in the song's colours.
                 com.example.juke.ambient.AmbientGlow(ambientPlaying, ambientColors, ambientDark)
             }
-            // Outside the haze source: as a source, every wave frame re-blurred every glass surface (issue #41).
             com.example.juke.ambient.AmbientWaves(ambientPlaying, ambientColors, ambientDark)
-            Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxSize().then(if (desktop) Modifier.padding(top = innerPadding.calculateTopPadding(), bottom = innerPadding.calculateBottomPadding(), start = 8.dp, end = 8.dp) else Modifier),
                 horizontalArrangement = Arrangement.Start) {
                 if (desktop) com.example.juke.desktop.LibrarySidebar(
