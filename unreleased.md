@@ -19,6 +19,7 @@ The Android changes below are in beta. The server changes are already live.
 
 - **Disconnect and delete my data.** You can now disconnect even after a session expires. Juke clears its embedded Google sign-in and removes the radio session from the server. Your phone’s Google account, library and downloads stay intact. If Juke cannot confirm deletion, tap again to retry.
 - **Saved lyrics.** Downloads and repeat plays preserve transliterations and timing adjustments. Juke checks saved lyrics before fetching them again.
+- **Song options in the player.** Share, Go to album and Go to artist now work from a Mix song's options. They closed the menu and did nothing before. The desktop app's full-screen queue menu has the same fix, not yet tried in the running app.
 - **Expired stream links.** Juke gets a fresh link for a song you streamed earlier instead of trying the old one.
 - **Play Next downloads.** Each download uses a separate temporary file so queued songs keep the correct cached audio and lyrics.
 

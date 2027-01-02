@@ -374,15 +374,16 @@ fun JukeApp() {
 
         // Menus are drawn in this window (GlassSheetLayer at the bottom) so their glass can refract the app.
         val sheetHost = remember { com.example.juke.ui.components.GlassSheetHost() }
-        CompositionLocalProvider(com.example.juke.ui.components.LocalGlassSheetHost provides sheetHost) {
-        com.example.juke.ui.components.PlayerTransitionHost(expanded = showPlayerModal, musicViewModel = musicViewModel) {
+        // Provided around the pages and the player: both have song menus that open media and share.
         val openMedia = remember(navController) {
             com.example.juke.ui.components.OpenMedia(
                 album = { id ->
+                    showPlayerModal = false
                     activityViewModelProvider[AlbumDetailViewModel::class].loadAlbumDetailsById(id)
                     navController.navigate("album/$id")
                 },
                 artist = { id ->
+                    showPlayerModal = false
                     activityViewModelProvider[SearchViewModel::class].loadArtistDetailsById(id)
                     navController.navigate("artist/$id")
                 }
@@ -395,9 +396,13 @@ fun JukeApp() {
             }
         }
         CompositionLocalProvider(
-            LocalHazeState provides hazeState,
+            com.example.juke.ui.components.LocalGlassSheetHost provides sheetHost,
             com.example.juke.ui.components.LocalOpenMedia provides openMedia,
             com.example.juke.ui.components.LocalShare provides share
+        ) {
+        com.example.juke.ui.components.PlayerTransitionHost(expanded = showPlayerModal, musicViewModel = musicViewModel) {
+        CompositionLocalProvider(
+            LocalHazeState provides hazeState
         ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),

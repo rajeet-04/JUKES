@@ -433,15 +433,16 @@ class MainActivity : ComponentActivity() {
 
                 // Menus are drawn in this window (GlassSheetLayer below) so their glass can refract the app.
                 val sheetHost = remember { com.example.juke.ui.components.GlassSheetHost() }
-                CompositionLocalProvider(com.example.juke.ui.components.LocalGlassSheetHost provides sheetHost) {
-                com.example.juke.ui.components.PlayerTransitionHost(expanded = showPlayerModal, musicViewModel = musicViewModel) {
+                // Provided around the pages and the player: both have song menus that open media and share.
                 val openMedia = remember(navController) {
                     com.example.juke.ui.components.OpenMedia(
                         album = { id ->
+                            showPlayerModal = false
                             activityViewModelProvider[AlbumDetailViewModel::class.java].loadAlbumDetailsById(id)
                             navController.navigate("album/$id")
                         },
                         artist = { id ->
+                            showPlayerModal = false
                             activityViewModelProvider[SearchViewModel::class.java].loadArtistDetailsById(id)
                             navController.navigate("artist/$id")
                         }
@@ -454,10 +455,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 CompositionLocalProvider(
-                    LocalHazeState provides hazeState,
-                    dev.chrisbanes.haze.LocalHazePerformanceMode provides com.example.juke.ui.theme.glassPerformanceMode(),
+                    com.example.juke.ui.components.LocalGlassSheetHost provides sheetHost,
                     com.example.juke.ui.components.LocalOpenMedia provides openMedia,
                     com.example.juke.ui.components.LocalShare provides share
+                ) {
+                com.example.juke.ui.components.PlayerTransitionHost(expanded = showPlayerModal, musicViewModel = musicViewModel) {
+                CompositionLocalProvider(
+                    LocalHazeState provides hazeState,
+                    dev.chrisbanes.haze.LocalHazePerformanceMode provides com.example.juke.ui.theme.glassPerformanceMode()
                 ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize().hiddenUnderPlayer(),
@@ -784,30 +789,9 @@ class MainActivity : ComponentActivity() {
                     PlayerScreen(
                         musicViewModel = musicViewModel,
                         onDismiss = { showPlayerModal = false },
-                        onNavigateToArtist = { artistId ->
-                            showPlayerModal = false
-                            activityViewModelProvider[SearchViewModel::class.java]
-                                .loadArtistDetailsById(artistId)
-                            navController.navigate("artist/$artistId")
-                        },
-                        onNavigateToAlbum = { albumId ->
-                            showPlayerModal = false
-                            activityViewModelProvider[AlbumDetailViewModel::class.java]
-                                .loadAlbumDetailsById(albumId)
-                            navController.navigate("album/$albumId")
-                        },
-                        onShareTrack = { spotifyId ->
-                            val sendIntent: Intent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "https://open.spotify.com/track/$spotifyId"
-                                )
-                                type = "text/plain"
-                            }
-                            val shareIntent = Intent.createChooser(sendIntent, null)
-                            context.startActivity(shareIntent)
-                        },
+                        onNavigateToArtist = openMedia.artist,
+                        onNavigateToAlbum = openMedia.album,
+                        onShareTrack = { share.link(com.example.juke.ui.components.spotifyLink("track", it)) },
                         onOpenPlayingFrom = { from ->
                             showPlayerModal = false
                             when (from.kind) {
