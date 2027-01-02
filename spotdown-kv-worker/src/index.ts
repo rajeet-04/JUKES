@@ -3,6 +3,7 @@ export { HandBox } from './hand';
 export { ConnectHub } from './connect';
 import { createCrash } from './crash';
 import { account, authed } from './account';
+import { activity, importNext, syncActivity } from './activity';
 import { claimInstalls, precompute, wrapped } from './wrapped';
 import { spotifyToken } from './spotify';
 import { createReport, REPORT_KEEP_MS } from './report';
@@ -22,6 +23,7 @@ export interface Env {
     POSTHOG_API_HOST?: string; // private query API host, e.g. https://us.posthog.com
     POSTHOG_PROJECT_ID?: string;
     POSTHOG_PERSONAL_API_KEY?: string; // secret: personal API key with query read
+    ACTIVITY_IMPORT?: string; // whose listening history the cron copies: "all", one account id, or "off"
     ADMIN_API_KEY?: string; // secret: bearer key for /admin/requests (answering in-app requests); the routes 404 until it is set
 }
 
@@ -106,12 +108,14 @@ async function jamLanding(env: Env, code: string): Promise<Response> {
         { status: info.exists ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
-/** Must match the daily trigger in wrangler.toml; every other trigger is the Wrapped precompute. */
+/** These must match the triggers in wrangler.toml; any other trigger is the Wrapped precompute. */
 const DAILY_CRON = '17 3 * * *';
+const ACTIVITY_CRON = '*/2 * * * *';
 
 // ponytail: concurrent cold requests may each refresh once; harmless, add a Durable Object if it ever matters
 export default {
     async scheduled(event: ScheduledController, env: Env): Promise<void> {
+        if (event.cron === ACTIVITY_CRON) return importNext(env);
         if (event.cron !== DAILY_CRON) return precompute(env); // the December-night Wrapped trigger
         await env.DB.prepare('DELETE FROM shares WHERE expires_at < ?').bind(Date.now()).run();
         await env.DB.prepare('DELETE FROM reports WHERE created_at < ?').bind(Date.now() - REPORT_KEEP_MS).run();
@@ -145,6 +149,8 @@ export default {
             return env.CONNECT.get(env.CONNECT.idFromName(me.userId)).fetch(request);
         }
         if (pathname === '/account/wrapped' && request.method === 'GET') return wrapped(request, env);
+        if (pathname === '/account/activity' && request.method === 'GET') return activity(request, env);
+        if (pathname === '/account/activity/sync' && request.method === 'POST') return syncActivity(request, env);
         if (pathname === '/account/installs' && request.method === 'POST') return claimInstalls(request, env);
         const acct = pathname.match(/^\/account\/(register|login|logout|library|password|delete)$/);
         if (acct) return account(request, env, acct[1]);

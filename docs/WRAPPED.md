@@ -18,7 +18,7 @@ A cold compute takes 25–30 s (nine PostHog queries in a row), so the app never
 - **On open.** A snapshot younger than six hours (one hour if empty) is served as is. An older one is served at once with `"stale": true`. The app then calls `?refresh=1` in the background (170 s timeout), which recomputes and replaces the snapshot. The fresh report takes over in place only while the story's opener is up (it shows no numbers); otherwise the app keeps it for the next open. `refresh=1` on a copy younger than ten minutes returns the copy.
 - **No snapshot.** Only then does the request wait for the compute (the loading screen).
 
-New data reaches PostHog once a day per device (the closed day's report, on the next app open), so a delta added to the cached copy would save little and cannot be exact: distinct songs and the top lists need the whole year's counts, and late uploads land on old dates.
+A delta cannot be added to this finished summary: distinct songs and the top lists need the whole year's counts, and late uploads land on old dates. Listening activity ([LISTENING_ACTIVITY.md](LISTENING_ACTIVITY.md)) does fetch only what is new, because it stores every day's report and adds them up when asked. Wrapped could read from those rows later.
 4. **Delete account.** `/account/delete` also clears the cache and the claims, and deletes the person and their events in PostHog (best effort). Events under claimed install IDs have no person, so PostHog keeps them until retention removes them; the Worker can no longer read them for anyone.
 
 The phone never holds a PostHog read key; the personal key lives only in the Worker.
@@ -44,6 +44,9 @@ bunx wrangler d1 execute jukes-shares --remote --command \
    SELECT '<install-id>', id, unixepoch() * 1000 FROM users WHERE email = '<email>'"
 bunx wrangler d1 execute jukes-shares --remote --command \
   "DELETE FROM wrapped_cache WHERE user_id = (SELECT id FROM users WHERE email = '<email>')"   # recompute now
+bunx wrangler d1 execute jukes-shares --remote --command \
+  "UPDATE activity_sync SET cursor_us = 0, page_us = NULL, page_id = NULL, est_through = NULL, checked_at = 0, rev = rev + 1
+   WHERE user_id = (SELECT id FROM users WHERE email = '<email>')"   # copy listening activity again, with the new ID
 ```
 
 Why IDs went missing: the identity v2 migration (3.2.3) gave every install a fresh ID and threw the old one away, so only the new one was merged at the next login; reinstalls (beta to stable) and builds before 3.2 (which never identify at all) did the same. On almost every phone the old ID's last play is seconds to minutes before the first event under the new ID or the email, usually at the 3.2.3 update, and the server's `sessions.device` gives the phone model at login. Those two clues found the old IDs of every account in December 2026.

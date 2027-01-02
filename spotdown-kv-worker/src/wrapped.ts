@@ -2,6 +2,7 @@ import type { Env } from './index';
 import { authed } from './account';
 import { hogql, lit, posthogReady } from './posthog';
 import { spotifyToken } from './spotify';
+import { restartActivity } from './activity';
 
 /**
  * Wrapped: the year in listening for one account, read back from the daily_listening_report events the app
@@ -29,9 +30,9 @@ export const isFinal = (year: number, computedAt: number) => computedAt >= Date.
 const retentionCutoff = (year: number) => Date.UTC(year + 1, 1, 1);
 
 const PLAY = 'song_played';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // An IANA zone name only: it goes into the SQL as a constant (toTimeZone needs one).
-const ZONE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
+export const ZONE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
 /** A report's local date. The phone writes it, so it is checked before it reaches a query or the calendar. */
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -109,7 +110,12 @@ export const queries = (email: string, year: number, claimed: string[] = []) => 
  * against measured days this reads about 12% high.
  */
 export function playsBase(email: string, year: number, claimed: string[], tz: string, until: string): string {
-    if (!DATE.test(until)) throw new Error('bad until date');
+    return playsBetween(email, claimed, tz, `${year}-01-01`, until);
+}
+
+/** [playsBase] for any run of local days, [from] inclusive to [until] exclusive. */
+export function playsBetween(email: string, claimed: string[], tz: string, from: string, until: string): string {
+    if (!DATE.test(from) || !DATE.test(until)) throw new Error('bad date');
     const z = lit(ZONE.test(tz) ? tz : 'UTC');
     return `(SELECT day, hour, title, artist, least(dur, if(gap <= 0, dur, gap)) AS ms FROM (
               SELECT toDate(toTimeZone(timestamp, ${z})) AS day, toHour(toTimeZone(timestamp, ${z})) AS hour,
@@ -119,9 +125,9 @@ export function playsBase(email: string, year: number, claimed: string[], tz: st
                   OVER (PARTITION BY distinct_id ORDER BY timestamp ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING))) AS gap
               FROM events
               WHERE event = '${PLAY}' AND ${who(email, claimed)}
-                AND timestamp >= toDateTime('${year}-01-01 00:00:00') - INTERVAL 2 DAY
+                AND timestamp >= toDateTime('${from} 00:00:00') - INTERVAL 2 DAY
                 AND timestamp < toDateTime('${until} 00:00:00') + INTERVAL 2 DAY
-            ) WHERE day >= toDate('${year}-01-01') AND day < toDate('${until}'))`;
+            ) WHERE day >= toDate('${from}') AND day < toDate('${until}'))`;
 }
 
 /**
@@ -553,6 +559,7 @@ export async function claimInstalls(request: Request, env: Env, now = Date.now()
         // This year's copy, and last year's while it can still change (January).
         await env.DB.prepare('UPDATE wrapped_cache SET computed_at = 0 WHERE user_id = ? AND year >= ?')
             .bind(me.userId, new Date(now).getUTCFullYear() - 1).run();
+        await restartActivity(env, me.userId);
     }
     return Response.json({ claimed });
 }

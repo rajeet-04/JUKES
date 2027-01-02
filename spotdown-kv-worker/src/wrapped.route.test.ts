@@ -6,7 +6,7 @@ import { claimInstalls, precompute, wrapped } from './wrapped';
 
 function fakeEnv(extra: Record<string, unknown> = {}) {
     const db = new Database(':memory:');
-    for (const f of ['0004_accounts.sql', '0005_wrapped_cache.sql', '0006_wrapped_claims.sql']) db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+    for (const f of ['0004_accounts.sql', '0005_wrapped_cache.sql', '0006_wrapped_claims.sql', '0009_activity.sql']) db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
     const stmt = (sql: string, args: unknown[] = []) => ({
         bind: (...a: unknown[]) => stmt(sql, a),
         first: async () => db.query(sql).get(...(args as any[])) ?? null,
@@ -92,6 +92,7 @@ test('rejects years outside the feature', async () => {
 });
 
 test('computes from PostHog, adds Spotify names, then serves the cache', async () => {
+    setSystemTime(new Date('2026-12-06T12:00:00Z')); // the stand-in's days are in December 2026
     const env = fakeEnv(configured);
     const t = await login(env);
     const year = new Date().getUTCFullYear();
@@ -158,6 +159,7 @@ test('a PostHog failure is a 502, or the old answer when there is one', async ()
 });
 
 test('a stale snapshot is served at once and flagged; refresh=1 replaces it', async () => {
+    setSystemTime(new Date('2026-12-06T12:00:00Z')); // the stand-in's days are in December 2026
     const env = fakeEnv(configured);
     const t = await login(env);
     const sent = stubPostHog();
@@ -357,6 +359,7 @@ test('a year with no reports at all is estimated end to end in UTC', async () =>
 });
 
 test('a PostHog 504 is retried once, so one slow query does not fail the whole count', async () => {
+    setSystemTime(new Date('2026-12-06T12:00:00Z')); // the stand-in's days are in December 2026
     const env = fakeEnv(configured);
     const t = await login(env);
     const sent = stubPostHog();

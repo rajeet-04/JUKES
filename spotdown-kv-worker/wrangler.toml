@@ -18,6 +18,8 @@ CERT_SHA256 = "D7:2C:E0:E4:30:5C:D1:36:A1:9C:F6:42:3D:40:FF:33:40:42:F9:E7:C6:6D
 #   wrangler secret put POSTHOG_PERSONAL_API_KEY
 POSTHOG_API_HOST = "https://us.posthog.com"
 POSTHOG_PROJECT_ID = "272270"
+# Whose listening history the cron copies into D1: "all", one account id, or "off" (see docs/LISTENING_ACTIVITY.md)
+ACTIVITY_IMPORT = "all"
 
 # Share snapshots (schema in migrations/); expired rows are swept daily
 [[d1_databases]]
@@ -53,9 +55,10 @@ tag = "v3"
 new_sqlite_classes = ["ConnectHub"]
 
 # Daily sweep, plus the Wrapped precompute: every 5 min, 19:00-22:55 UTC (00:30-04:25 IST), December only.
-# The first must match DAILY_CRON in src/index.ts.
+# Every 2 min: copies listening history into D1 for one account that is due (one D1 read when none is).
+# The first and last must match DAILY_CRON and ACTIVITY_CRON in src/index.ts.
 [triggers]
-crons = ["17 3 * * *", "*/5 19-22 * 12 *"]
+crons = ["17 3 * * *", "*/5 19-22 * 12 *", "*/2 * * * *"]
 
 # id omitted: wrangler provisions the namespace on first deploy
 [[kv_namespaces]]
