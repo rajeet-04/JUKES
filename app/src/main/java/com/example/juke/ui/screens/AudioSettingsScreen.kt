@@ -87,6 +87,7 @@ fun AudioSettingsScreen(
     onNavigateToPurge: () -> Unit,
     onNavigateToPowerTools: () -> Unit = {},
     onNavigateToYoutubeSignIn: () -> Unit = {},
+    onNavigateToActivity: () -> Unit = {},
     bottomPadding: Dp = 0.dp
 ) {
     val context = LocalContext.current
@@ -119,7 +120,7 @@ fun AudioSettingsScreen(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = bottomPadding + 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item { AccountSection() }
+            item { AccountSection(onNavigateToActivity) }
             item { SoundSettings(musicViewModel) }
             item { PlaybackSettings(musicViewModel) }
             item {

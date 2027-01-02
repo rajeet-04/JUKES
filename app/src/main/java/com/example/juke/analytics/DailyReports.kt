@@ -69,7 +69,7 @@ object DailyReports {
                                 false
                             }
                         }
-                    ).uploadPending()
+                    ).uploadPending().let { if (it > 0) diag(app).edit().putLong("last_sent", System.currentTimeMillis()).apply() }
                 }.onFailure { failure.set("error ${it.javaClass.simpleName}: ${it.message?.take(80)}") } // swallowed before: a failing prefs write or database read left no trace
                 val reason = failure.get() ?: return@launch
                 if (!permanent.get() && attempt < RETRY_DELAYS_MS.size) {
@@ -82,11 +82,17 @@ object DailyReports {
         }
     }
 
+    private fun diag(context: android.content.Context) =
+        context.applicationContext.getSharedPreferences("daily_report_diag", android.content.Context.MODE_PRIVATE)
+
+    /** When a finished day was last accepted by PostHog, or 0. It can take minutes to show up in queries. */
+    internal fun lastSent(context: android.content.Context): Long = diag(context).getLong("last_sent", 0)
+
     private val RETRY_DELAYS_MS = longArrayOf(20_000, 90_000)
 
     /** At most one event a day, with no listening data: the reason, the attempts and how many days are waiting. */
     private suspend fun reportFailure(app: android.content.Context, reason: String, attempts: Int) {
-        val prefs = app.getSharedPreferences("daily_report_diag", android.content.Context.MODE_PRIVATE)
+        val prefs = diag(app)
         val today = java.time.LocalDate.now().toString()
         if (prefs.getString("last_day", null) == today) return
         prefs.edit().putString("last_day", today).apply()

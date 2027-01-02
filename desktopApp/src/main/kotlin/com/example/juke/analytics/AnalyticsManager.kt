@@ -15,6 +15,8 @@ class AnalyticsManager private constructor() {
         fun isEnabled(context: Context) = false
         fun setEnabled(context: Context, enabled: Boolean) {}
         internal suspend fun purgeListening(context: Context, owner: String) {}
+        internal suspend fun unreported(context: Context, owner: String) = emptyList<com.example.juke.database.PlayEventEntity>()
+        internal fun lastReportSent(context: Context): Long = 0
     }
     fun songTransition(completed: Boolean) {}
     fun trackSongPlayed(songId: String, songTitle: String, songArtist: String, songDuration: Long, positionInQueue: Int = 0, isStream: Boolean = false) {}

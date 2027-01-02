@@ -663,12 +663,21 @@ fun JukeApp() {
                             onNavigateToYoutubeSignIn = {
                                 navController.navigate("settings/youtube")
                             },
+                            onNavigateToActivity = {
+                                navController.navigate("settings/activity")
+                            },
                             bottomPadding = bottomPadding
                         )
                     }
                     composable("settings/youtube") {
                         com.example.juke.ui.screens.YoutubeSignInScreen(
                             onDone = { navController.popBackStack() }
+                        )
+                    }
+                    composable("settings/activity") {
+                        com.example.juke.ui.screens.ListeningActivityScreen(
+                            onNavigateBack = { navController.popBackStack() },
+                            bottomPadding = bottomPadding
                         )
                     }
                     composable("settings/power") {

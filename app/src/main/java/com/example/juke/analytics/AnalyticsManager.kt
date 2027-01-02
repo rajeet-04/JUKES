@@ -82,6 +82,15 @@ class AnalyticsManager private constructor(context: Context) {
             com.example.juke.database.MusicDatabase.getDatabase(context.applicationContext).playEventDao().deleteOwner(owner)
         }
 
+        /** Listens by [owner] that are only on this phone: today's, and days not reported yet. */
+        internal suspend fun unreported(context: Context, owner: String): List<com.example.juke.database.PlayEventEntity> {
+            val dao = com.example.juke.database.MusicDatabase.getDatabase(context.applicationContext).playEventDao()
+            return dao.dates().flatMap { dao.forDate(it) }.filter { it.owner == null || it.owner == owner }
+        }
+
+        /** When this phone last handed a finished day to PostHog, or 0. */
+        internal fun lastReportSent(context: Context): Long = DailyReports.lastSent(context)
+
         /** Off stops PostHog capture and daily reports, and drops what is buffered for the next report. */
         fun setEnabled(context: Context, enabled: Boolean) {
             val app = context.applicationContext

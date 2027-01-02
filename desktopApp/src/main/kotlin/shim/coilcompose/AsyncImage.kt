@@ -26,11 +26,15 @@ fun AsyncImage(
     alpha: Float = DefaultAlpha,
     colorFilter: ColorFilter? = null,
     filterQuality: FilterQuality = FilterQuality.Low,
+    onError: ((Any?) -> Unit)? = null,
 ) {
     val data = (model as? ImageRequest)?.data ?: model
     val key = (model as? ImageRequest)?.memoryCacheKey
     val loader = ImageLoader.shared
-    val img by produceState<ImageBitmap?>(loader.cached(key ?: data?.toString().orEmpty()), data, key) { value = loader.load(data, key) }
+    val img by produceState<ImageBitmap?>(loader.cached(key ?: data?.toString().orEmpty()), data, key) {
+        value = loader.load(data, key)
+        if (value == null && data != null) onError?.invoke(null)
+    }
     img?.let { Image(it, contentDescription, modifier, alignment, contentScale, alpha, colorFilter, filterQuality) }
         ?: (if (data == null) fallback else placeholder)?.let { Image(it, contentDescription, modifier, alignment, contentScale, alpha, colorFilter) }
         ?: androidx.compose.foundation.layout.Box(modifier)

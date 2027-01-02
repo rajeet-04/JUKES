@@ -4,9 +4,15 @@
 
 The Android changes below are in beta. The server changes are already live.
 
+### Added
+
+- **Listening activity.** Logged-in listeners can see what they played by week, month, year or in all, with top songs, artists and albums, time of day, and a comparison with the period before. Tap a bar to open that day or month. Days before daily reports began are estimated and shown as faded bars. Open it from Settings. Listening in the desktop app isn't counted, and the screen hasn't been tried in the running desktop app.
+- **Cleanup filters.** Free up space can filter downloads by artist, album, like, playlist and listening activity, and you can save your own filters.
+
 ### Changed
 
-- **Personalised radio.** When your YouTube Music session expires, Juke offers to reconnect Google. Choose Later to keep listening with anonymous recommendations. You can reconnect from Audio Control at any time.
+- **Settings and Free up space.** Both screens are redesigned with grouped rows. Deleting songs in Free up space can be undone for 5 seconds.
+- **Personalised radio.** When your YouTube Music session expires, Juke offers to reconnect Google. Choose Later to keep listening with anonymous recommendations. You can reconnect from Settings at any time.
 - **Play Next.** Queued songs can start streaming while Juke saves a copy in the background.
 - **Faster song starts.** Library songs whose audio isn't on your phone start streaming right away while Juke saves a copy. Songs tapped on Home skip a server search when their video is already known and its length matches.
 - **Faster downloads.** A song you just streamed is saved from its cached copy instead of being downloaded again. Lyrics and artwork load alongside the audio, and queued downloads start without a pause in between.
@@ -17,6 +23,7 @@ The Android changes below are in beta. The server changes are already live.
 
 ### Fixed
 
+- **Songs wrongly shown as never played.** Songs you tapped to start a queue weren't counted as played. They are now. Plays missed before this can't be added back, so Free up space also checks when a song was last started.
 - **Disconnect and delete my data.** You can now disconnect even after a session expires. Juke clears its embedded Google sign-in and removes the radio session from the server. Your phone’s Google account, library and downloads stay intact. If Juke cannot confirm deletion, tap again to retry.
 - **Saved lyrics.** Downloads and repeat plays preserve transliterations and timing adjustments. Juke checks saved lyrics before fetching them again.
 - **Song options in the player.** Share, Go to album and Go to artist now work from a Mix song's options. They closed the menu and did nothing before. The desktop app's full-screen queue menu has the same fix, not yet tried in the running app.
@@ -27,6 +34,7 @@ The Android changes below are in beta. The server changes are already live.
 
 ### Backend (server only)
 
+- **Listening history kept in Cloudflare.** Each account's daily listening is copied from PostHog, which drops events after 12 months. After the first copy, only new reports are fetched. Deleting an account deletes the history too.
 - **Radio sessions.** The server can check whether Google still accepts a saved session. Temporary outages leave credentials intact. Disconnecting or replacing a session evicts the old account client from memory.
 - **Resolver failover.** Two standby resolvers use separate VPN exits so a blocked exit can rotate while the other continues serving requests.
 

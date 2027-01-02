@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 
 /** Log in / create an account, and manage it. Top of Settings: the login form is open, a logged-in account folds to one row. */
 @Composable
-fun AccountSection() {
+fun AccountSection(onOpenActivity: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val email by Account.email.collectAsStateWithLifecycle()
@@ -53,6 +53,10 @@ fun AccountSection() {
             description = if (email == null) "Keep your library the same on every device" else syncStatus.ifEmpty { "Logged in" },
             expanded = open
         ) { open = !open }
+        if (email != null) {
+            SettingsDivider()
+            SettingsLinkRow("Listening activity", "What you played, by day, week and month", onClick = onOpenActivity)
+        }
         AnimatedVisibility(open, enter = expandVertically(), exit = shrinkVertically()) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (email == null) {
@@ -104,7 +108,7 @@ fun AccountSection() {
             title = { Text(if (deleting) "Delete account?" else "Change password") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (deleting) Text("Removes the account and its synced library from JUKES. Songs and playlists on your devices stay.")
+                    if (deleting) Text("Removes the account, its synced library and its listening history from JUKES. Songs and playlists on your devices stay.")
                     OutlinedTextField(current, { current = it; error = null }, label = { Text("Current password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     if (!deleting) OutlinedTextField(next, { next = it; error = null }, label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
