@@ -701,7 +701,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onNavigateToYoutubeSignIn = {
                                         navController.navigate("settings/youtube")
-                                    }
+                                    },
+                                    bottomPadding = bottomPadding
                                 )
                             }
                             composable("settings/youtube") {
@@ -720,7 +721,8 @@ class MainActivity : ComponentActivity() {
                                     musicViewModel = musicViewModel,
                                     onNavigateBack = {
                                         navController.popBackStack()
-                                    }
+                                    },
+                                    bottomPadding = bottomPadding
                                 )
                             }
                             composable("artist/{artistId}") { entry ->

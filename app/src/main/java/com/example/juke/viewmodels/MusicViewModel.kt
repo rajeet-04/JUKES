@@ -1,5 +1,9 @@
 ﻿package com.example.juke.viewmodels
 
+import com.example.juke.utils.FollowedArtists
+import com.example.juke.services.Variety
+import com.example.juke.cleanup.buildCleanupSongs
+import com.example.juke.cleanup.CleanupSong
 import com.example.juke.network.userMessage
 
 import android.app.Application
@@ -2352,7 +2356,47 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    suspend fun getPurgeableTracks(): List<Track> {
+    /** Every downloaded song with its artist, album, like, playlist and skip activity, for the Free up space filters. */
+    suspend fun loadCleanupSongs(): List<CleanupSong> = withContext(Dispatchers.IO) {
+        val suggested = getPurgeableTracks()
+        // Suggestions first: they keep the built-in rule's own order.
+        val songs = (suggested + trackDao.getDownloadedTracksLight(Int.MAX_VALUE).map { it.toTrack() }).distinctBy { it.uuid }
+        val library = trackDao.getRecentlyPlayedLight(Int.MAX_VALUE).map { it.toTrack() }
+        val keys = (library + songs).associate { it.uuid to RecommenderApi.songKey(it.title, it.artist) }
+        val now = System.currentTimeMillis()
+        // In batches: older Android versions allow 999 values per query.
+        val exposures = keys.values.distinct().chunked(500).flatMap { database.songExposureDao().getAll(it) }
+        // Play counts missed songs that were tapped to start a queue, so a start is evidence of its own.
+        val zone = java.time.ZoneId.systemDefault()
+        val startedOn = exposures.mapNotNull { e ->
+            e.lastPlayAt?.let { e.songKey to java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        }.toMap()
+        val skippedKeys = exposures
+            .map { Variety.decayed(it, now) }
+            .filter { it.skipScore > it.playScore }
+            .mapTo(HashSet()) { it.songKey }
+        buildCleanupSongs(
+            songs = songs,
+            library = library,
+            sizes = songs.associate { it.uuid to localFileSize(it.localUri) },
+            playlistIds = database.playlistDao().getAllPlaylistTrackUuids().toSet(),
+            followedIds = FollowedArtists.snapshot(getApplication()),
+            skippedIds = keys.filterValues { it in skippedKeys }.keys,
+            suggestedIds = suggested.mapTo(HashSet()) { it.uuid },
+            startedOn = keys.mapNotNull { (id, key) -> startedOn[key]?.let { id to it } }.toMap()
+        )
+    }
+
+    /** Downloads store a plain path; imported songs store a file: URI. */
+    private fun localFileSize(uri: String?): Long = runCatching {
+        when {
+            uri == null -> 0L
+            uri.startsWith("file:") -> java.io.File(java.net.URI(uri)).length()
+            else -> java.io.File(uri).length()
+        }
+    }.getOrDefault(0L)
+
+    private suspend fun getPurgeableTracks(): List<Track> {
         return withContext(Dispatchers.IO) {
             val calendar = java.util.Calendar.getInstance()
 
@@ -2378,10 +2422,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun purgeTracks(tracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            musicService.deleteTracksAndFiles(tracks)
-        }
+    /** Songs waiting out their 5-second Undo on the Free up space screen. */
+    data class PurgeState(
+        val pending: PendingLibraryRemoval? = null,
+        val committing: Boolean = false,
+        val failed: Boolean = false
+    )
+
+    private val _purgeState = MutableStateFlow(PurgeState())
+    val purgeState: StateFlow<PurgeState> = _purgeState.asStateFlow()
+
+    // Lives here, not in the screen, so leaving the screen doesn't drop the deletion.
+    private val purgeUndo = LibraryRemovalUndo(
+        scope = viewModelScope,
+        commit = { musicService.deleteTracksAndFiles(it.tracks, reportErrors = true) },
+        onChanged = { pending, committing -> _purgeState.update { it.copy(pending = pending, committing = committing) } },
+        onFailure = { _purgeState.update { it.copy(failed = true) } }
+    )
+
+    fun stagePurge(tracks: List<Track>) {
+        dismissPurgeFailure()
+        viewModelScope.launch { purgeUndo.stage(PendingLibraryRemoval(tracks)) }
+    }
+
+    fun undoPurge() {
+        purgeUndo.undo()
+    }
+
+    fun dismissPurgeFailure() {
+        _purgeState.update { it.copy(failed = false) }
     }
 
     enum class QueueTool { SHUFFLE_UPCOMING, SORT_UPCOMING, CLEAR_PLAYED }

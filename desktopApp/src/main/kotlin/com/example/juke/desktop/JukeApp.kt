@@ -662,7 +662,8 @@ fun JukeApp() {
                             },
                             onNavigateToYoutubeSignIn = {
                                 navController.navigate("settings/youtube")
-                            }
+                            },
+                            bottomPadding = bottomPadding
                         )
                     }
                     composable("settings/youtube") {
@@ -681,7 +682,8 @@ fun JukeApp() {
                             musicViewModel = musicViewModel,
                             onNavigateBack = {
                                 navController.popBackStack()
-                            }
+                            },
+                            bottomPadding = bottomPadding
                         )
                     }
                     composable("artist/{artistId}") {

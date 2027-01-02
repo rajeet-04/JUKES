@@ -1,5 +1,8 @@
 package com.example.juke.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,10 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -31,7 +34,7 @@ import com.example.juke.jam.Connect
 import com.example.juke.ui.theme.GlassCard
 import kotlinx.coroutines.launch
 
-/** Log in / create an account, and manage it. Top of Settings. */
+/** Log in / create an account, and manage it. Top of Settings: the login form is open, a logged-in account folds to one row. */
 @Composable
 fun AccountSection() {
     val context = LocalContext.current
@@ -42,11 +45,17 @@ fun AccountSection() {
     var error by remember { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) } // "password" or "delete"
 
+    var open by rememberSaveable(email == null) { mutableStateOf(email == null) }
+
     GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            val e = email
-            if (e == null) {
+        SettingsExpandRow(
+            title = email ?: "Log in or create an account",
+            description = if (email == null) "Keep your library the same on every device" else syncStatus.ifEmpty { "Logged in" },
+            expanded = open
+        ) { open = !open }
+        AnimatedVisibility(open, enter = expandVertically(), exit = shrinkVertically()) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (email == null) {
                 var mail by remember { mutableStateOf("") }
                 var pass by remember { mutableStateOf("") }
                 Text(
@@ -73,16 +82,15 @@ fun AccountSection() {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Text("Logged in as $e", style = MaterialTheme.typography.bodyMedium)
-                if (syncStatus.isNotEmpty()) Text(syncStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button({ Connect.requestSync() }, Modifier.weight(1f)) { Text("Sync now") }
-                    OutlinedButton({ scope.launch { Account.signOut(context); LibrarySync.forgetBase(context) } }, Modifier.weight(1f)) { Text("Log out") }
+                    GlassButton({ Connect.requestSync() }, Modifier.weight(1f)) { Text("Sync now") }
+                    GlassButton({ scope.launch { Account.signOut(context); LibrarySync.forgetBase(context) } }, Modifier.weight(1f)) { Text("Log out") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ dialog = "password"; error = null }) { Text("Change password") }
                     TextButton({ dialog = "delete"; error = null }) { Text("Delete account", color = MaterialTheme.colorScheme.error) }
                 }
+            }
             }
         }
     }
