@@ -264,8 +264,7 @@ class PlaybackService : MediaLibraryService() {
     // For Stream Mode cleanup and progress tracking
     private var previousTrackId: String? = null
 
-    // Track which songs have reached 50% during this playback session
-    private val tracksPlayCountedThisSession = mutableSetOf<String>()
+    private val playCounter = PlayCounter()
     private val EARLY_SKIP_MS = 30_000L
     private var currentPlayingTrackId: String? = null
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -289,7 +288,7 @@ class PlaybackService : MediaLibraryService() {
         val position = player.currentPosition
         if (duration <= 0) return 1_000L
         val events = buildList {
-            if (currentPlayingTrackId !in tracksPlayCountedThisSession) add(duration / 2 - position)
+            if (!playCounter.currentCounted) add(duration / 2 - position)
             add(duration - 15_000L - position)
         }.filter { it > 0 }
         val speed = player.playbackParameters.speed.coerceAtLeast(0.25f)
@@ -776,12 +775,11 @@ class PlaybackService : MediaLibraryService() {
             mediaItem?.let(::startListen)
 
             preloadArtwork()
+            // Before the return below: a tapped song arrives as a queue change and must be counted too.
+            val queueChanged = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            playCounter.songChanged(mediaItem?.mediaId, queueChanged)
             // Prevent infinite loops from metadata updates
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
-                // Clear the set of counted tracks when queue changes to ensure fresh counting
-                tracksPlayCountedThisSession.clear()
-                return
-            }
+            if (queueChanged) return
 
             mediaItem?.let {
                 val trackId = it.mediaId
@@ -925,7 +923,7 @@ class PlaybackService : MediaLibraryService() {
                 oldPosition.positionMs < EARLY_SKIP_MS
             ) {
                 oldPosition.mediaItem?.mediaId
-                    ?.takeIf { it !in tracksPlayCountedThisSession }
+                    ?.takeIf { !playCounter.isCounted(it) }
                     ?.let { queueManager.recordSkip(it) }
             }
             // Seek or track change: the sleeping progress check was timed for the old position.
@@ -1328,28 +1326,18 @@ class PlaybackService : MediaLibraryService() {
      * Each track is only counted once per playback session.
      */
     private fun checkPlayCountThreshold() {
-        val trackId = currentPlayingTrackId ?: return
-        // Skip if already counted in this session
-        if (trackId in tracksPlayCountedThisSession) return
-
-        val duration = player.duration
-        val position = player.currentPosition
-
-        // Check if duration is known and position exceeds 50%
-        if (duration > 0 && position > 0 && position >= duration / 2) {
-            tracksPlayCountedThisSession.add(trackId)
-            serviceScope.launch {
-                try {
-                    val now = SimpleDateFormat(
-                        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-                        Locale.US
-                    ).format(Date())
-                    database.trackDao().incrementPlayCount(trackId, now)
-                    queueManager.recordQualifiedPlay(trackId)
-                    Log.d(tag, "Play count incremented at 50% threshold for track: $trackId")
-                } catch (e: Exception) {
-                    Log.e(tag, "Error incrementing play count at 50% threshold: ${e.message}", e)
-                }
+        val trackId = playCounter.check(player.currentPosition, player.duration) ?: return
+        serviceScope.launch {
+            try {
+                val now = SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                    Locale.US
+                ).format(Date())
+                database.trackDao().incrementPlayCount(trackId, now)
+                queueManager.recordQualifiedPlay(trackId)
+                Log.d(tag, "Play count incremented at 50% threshold for track: $trackId")
+            } catch (e: Exception) {
+                Log.e(tag, "Error incrementing play count at 50% threshold: ${e.message}", e)
             }
         }
     }
