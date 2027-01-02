@@ -67,6 +67,7 @@ fun LibraryTrackItem(
     val haptic = rememberJukeHaptics()
 
     val rowSource = remember { MutableInteractionSource() }
+    val progress = rememberDownloadProgress(track.title, track.artist)
     Column(modifier = modifier.fillMaxWidth().alpha(if (available || downloading) 1f else 0.45f)) {
         Row(
             modifier = Modifier
@@ -88,6 +89,7 @@ fun LibraryTrackItem(
                         onLongClick()
                     }
                 )
+                .downloadSkeleton(progress)
                 .padding(start = 4.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -117,7 +119,8 @@ fun LibraryTrackItem(
                 }
                 if (downloading) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                        if (progress != null && progress >= 0) androidx.compose.material3.CircularProgressIndicator({ progress / 100f }, Modifier.size(20.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                        else androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
                     }
                 }
                 if (isSelectionMode) {
@@ -154,7 +157,7 @@ fun LibraryTrackItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = (if (downloading) "Downloading · " else if (!available) "Not downloaded · " else "") + "${track.artist} · ${track.durationSec / 60}:${
+                    text = (if (progress != null) "${downloadLabel(progress)} · " else if (downloading) "Downloading · " else if (!available) "Not downloaded · " else "") + "${track.artist} · ${track.durationSec / 60}:${
                         (track.durationSec % 60).toString().padStart(2, '0')
                     }",
                     style = MaterialTheme.typography.bodySmall,

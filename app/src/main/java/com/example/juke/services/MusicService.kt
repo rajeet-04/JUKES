@@ -27,6 +27,9 @@ import io.ktor.http.contentLength
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
@@ -63,9 +66,13 @@ class MusicService(private val context: Context) {
     ): SpotifyApi.DirectDownloadRequest {
         val durationSec = SpotifyApi.parseDuration(song.duration)
         return when (source) {
-            Source.BACKEND -> AlexaBackendApi.getDownloadRequest(
-                song.title, song.artist, durationSec, live, videoId = if (live) song.ytVideoId else null
-            )
+            Source.BACKEND -> try {
+                AlexaBackendApi.getDownloadRequest(song.title, song.artist, durationSec, live, videoId = song.ytVideoId)
+            } catch (e: Exception) {
+                if (e is CancellationException || !live || song.ytVideoId == null) throw e
+                Log.w(tag, "Known video ${song.ytVideoId} failed (${e.message}); searching by title")
+                AlexaBackendApi.getDownloadRequest(song.title, song.artist, durationSec, live)
+            }
             Source.SPOTSAVER -> SpotsaverApi.getDownloadRequest(song.title, song.artist, durationSec)
             Source.GAMEPVZ -> SpotifyApi.getGamepvzDownloadRequest(song.url).let {
                 if (live) it.copy(url = com.example.juke.network.gamepvzStreamUrl(it.url)) else it
@@ -365,13 +372,33 @@ class MusicService(private val context: Context) {
             .find { com.example.juke.utils.ArtistUtils.areArtistsEqual(it.artist, song.artist) }
     }
 
-    suspend fun smartDownloadAndIndex(
-        song: SpotdownSong
-    ): Track {
-        val durationSec = SpotifyApi.parseDuration(song.duration)
+    /**
+     * [song] with the backend video its audio came from last time, so the server skips its title
+     * search. Only for audio the backend itself supplied and the listener hasn't rejected.
+     */
+    private fun withKnownVideo(song: SpotdownSong, existing: com.example.juke.database.TrackEntity?): SpotdownSong {
+        if (song.ytVideoId != null || existing?.ytVideoId.isNullOrBlank()) return song
+        val fromBackend = sourceMemory.lastUsed(existing.uuid) == Source.BACKEND &&
+            Source.BACKEND !in sourceMemory.avoided(RecommenderApi.songKey(song.title, song.artist))
+        return if (fromBackend) song.copy(ytVideoId = existing.ytVideoId) else song
+    }
+
+    /** Saves [song] to the library. [DownloadProgress] carries its progress while this runs. */
+    suspend fun smartDownloadAndIndex(song: SpotdownSong): Track {
+        val progressKey = DownloadProgress.key(song.title, song.artist)
+        return try {
+            withContext(Dispatchers.IO) { downloadAndIndex(song, progressKey) }
+        } finally {
+            DownloadProgress.finish(progressKey)
+        }
+    }
+
+    private suspend fun downloadAndIndex(requested: SpotdownSong, progressKey: String): Track {
+        val durationSec = SpotifyApi.parseDuration(requested.duration)
 
         // Check if track already exists in database
-        val existingTrack = findExisting(song, durationSec)
+        val existingTrack = findExisting(requested, durationSec)
+        val song = withKnownVideo(requested, existingTrack)
 
         // If track exists with a remote/streaming URL, we'll update it with the downloaded file
         // Otherwise, if it has a local file, just return it
@@ -410,7 +437,8 @@ class MusicService(private val context: Context) {
 
         val audioFile = File(musicDir, "$uuid.mp3")
 
-        try {
+        DownloadProgress.preparing(progressKey)
+        try { return coroutineScope {
             Log.d(tag, "Validating Spotify URL: ${song.url}")
             if (!song.url.startsWith("https://open.spotify.com/track/")) {
                 throw com.example.juke.network.ShownException("That isn't a Spotify link this app can open.")
@@ -422,22 +450,50 @@ class MusicService(private val context: Context) {
                 tag,
                 "Downloading '${song.title}' — primary: ${if (AlexaBackendApi.isConfigured) "backend" else "Spotsaver"}"
             )
+            // Lyrics and artwork load beside the audio instead of after it.
+            val lyricsLookup = async {
+                if (!existingTrack?.syncedLyrics.isNullOrBlank()) return@async null // saved ones are kept below
+                try {
+                    SpotifyApi.searchLyrics(song.title, song.artist, song.album, durationSec)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(tag, "Lyrics lookup failed: ${e.message}")
+                    null
+                }
+            }
+            val artwork = async {
+                if (song.thumbnail.isBlank()) return@async ByteArray(0)
+                try {
+                    retryWithBackoff(maxRetries = 3, operationName = "download thumbnail") {
+                        ApiClient.httpClient.get(song.thumbnail).body<ByteArray>()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(tag, "Thumbnail download failed: ${e.message}", e)
+                    ByteArray(0)
+                }
+            }
+
             var queuedSpotmateTaskId: String? = null
             var fetchedUrl = ""
 
-            suspend fun trySource(source: Source, lastSource: Boolean = false) {
+            suspend fun trySource(source: Source, lookup: SpotdownSong, lastSource: Boolean) {
                 if (audioFile.exists()) {
                     audioFile.delete()
                 }
+                DownloadProgress.preparing(progressKey)
 
-                val request = requestFor(source, song, live = false) { queuedSpotmateTaskId = it }
+                val request = requestFor(source, lookup, live = false) { queuedSpotmateTaskId = it }
 
                 FastDownloader.downloadSegmented(
                     url = request.url,
                     outputFile = audioFile,
                     headers = request.headers,
                     threads = 4,
-                    probeRanges = request.probeRanges
+                    probeRanges = request.probeRanges,
+                    onProgress = { bytes, total -> DownloadProgress.report(progressKey, bytes, total) }
                 )
 
                 if (!audioFile.exists() || audioFile.length() < 100_000L || !isValidAudioHeader(audioFile)) {
@@ -450,22 +506,32 @@ class MusicService(private val context: Context) {
             val songKey = RecommenderApi.songKey(song.title, song.artist)
             val order = sourceMemory.order(songKey, useGamepvzFirst)
             val failures = mutableListOf<String>()
-            var usedSource: Source? = null
-            for (source in order) {
-                try {
-                    withTimeout(downloadTimeoutMs(source).milliseconds) {
-                        trySource(source, lastSource = source == order.last())
+            // A song that was just streamed is already on this phone: save that copy.
+            val reused = existingTrack?.isStream == true && copyCachedStream(uuid, durationSec, audioFile)
+            var usedSource: Source? = if (reused) sourceMemory.lastUsed(uuid) else null
+            if (!reused) for (source in order) {
+                // A known video that turns out removed or the wrong length is looked up by title once.
+                val attempts = if (source == Source.BACKEND && song.ytVideoId != null) listOf(song, song.copy(ytVideoId = null))
+                else listOf(song)
+                for (attempt in attempts) {
+                    val lastAttempt = attempt === attempts.last()
+                    try {
+                        withTimeout(downloadTimeoutMs(source).milliseconds) {
+                            trySource(source, attempt, lastSource = lastAttempt && source == order.last())
+                        }
+                        usedSource = source
+                        break
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        Log.w(tag, "$source download failed (${e.message}), trying next source")
+                        failures += "$source=${e.message}"
+                        if (lastAttempt && e is WrongLengthException) sourceMemory.avoid(songKey, source)
+                        if (e is TimeoutCancellationException) break
                     }
-                    usedSource = source
-                    break
-                } catch (e: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    Log.w(tag, "$source download failed (${e.message}), trying next source")
-                    failures += "$source=${e.message}"
-                    if (e is WrongLengthException) sourceMemory.avoid(songKey, source)
                 }
+                if (usedSource != null) break
             }
-            if (usedSource == null) {
+            if (!reused && usedSource == null) {
                 val queuedTaskId = queuedSpotmateTaskId
                 if (queuedTaskId.isNullOrBlank()) {
                     throw Exception("All sources failed: ${failures.joinToString(", ")}")
@@ -481,9 +547,11 @@ class MusicService(private val context: Context) {
                 usedSource = Source.SPOTMATE
                 fetchedUrl = ""
             }
-            sourceMemory.recordUsed(uuid, usedSource)
-            // Which backend video this file is (none for other sources), for its server-measured loudness.
-            com.example.juke.network.JukesApi.noteAudioSource(uuid, fetchedUrl)
+            if (!reused) {
+                usedSource?.let { sourceMemory.recordUsed(uuid, it) }
+                // Which backend video this file is (none for other sources), for its server-measured loudness.
+                com.example.juke.network.JukesApi.noteAudioSource(uuid, fetchedUrl)
+            }
 
             Log.d(tag, "Downloaded ${audioFile.length()} bytes — wrote to ${audioFile.absolutePath}")
 
@@ -492,23 +560,17 @@ class MusicService(private val context: Context) {
             }
 
 
-            val lyricsResult =
-                SpotifyApi.searchLyrics(song.title, song.artist, song.album, durationSec)
-            val ytVideoId = JukesApi.matchVideoId(song.title, song.artist, SpotifyApi.parseDuration(song.duration))
+            // The backend's address names its video; ask for a match only when another source was used.
+            val ytVideoId = JukesApi.videoIdOf(fetchedUrl)
+                ?: existingTrack?.ytVideoId?.takeIf { reused && it.isNotBlank() }
+                ?: JukesApi.matchVideoId(song.title, song.artist, durationSec)
+            val lyricsResult = lyricsLookup.await()
 
             var thumbnailUri: String? = null
             if (song.thumbnail.isNotBlank()) {
                 try {
                     val thumbnailFile = File(musicDir, "${uuid}_thumb.jpg")
-                    // Download thumbnail bytes with retry
-                    val imageBytes: ByteArray = try {
-                        retryWithBackoff(maxRetries = 3, operationName = "download thumbnail") {
-                            ApiClient.httpClient.get(song.thumbnail).body()
-                        }
-                    } catch (e: Exception) {
-                        Log.e(tag, "Thumbnail download failed: ${e.message}", e)
-                        ByteArray(0)
-                    }
+                    val imageBytes = artwork.await()
 
                     if (imageBytes.isNotEmpty()) {
                         thumbnailFile.writeBytes(imageBytes)
@@ -517,6 +579,8 @@ class MusicService(private val context: Context) {
                     } else {
                         Log.d(tag, "No thumbnail bytes downloaded for ${song.title}")
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(tag, "Error saving thumbnail: ${e.message}", e)
                 }
@@ -551,9 +615,9 @@ class MusicService(private val context: Context) {
             trackDao.insertTrack(track.toEntity())
 
             Log.d(tag, "Successfully downloaded and indexed: ${track.title}")
-            return track
+            track
 
-        } catch (e: Exception) {
+        } } catch (e: Exception) {
             if (audioFile.exists()) {
                 audioFile.delete()
             }
@@ -563,6 +627,20 @@ class MusicService(private val context: Context) {
     }
 
 
+    /** Copies a healthy cached stream of [uuid] to [target]; false when there is none to reuse. */
+    private fun copyCachedStream(uuid: String, durationSec: Int, target: File): Boolean {
+        val cached = File(context.filesDir, "stream_files/${uuid}_stream.mp3")
+        if (!isHealthyExistingStreamFile(cached.absolutePath, durationSec)) return false
+        return try {
+            cached.copyTo(target, overwrite = true)
+            Log.d(tag, "Saved the cached stream instead of downloading it again: $uuid")
+            true
+        } catch (e: java.io.IOException) {
+            Log.w(tag, "Couldn't reuse the cached stream: ${e.message}")
+            false
+        }
+    }
+
     /**
      * Play Now and Play Next can use the HLS playlist before the complete file is available.
      *
@@ -571,30 +649,33 @@ class MusicService(private val context: Context) {
      * with the updated Track (localUri pointing to the local file) so the caller can swap
      * the ExoPlayer source for better persistence and LRU caching.
      *
-     * @param song            Source song metadata.
+     * @param requested       Source song metadata.
      * @param forceSpotmateFirst  Provider preference for queued full-download recovery only.
      * @param pinnedUuids     UUIDs protected from LRU eviction during the download.
+     * @param preferredUuid   Row to stream into when the caller already has one (a queued song).
      * @param onLocalFileReady Called on [Dispatchers.Main] once the background download
      *                         finishes. Receives the updated Track with a local file URI.
      *                         Will NOT be called if the download fails.
      * @return A Track with [Track.localUri] set to the direct HTTP URL, ready for immediate playback.
      */
     suspend fun streamTrackInstant(
-        song: SpotdownSong,
+        requested: SpotdownSong,
         forceSpotmateFirst: Boolean = true,
         pinnedUuids: Set<String> = emptySet(),
+        preferredUuid: String? = null,
         awaitCacheStart: suspend (String) -> Unit,
         cachedAudioFile: (String) -> File? = { null },
         onLocalFileReady: suspend (Track) -> Unit
     ): Track {
-        if (!song.url.startsWith("https://open.spotify.com/track/")) {
+        if (!requested.url.startsWith("https://open.spotify.com/track/")) {
             throw com.example.juke.network.ShownException("That isn't a Spotify link this app can open.")
         }
 
-        val durationSec = SpotifyApi.parseDuration(song.duration)
+        val durationSec = SpotifyApi.parseDuration(requested.duration)
 
         // Check for an existing permanent download first — no streaming needed.
-        val existing = findExisting(song, durationSec)
+        val existing = preferredUuid?.let { trackDao.getTrackByUuid(it) } ?: findExisting(requested, durationSec)
+        val song = withKnownVideo(requested, existing)
         if (existing != null && !existing.isStream && existing.localUri != null &&
             !existing.localUri.startsWith("http") && File(existing.localUri).exists()
         ) {
@@ -602,7 +683,7 @@ class MusicService(private val context: Context) {
         }
 
         // Check for a healthy cached stream file — play from disk instantly.
-        val uuid = existing?.uuid ?: generateUUID()
+        val uuid = preferredUuid ?: existing?.uuid ?: generateUUID()
         val streamDir = File(context.filesDir, "stream_files")
         val cachedFile = File(streamDir, "${uuid}_stream.mp3")
         if (cachedFile.exists() && isHealthyExistingStreamFile(cachedFile.absolutePath, durationSec)) {
@@ -1064,9 +1145,15 @@ class MusicService(private val context: Context) {
             return smartDownloadAndIndex(song)
         }
 
-        // Stream file moved successfully — persist thumbnail locally & update DB record
+        // Stream file moved successfully — persist thumbnail locally & update DB record.
+        // Artwork, lyrics and the video match don't depend on each other, so they load together.
         var localThumbnailUri = track.thumbnailUri
-        if (!localThumbnailUri.isNullOrBlank() && localThumbnailUri.startsWith("http")) {
+        var syncedLyrics = track.syncedLyrics
+        var plainLyrics = track.plainLyrics
+        var ytVideoId = track.ytVideoId
+        coroutineScope {
+        launch {
+            if (localThumbnailUri.isNullOrBlank() || !localThumbnailUri!!.startsWith("http")) return@launch
             try {
                 val thumbnailFile = File(musicDir, "${track.uuid}_thumb.jpg")
                 val imageBytes: ByteArray =
@@ -1078,22 +1165,27 @@ class MusicService(private val context: Context) {
                     localThumbnailUri = thumbnailFile.absolutePath
                     Log.d(tag, "Thumbnail saved locally: ${thumbnailFile.absolutePath}")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(tag, "Thumbnail download failed, keeping URL: ${e.message}")
             }
         }
 
         // Fetch lyrics if not already present
-        var syncedLyrics = track.syncedLyrics
-        var plainLyrics = track.plainLyrics
-        if (syncedLyrics == null || plainLyrics == null) {
+        launch {
+            if (syncedLyrics != null && plainLyrics != null) return@launch
             try {
                 val lyricsResult =
                     SpotifyApi.searchLyrics(track.title, track.artist, "", track.durationSec)
                 if (syncedLyrics == null) syncedLyrics = lyricsResult?.syncedLyrics
                 if (plainLyrics == null) plainLyrics = lyricsResult?.plainLyrics
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
+        }
+        launch { if (ytVideoId == null) ytVideoId = JukesApi.matchVideoId(track.title, track.artist, track.durationSec) }
         }
 
         // The caller's Track is often a stale queue copy: the listener may have favourited or
@@ -1106,8 +1198,7 @@ class MusicService(private val context: Context) {
             thumbnailUri = localThumbnailUri,
             durationSec = track.durationSec,
             localUri = permanentFile.absolutePath,
-            ytVideoId = track.ytVideoId
-                ?: JukesApi.matchVideoId(track.title, track.artist, track.durationSec),
+            ytVideoId = ytVideoId,
             isFavourite = stored?.isFavourite ?: track.isFavourite,
             playCount = maxOf(stored?.playCount ?: 0, track.playCount),
             lastPlayedAt = stored?.lastPlayedAt ?: track.lastPlayedAt,

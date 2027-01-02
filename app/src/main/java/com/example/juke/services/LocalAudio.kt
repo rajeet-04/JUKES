@@ -23,6 +23,13 @@ object LocalAudio {
     }
 
     /**
+     * True when a streamed song has to be resolved again before it plays: its cached file is gone, or
+     * only the network address of an earlier play was saved, which the server may have dropped since.
+     */
+    fun needsFreshStream(localUri: String?, isStream: Boolean): Boolean =
+        isStream && (fileFor(localUri) == null || isMissing(localUri))
+
+    /**
      * True when the audio can't be played from disk: no URI at all, or an owned local file that
      * is gone or empty. Remote/content URIs are not considered missing.
      */

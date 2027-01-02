@@ -1068,7 +1068,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // song has minutes left. Play Now gives the player first use of the connection.
     private suspend fun resolveInstantStream(song: SpotdownSong, playNext: Boolean): Track =
         musicService.streamTrackInstant(
-            song = song,
+            requested = song,
             pinnedUuids = _uiState.value.queue.mapTo(HashSet()) { it.uuid },
             cachedAudioFile = playbackManager::cachedAudioFile,
             awaitCacheStart = { id ->
@@ -1233,7 +1233,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val track = matchFeedSong(song)
-                if (track != null) playInstant(SpotifyApi.spotifyTrackToSong(track))
+                // The tapped video is known: the backend can skip its title search.
+                if (track != null) playInstant(SpotifyApi.spotifyTrackToSong(track).copy(ytVideoId = song.videoIdFor(track.durationMs / 1000)))
                 else Toast.makeText(getApplication(), "Couldn't find that song, so it's off Home now", Toast.LENGTH_SHORT).show()
             } finally {
                 _recLoading.value = null
@@ -1320,7 +1321,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     ArtistUtils.areArtistsEqual(it.artist, song.artist)
                 }
 
-                if (existingTrack?.localUri != null) {
+                if (existingTrack?.localUri != null &&
+                    !com.example.juke.services.LocalAudio.needsFreshStream(existingTrack.localUri, existingTrack.isStream)
+                ) {
                     Log.d(
                         "MusicViewModel",
                         "Track exists locally, playing from storage: ${song.title}"
@@ -1704,11 +1707,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         playTrackLocal(track)
                     }
 
-                    // Clear current download after a brief delay
-                    delay(1000.milliseconds)
-                    _uiState.update { state ->
-                        state.copy(currentDownload = null)
-                    }
+                    clearDownloadLater(nextItem.id, 1000)
 
                 } catch (e: Exception) {
                     Log.e(
@@ -1732,16 +1731,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
 
-                    // Clear failed download after delay
-                    delay(3000.milliseconds)
-                    _uiState.update { state ->
-                        state.copy(currentDownload = null)
-                    }
+                    clearDownloadLater(nextItem.id, 3000)
                 }
             }
 
             isProcessingQueue = false
             Log.d("MusicViewModel", "Queue processing completed")
+        }
+    }
+
+    /** Takes a finished download off the screen after a moment, without holding up the next one. */
+    private fun clearDownloadLater(id: String, afterMs: Long) {
+        viewModelScope.launch {
+            delay(afterMs.milliseconds)
+            _uiState.update { if (it.currentDownload?.id == id) it.copy(currentDownload = null) else it }
         }
     }
 

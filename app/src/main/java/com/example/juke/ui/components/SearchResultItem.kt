@@ -55,6 +55,8 @@ fun SearchResultItemM3(
         ?: track.album.images.lastOrNull()?.url
 
     val rowSource = remember { MutableInteractionSource() }
+    val artists = track.artists.joinToString(", ") { it.name }
+    val progress = rememberDownloadProgress(track.name, artists)
     if (menuOpen) TrackActionSheet(
         title = track.name, subtitle = track.artists.joinToString(", ") { it.name }, artUrl = thumbnailUrl,
         onDismiss = { menuOpen = false },
@@ -84,7 +86,8 @@ fun SearchResultItemM3(
                 haptic.click()
                 onClick()
             }
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp)
+            .downloadSkeleton(progress),
         colors = ListItemDefaults.colors(
             containerColor = Color.Transparent,
             headlineColor = MaterialTheme.colorScheme.onBackground,
@@ -100,7 +103,7 @@ fun SearchResultItemM3(
         },
         supportingContent = {
             Text(
-                text = track.artists.joinToString(", ") { it.name },
+                text = if (progress != null) "${downloadLabel(progress)} · $artists" else artists,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium

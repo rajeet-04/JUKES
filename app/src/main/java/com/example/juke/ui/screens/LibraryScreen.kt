@@ -122,6 +122,13 @@ fun LibraryScreen(
     }.collectAsStateWithLifecycle(
         initialValue = LibraryDownloadBannerState(currentDownload = null, downloadQueue = emptyList())
     )
+    // Downloads the user started are tracked in both places: list each song once.
+    val requestedDownloads = (libraryDownloadBannerState.downloadQueue + listOfNotNull(libraryDownloadBannerState.currentDownload))
+        .mapTo(HashSet()) { it.song.title to it.song.artist }
+    val otherDownloads = uiState.recommendationDownloads.filter { (it.title to it.artist) !in requestedDownloads }
+    val hasAnyDownload = requestedDownloads.isNotEmpty() || otherDownloads.isNotEmpty()
+    // The first download into an empty library shows its progress instead of "No downloaded tracks yet".
+    val allSongs = !uiState.showFavoritesOnly && uiState.selectedPlaylist == null && uiState.searchQuery.isEmpty()
     val haptic = rememberJukeHaptics()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var librarySection by rememberSaveable { mutableIntStateOf(0) }
@@ -552,7 +559,7 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + bottomPadding)
                 )
-            } else if (uiState.tracks.isEmpty()) {
+            } else if (uiState.tracks.isEmpty() && !(hasAnyDownload && allSongs)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -647,15 +654,12 @@ fun LibraryScreen(
                     }
 
                     // Compact download banner — collapses all active downloads into one slim row
-                    val hasAnyDownload = libraryDownloadBannerState.currentDownload != null ||
-                            libraryDownloadBannerState.downloadQueue.isNotEmpty() ||
-                            uiState.recommendationDownloads.isNotEmpty()
                     if (hasAnyDownload) {
                         item(key = "download_banner") {
                             CompactDownloadBanner(
                                 currentDownload = libraryDownloadBannerState.currentDownload,
                                 downloadQueue = libraryDownloadBannerState.downloadQueue,
-                                recommendationDownloads = uiState.recommendationDownloads,
+                                recommendationDownloads = otherDownloads,
                                 onCancelDownload = { id -> musicViewModel.cancelDownload(id) },
                                 onRetryDownload = { item -> musicViewModel.retryFailedDownload(item) }
                             )

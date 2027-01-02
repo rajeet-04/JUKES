@@ -2,6 +2,7 @@ package com.example.juke.utils
 
 import android.util.Log
 import com.example.juke.network.ApiClient
+import io.ktor.client.plugins.onDownload
 import io.ktor.client.request.get
 import io.ktor.client.request.head
 import io.ktor.client.request.header
@@ -16,6 +17,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLongArray
 
 object FastDownloader {
 
@@ -31,12 +33,14 @@ object FastDownloader {
         val supportsRanges: Boolean
     )
 
+    /** [onProgress] gets (bytes so far, total bytes) from any thread; it isn't called when the size is unknown. */
     suspend fun downloadSegmented(
         url: String,
         outputFile: File,
         headers: Map<String, String> = emptyMap(),
         threads: Int = 4,
-        probeRanges: Boolean = true
+        probeRanges: Boolean = true,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
     ) = coroutineScope {
         outputFile.parentFile?.mkdirs()
 
@@ -58,7 +62,7 @@ object FastDownloader {
             }
 
             if (!canUseSegments) {
-                downloadSingleThread(url, stagingFile, headers)
+                downloadSingleThread(url, stagingFile, headers, onProgress)
             } else {
                 val segmentSucceeded = runCatching {
                     downloadUsingSegments(
@@ -66,7 +70,8 @@ object FastDownloader {
                         destination = stagingFile,
                         totalBytes = info.contentLength,
                         headers = headers,
-                        threads = threadCount
+                        threads = threadCount,
+                        onProgress = onProgress
                     )
                 }.isSuccess
 
@@ -75,7 +80,7 @@ object FastDownloader {
                     if (stagingFile.exists()) {
                         stagingFile.delete()
                     }
-                    downloadSingleThread(url, stagingFile, headers)
+                    downloadSingleThread(url, stagingFile, headers, onProgress)
                 }
             }
 
@@ -132,7 +137,8 @@ object FastDownloader {
         destination: File,
         totalBytes: Long,
         headers: Map<String, String>,
-        threads: Int
+        threads: Int,
+        onProgress: (Long, Long) -> Unit
     ) {
         val chunkSize = totalBytes / threads
         if (chunkSize <= 0L) {
@@ -143,6 +149,7 @@ object FastDownloader {
             File(destination.absolutePath + ".part$index")
         }
 
+        val received = AtomicLongArray(threads)
         try {
             coroutineScope {
                 val jobs = partFiles.mapIndexed { index, partFile ->
@@ -154,7 +161,10 @@ object FastDownloader {
                     }
 
                     async(Dispatchers.IO) {
-                        downloadChunk(url, startByte, endByte, partFile, headers)
+                        downloadChunk(url, startByte, endByte, partFile, headers) { bytes ->
+                            received.set(index, bytes)
+                            onProgress((0 until threads).sumOf { received.get(it) }, totalBytes)
+                        }
                     }
                 }
 
@@ -171,11 +181,13 @@ object FastDownloader {
         startByte: Long,
         endByte: Long,
         destination: File,
-        headers: Map<String, String>
+        headers: Map<String, String>,
+        onBytes: (Long) -> Unit
     ) {
         val response: HttpResponse = client.get(url) {
             applyHeaders(headers)
             header(HttpHeaders.Range, "bytes=$startByte-$endByte")
+            onDownload { bytes, _ -> onBytes(bytes) }
         }
 
         if (response.status != HttpStatusCode.PartialContent) {
@@ -191,10 +203,12 @@ object FastDownloader {
     private suspend fun downloadSingleThread(
         url: String,
         destination: File,
-        headers: Map<String, String>
+        headers: Map<String, String>,
+        onProgress: (Long, Long) -> Unit
     ) {
         val response: HttpResponse = client.get(url) {
             applyHeaders(headers)
+            onDownload { bytes, total -> if (total != null && total > 0) onProgress(bytes, total) }
         }
 
         if (response.status.value !in 200..299) {

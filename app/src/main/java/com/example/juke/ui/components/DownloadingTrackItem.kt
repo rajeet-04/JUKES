@@ -3,12 +3,6 @@ package com.example.juke.ui.components
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
@@ -19,16 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,12 +39,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.juke.services.DownloadInfo
+import com.example.juke.services.DownloadProgress
 import com.example.juke.ui.icons.JukeIcons
 import com.example.juke.viewmodels.DownloadItem
 import com.example.juke.viewmodels.DownloadStatus
 
 /**
- * Compact download queue banner — shows a slim progress bar + summary line.
+ * Compact download queue banner: the current song as a skeleton row that fills as it downloads.
  * Tapping expands to show individual track rows.
  */
 @Composable
@@ -71,16 +63,10 @@ fun CompactDownloadBanner(
 
     var expanded by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
+    val activeTitle = currentDownload?.song?.title ?: recommendationDownloads.firstOrNull()?.title ?: "Downloading…"
+    val activeArtist = currentDownload?.song?.artist ?: recommendationDownloads.firstOrNull()?.artist.orEmpty()
+    val progress = rememberDownloadProgress(activeTitle, activeArtist)
+    val finished = currentDownload != null && currentDownload.status != DownloadStatus.DOWNLOADING
 
     Surface(
         modifier = modifier
@@ -97,24 +83,11 @@ fun CompactDownloadBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .downloadSkeleton(if (finished) null else progress ?: DownloadProgress.PREPARING)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Pulsing dot
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            MaterialTheme.colorScheme.primary.copy(alpha = alpha)
-                        )
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-
                 Column(modifier = Modifier.weight(1f)) {
-                    val activeTitle = currentDownload?.song?.title
-                        ?: recommendationDownloads.firstOrNull()?.title
-                        ?: "Downloading…"
                     Text(
                         text = activeTitle,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -124,10 +97,13 @@ fun CompactDownloadBanner(
                     )
                     val queuedCount = downloadQueue.size + recommendationDownloads.size -
                             (if (currentDownload == null && recommendationDownloads.isNotEmpty()) 1 else 0)
-                    val label = when {
-                        queuedCount > 0 -> "+$queuedCount more in queue"
-                        else -> if (currentDownload != null) "Downloading…" else "Importing from playlist…"
+                    val state = when {
+                        currentDownload?.status == DownloadStatus.FAILED -> currentDownload.error ?: "Failed"
+                        currentDownload?.status == DownloadStatus.COMPLETED -> "Downloaded"
+                        progress != null -> downloadLabel(progress)
+                        else -> "Downloading…"
                     }
+                    val label = if (queuedCount > 0) "$state · $queuedCount more in queue" else state
                     Text(
                         text = label,
                         style = MaterialTheme.typography.bodySmall,
@@ -144,15 +120,6 @@ fun CompactDownloadBanner(
                     modifier = Modifier.size(20.dp)
                 )
             }
-
-            // Thin indeterminate progress bar
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-            )
 
             // ── Expanded detail list ─────────────────────────────────────
             AnimatedVisibility(

@@ -43,6 +43,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
+import androidx.room.withTransaction
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
@@ -58,7 +59,9 @@ import com.example.juke.database.toEntity
 import com.example.juke.database.toTrack
 import com.example.juke.jam.JamControls
 import com.example.juke.jam.JamSession
+import com.example.juke.models.SpotdownSong
 import com.example.juke.models.Track
+import com.example.juke.models.mergeCompletedStream
 import com.example.juke.network.SpotifyApi
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -78,7 +81,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1825,8 +1830,10 @@ class PlaybackManager private constructor(private val context: Context) {
      * downloads are re-downloaded into the same record so they stay in the library.
      * If a recovery for the same track is already running, waits for it and reuses its result.
      * Returns null if it can't be recovered (offline, no Spotify id, all sources failed).
+     * [startNow]: the listener is waiting for this song, so a stream starts from the network like
+     * any tapped song and its file is saved behind it.
      */
-    private suspend fun recoverMissingAudio(track: Track, pinnedUuids: Set<String>): Track? {
+    private suspend fun recoverMissingAudio(track: Track, pinnedUuids: Set<String>, startNow: Boolean = false): Track? {
         val spotifyId = track.spotifyId ?: return null
         val timeoutMs = if (track.isStream) 30_000L else 120_000L
         if (!audioBeingRecovered.add(track.uuid)) {
@@ -1841,11 +1848,16 @@ class PlaybackManager private constructor(private val context: Context) {
             withContext(Dispatchers.IO) {
                 kotlinx.coroutines.withTimeout(timeoutMs.milliseconds) {
                     val song = SpotifyApi.spotifyTrackToSong(SpotifyApi.getTrack(spotifyId))
-                    val refreshed = if (track.isStream) {
+                    val refreshed = if (track.isStream && startNow) {
+                        streamNow(song, track.uuid, pinnedUuids + track.uuid)
+                    } else if (track.isStream) {
+                        // Lyrics load when the song starts playing.
                         musicService.streamTrack(
                             song,
                             preferredUuid = track.uuid,
-                            pinnedUuids = pinnedUuids + track.uuid
+                            pinnedUuids = pinnedUuids + track.uuid,
+                            fetchLyricsSynchronously = false,
+                            fetchYtVideoIdSynchronously = track.ytVideoId.isNullOrBlank()
                         ).also { database.trackDao().insertTrack(it.toEntity()) }
                     } else {
                         // smartDownloadAndIndex re-downloads into the existing record when its file is gone
@@ -1863,6 +1875,27 @@ class PlaybackManager private constructor(private val context: Context) {
             audioBeingRecovered.remove(track.uuid)
         }
     }
+
+    private suspend fun streamNow(song: SpotdownSong, uuid: String, pinnedUuids: Set<String>): Track =
+        musicService.streamTrackInstant(
+            requested = song,
+            pinnedUuids = pinnedUuids,
+            preferredUuid = uuid,
+            // The player gets the connection first.
+            awaitCacheStart = { id ->
+                combine(currentTrackIdFlow, isPlayingFlow) { current, playing -> current == id && playing }.first { it }
+            },
+            onLocalFileReady = { completed ->
+                val local = withContext(Dispatchers.IO) {
+                    database.withTransaction {
+                        val latest = database.trackDao().getTrackByUuid(completed.uuid)?.toTrack() ?: completed
+                        mergeCompletedStream(completed, latest).also { database.trackDao().insertTrack(it.toEntity()) }
+                    }
+                }
+                replaceTrackInQueue(local.uuid, local, seamlessIfPlaying = true)
+                queueManager.replaceTrackInQueue(local.uuid, local)
+            }
+        ).also { database.trackDao().insertTrack(it.toEntity()) }
 
     /**
      * The current item's audio file is gone (ENOENT, or a generic I/O error after a cache clear):
@@ -1885,7 +1918,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 }
             }
             val refreshed = if (track != null) {
-                recoverMissingAudio(track, queueUuids)
+                recoverMissingAudio(track, queueUuids, startNow = true)
             } else null
 
             withContext(Dispatchers.Main) {
@@ -1935,7 +1968,11 @@ class PlaybackManager private constructor(private val context: Context) {
                 } ?: continue
                 if (!isLocalAudioMissing(track)) continue
                 Log.d(tag, "Upcoming audio file missing for '${track.title}', re-downloading ahead of playback")
-                val refreshed = recoverMissingAudio(track, queueUuids) ?: continue
+                // Asked now, not above: a new queue gets here just before it is told to play.
+                val waiting = withContext(Dispatchers.Main) {
+                    controller?.let { it.playWhenReady && it.currentMediaItem?.mediaId == uuid } == true
+                }
+                val refreshed = recoverMissingAudio(track, queueUuids, startNow = waiting) ?: continue
                 withContext(Dispatchers.Main) { replaceTrackInQueue(uuid, refreshed) }
             }
         }
@@ -2223,7 +2260,9 @@ class PlaybackManager private constructor(private val context: Context) {
                                             )
                                             val refreshedTrack = musicService.streamTrack(
                                                 refreshedSong,
-                                                preferredUuid = track.uuid
+                                                preferredUuid = track.uuid,
+                                                fetchLyricsSynchronously = false,
+                                                fetchYtVideoIdSynchronously = track.ytVideoId.isNullOrBlank()
                                             )
                                             Log.d(
                                                 tag,
@@ -2344,7 +2383,9 @@ class PlaybackManager private constructor(private val context: Context) {
                                             )
                                             val refreshedTrack = musicService.streamTrack(
                                                 refreshedSong,
-                                                preferredUuid = track.uuid
+                                                preferredUuid = track.uuid,
+                                                fetchLyricsSynchronously = false,
+                                                fetchYtVideoIdSynchronously = track.ytVideoId.isNullOrBlank()
                                             )
 
                                             withContext(Dispatchers.Main) {

@@ -18,6 +18,10 @@ data class FeedSong(
     /** Dedupe key shared with the library ([RecommenderApi.songKey]). */
     val key: String get() = SongTitle.key(title, artist)
 
+    /** This video's id when it is as long as the song: a music video's intro or a cut version isn't what was asked for. */
+    fun videoIdFor(songSec: Int): String? =
+        videoId.takeIf { durationSec != null && kotlin.math.abs(durationSec - songSec) <= 3 }
+
     fun toRec() = RecommenderApi.YouTubeRecommendation(
         id = videoId, title = title, artist = artist,
         duration = durationSec?.let { "%d:%02d".format(it / 60, it % 60) },

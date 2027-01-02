@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.juke.models.findOfflineTrack
+import com.example.juke.ui.components.rememberDownloadProgress
 import com.example.juke.viewmodels.DownloadStatus
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -402,6 +403,7 @@ private fun TrackItem(
         title = track.name,
         subtitle = track.artists.joinToString(", ") { it.name } + if (isOffline) " • Offline" else "",
         duration = formatDuration(track.durationMs),
+        downloadProgress = rememberDownloadProgress(track.name, track.artists.joinToString(", ") { it.name }),
         onClick = onClick
     )
 }

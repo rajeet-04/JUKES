@@ -394,6 +394,7 @@ private fun TrackItem(
         title = track.name,
         subtitle = "${track.artists.joinToString(", ") { it.name }} · ${track.album.name}",
         duration = formatDuration(track.durationMs),
+        downloadProgress = com.example.juke.ui.components.rememberDownloadProgress(track.name, track.artists.joinToString(", ") { it.name }),
         onClick = onClick
     )
 }

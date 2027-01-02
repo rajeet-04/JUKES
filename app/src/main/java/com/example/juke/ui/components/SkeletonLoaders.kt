@@ -1,5 +1,6 @@
 package com.example.juke.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +18,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.juke.services.DownloadProgress
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private val titleWidths = listOf(0.72f, 0.58f, 0.81f, 0.66f, 0.76f, 0.63f)
 private val subtitleWidths = listOf(0.36f, 0.49f, 0.42f, 0.31f, 0.53f, 0.39f)
@@ -38,6 +48,34 @@ fun ShapedSkeletonBlock(
             .clip(shape)
             .shimmerEffect()
     )
+}
+
+/**
+ * A downloading song's progress: percent, [DownloadProgress.PREPARING], or null when it isn't
+ * downloading. Only the row that shows the song recomposes as it changes.
+ */
+@Composable
+fun rememberDownloadProgress(title: String, artist: String): Int? {
+    val key = remember(title, artist) { DownloadProgress.key(title, artist) }
+    val progress by remember(key) {
+        DownloadProgress.active.map { it[key] }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(DownloadProgress.active.value[key])
+    return progress
+}
+
+/** "Downloading 42%", or what is happening before the first bytes arrive. */
+fun downloadLabel(progress: Int): String =
+    if (progress == DownloadProgress.PREPARING) "Preparing download" else "Downloading $progress%"
+
+/** The loading skeleton behind a song row, filled from the left as the song downloads. */
+@Composable
+fun Modifier.downloadSkeleton(progress: Int?): Modifier {
+    if (progress == null) return this
+    val fill by animateFloatAsState(progress.coerceAtLeast(0) / 100f, label = "downloadFill")
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    return clip(RoundedCornerShape(10.dp))
+        .shimmerEffect()
+        .drawBehind { drawRect(color, size = Size(size.width * fill, size.height)) }
 }
 
 @Composable

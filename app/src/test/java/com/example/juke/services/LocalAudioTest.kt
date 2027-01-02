@@ -45,4 +45,15 @@ class LocalAudioTest {
         assertFalse(LocalAudio.isMissing("https://example.com/a.mp3"))
         assertFalse(LocalAudio.isMissing("content://media/external/audio/1"))
     }
+
+    @Test
+    fun savedStreamAddressIsResolvedAgain() {
+        val cached = java.io.File.createTempFile("stream", ".mp3").apply { writeText("audio"); deleteOnExit() }
+        assertTrue(LocalAudio.needsFreshStream("https://server/v1/streams/s1/index.m3u8", isStream = true))
+        assertTrue(LocalAudio.needsFreshStream("/gone/stream.mp3", isStream = true))
+        assertTrue(LocalAudio.needsFreshStream(null, isStream = true))
+        assertFalse(LocalAudio.needsFreshStream(cached.absolutePath, isStream = true))
+        // A library download is never turned into a stream, even when its file is gone.
+        assertFalse(LocalAudio.needsFreshStream("/gone/song.mp3", isStream = false))
+    }
 }

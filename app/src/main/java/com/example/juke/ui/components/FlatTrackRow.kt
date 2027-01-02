@@ -47,7 +47,9 @@ fun FlatTrackRow(
     /** Long press, right click and the 3 dots open these. Empty: no menu. */
     actions: List<MenuAction> = emptyList(),
     /** Shown instead of the cover (album tracklists, where every cover would be the same). */
-    number: Int? = null
+    number: Int? = null,
+    /** From [rememberDownloadProgress]: the row turns into a filling skeleton while the song downloads. */
+    downloadProgress: Int? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val rowSource = remember { MutableInteractionSource() }
@@ -67,6 +69,7 @@ fun FlatTrackRow(
                     onLongClick = if (actions.isEmpty()) null else ({ menuOpen = true }),
                     onClick = onClick
                 )
+                .downloadSkeleton(downloadProgress)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 4.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -96,7 +99,7 @@ fun FlatTrackRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    subtitle,
+                    if (downloadProgress != null) "${downloadLabel(downloadProgress)} · $subtitle" else subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
