@@ -8,6 +8,9 @@ The Android changes below are in beta. The server changes are already live.
 
 - **Personalised radio.** When your YouTube Music session expires, Juke offers to reconnect Google. Choose Later to keep listening with anonymous recommendations. You can reconnect from Audio Control at any time.
 - **Play Next.** Queued songs can start streaming while Juke saves a copy in the background.
+- **Faster song starts.** Library songs whose audio isn't on your phone start streaming right away while Juke saves a copy. Songs tapped on Home skip a server search when their video is already known and its length matches.
+- **Faster downloads.** A song you just streamed is saved from its cached copy instead of being downloaded again. Lyrics and artwork load alongside the audio, and queued downloads start without a pause in between.
+- **Download progress.** A downloading song's row shimmers while the download is prepared, then fills up with a live percentage. This works in Search, Library, and album, artist and playlist pages.
 - **Now Playing.** Long song titles and artist names scroll on separate lines.
 
 - **Spotify token kept between launches.** The token was held in memory only, so every cold start asked the server for it before the first search (about 2.6 s of a 4.7 s song start in the 12 Dec test). It is now saved in a small private file and loaded on the next launch, and the start-up thread fetches a fresh one when the saved one has under 5 minutes left. Not yet timed on a phone.
@@ -16,6 +19,7 @@ The Android changes below are in beta. The server changes are already live.
 
 - **Disconnect and delete my data.** You can now disconnect even after a session expires. Juke clears its embedded Google sign-in and removes the radio session from the server. Your phone’s Google account, library and downloads stay intact. If Juke cannot confirm deletion, tap again to retry.
 - **Saved lyrics.** Downloads and repeat plays preserve transliterations and timing adjustments. Juke checks saved lyrics before fetching them again.
+- **Expired stream links.** Juke gets a fresh link for a song you streamed earlier instead of trying the old one.
 - **Play Next downloads.** Each download uses a separate temporary file so queued songs keep the correct cached audio and lyrics.
 
 - **Warm-up report for radio, Mix and queue songs.** The `warmup_prepare` event looked a song's warm-up up by title only, so songs warmed by video id (radio, Mix, the next songs in the queue) were reported as not warmed. It now matches by id first, then by title. This changes the analytics only, not playback.
